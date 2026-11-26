@@ -1,0 +1,406 @@
+"""Passerelle locale : imite l'API RunPod Serverless pour faire tourner les serveurs IA du studio sur un seul PC.
+
+Le site appelle exactement les mêmes chemins que chez RunPod :
+  POST /v2/{serveur}/run            {input, policy}            -> {id, status: IN_QUEUE}
+  GET  /v2/{serveur}/status/{id}                               -> {id, status, output, error, executionTime, delayTime}
+  POST /v2/{serveur}/cancel/{id}                               -> {id, status: CANCELLED}
+  POST /v2/{serveur}/purge-queue                               -> {removed, status}
+  GET  /v2/{serveur}/health                                    -> {jobs: {inQueue, inProgress}, workers: {...}}
+protégés par « Authorization: Bearer <GPU_LOCAL_TOKEN> ».
+
+Une seule carte graphique : une seule file d'attente globale, un travail à la fois, un seul conteneur en mémoire.
+Quand le travail suivant demande une autre image Docker, le conteneur en cours est arrêté avant de lancer l'autre ;
+il reste chaud quelques minutes après le dernier travail pour enchaîner un lot sans recharger les modèles.
+
+Côté conteneur, hote_local.py demande les travaux à la passerelle (chemins /interne/...), envoie la progression et le
+résultat. L'état des travaux est gardé dans SQLite : il survit à un redémarrage du PC.
+
+Lancement : python passerelle.py   (réglages dans passerelle.env, à côté de ce fichier, hors du dépôt Git)
+"""
+
+import json
+import logging
+import os
+import sqlite3
+import subprocess
+import threading
+import time
+import uuid
+from contextlib import closing
+from logging.handlers import RotatingFileHandler
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import Response
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+
+
+def lire_env(chemin):
+    """Réglages KEY=valeur du fichier passerelle.env (jamais commité : voir passerelle.env.example)."""
+    if os.path.isfile(chemin):
+        with open(chemin, encoding="utf-8") as f:
+            for ligne in f:
+                ligne = ligne.strip()
+                if ligne and not ligne.startswith("#") and "=" in ligne:
+                    cle, valeur = ligne.split("=", 1)
+                    os.environ.setdefault(cle.strip(), valeur.strip())
+
+
+lire_env(os.path.join(ICI, "passerelle.env"))
+
+JETON = os.environ.get("GPU_LOCAL_TOKEN", "")
+PORT = int(os.environ.get("PASSERELLE_PORT", "8000"))
+DOSSIER_DONNEES = os.environ.get("PASSERELLE_DONNEES", os.path.join(os.path.expanduser("~"), "serveur-ia-local"))
+DOCKER = os.environ.get("DOCKER", r"C:\Program Files\Docker\Docker\resources\bin\docker.exe")
+VOLUME_MODELES = os.environ.get("VOLUME_MODELES", "hf-cache")
+# Adresse de la passerelle vue depuis un conteneur Docker Desktop
+URL_INTERNE = os.environ.get("PASSERELLE_URL_INTERNE", f"http://host.docker.internal:{PORT}")
+GARDER_CHAUD_S = int(os.environ.get("GARDER_CHAUD_S", "300"))
+TTL_DEFAUT_MS = 3 * 60 * 60 * 1000
+EXECUTION_DEFAUT_MS = 20 * 60 * 1000
+SIMULATION = os.environ.get("PASSERELLE_SIMULATION") == "1"  # tests : pas de Docker, l'hôte est lancé à la main
+
+# Groupe = une image Docker = un conteneur. Plusieurs noms de serveur partagent une image (modes du worker vidéo).
+GROUPES = {
+    "worker": os.environ.get("IMAGE_WORKER", "ghcr.io/randnjara/studio-video-ia-worker:v10"),
+    "lipsync": os.environ.get("IMAGE_LIPSYNC", "ghcr.io/randnjara/studio-video-ia-worker:lipsync-v4"),
+    "voix": os.environ.get("IMAGE_VOIX", "ghcr.io/randnjara/studio-video-ia-voix:v6"),
+}
+SERVEURS = {
+    "local-video": {"groupe": "worker", "mode": None},
+    "local-photo": {"groupe": "worker", "mode": "image"},
+    "local-vace": {"groupe": "worker", "mode": "vace"},
+    "local-lipsync": {"groupe": "lipsync", "mode": None},
+    "local-voix": {"groupe": "voix", "mode": None},
+}
+# Code des serveurs pris dans ce dépôt plutôt que dans l'image : les fichiers .py du dossier (sauf test_*) sont montés
+# par-dessus /app, ce qui fait tourner tout de suite le code du dépôt (ex. MODE_LOCAL) sans republier d'image.
+# CODE_DEPOT=aucun : seulement le code de l'image.
+CODE_DEPOT = os.environ.get("CODE_DEPOT", os.path.dirname(ICI))
+DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix"}
+
+
+def montages_code(groupe):
+    if CODE_DEPOT.lower() == "aucun":
+        return []
+    dossier = os.path.join(CODE_DEPOT, DOSSIERS_CODE[groupe])
+    if not os.path.isdir(dossier):
+        return []
+    args = []
+    for nom in sorted(os.listdir(dossier)):
+        if nom.endswith(".py") and not nom.startswith("test_"):
+            args += ["-v", f"{os.path.join(dossier, nom)}:/app/{nom}:ro"]
+    return args
+
+
+# Variables passées à chaque conteneur (mode carte 24/48 Go, cache des modèles…), réglables dans passerelle.env
+ENV_CONTENEUR = [v for v in os.environ.get("ENV_CONTENEUR", "HF_HOME=/hf;CACHE_MODELES=/hf/hub;MODE_LOCAL=1").split(";") if v.strip()]
+
+os.makedirs(DOSSIER_DONNEES, exist_ok=True)
+BASE = os.path.join(DOSSIER_DONNEES, "travaux.sqlite")
+
+journal = logging.getLogger("passerelle")
+journal.setLevel(logging.INFO)
+_fichier = RotatingFileHandler(os.path.join(DOSSIER_DONNEES, "passerelle.log"), maxBytes=5_000_000, backupCount=3, encoding="utf-8")
+_fichier.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%d/%m %H:%M:%S"))
+journal.addHandler(_fichier)
+journal.addHandler(logging.StreamHandler())
+
+VERROU = threading.RLock()
+
+
+def maintenant_ms():
+    return int(time.time() * 1000)
+
+
+def connexion():
+    c = sqlite3.connect(BASE, timeout=30, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def initialiser_base():
+    with closing(connexion()) as c, c:
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS travaux (
+                id TEXT PRIMARY KEY, serveur TEXT NOT NULL, groupe TEXT NOT NULL, statut TEXT NOT NULL,
+                entree TEXT NOT NULL, police TEXT, sortie TEXT, erreur TEXT,
+                cree_ms INTEGER NOT NULL, debut_ms INTEGER, fin_ms INTEGER, essais INTEGER NOT NULL DEFAULT 0)"""
+        )
+        c.execute("CREATE INDEX IF NOT EXISTS travaux_statut ON travaux(statut, cree_ms)")
+        # Travaux coupés par un redémarrage du PC : remis en file une fois, ensuite marqués échoués
+        for t in c.execute("SELECT id, essais FROM travaux WHERE statut='IN_PROGRESS'").fetchall():
+            if t["essais"] < 2:
+                c.execute("UPDATE travaux SET statut='IN_QUEUE', debut_ms=NULL, sortie=NULL WHERE id=?", (t["id"],))
+                journal.info(f"Travail {t['id']} remis en file après un redémarrage")
+            else:
+                c.execute(
+                    "UPDATE travaux SET statut='FAILED', erreur=?, fin_ms=? WHERE id=?",
+                    ("Coupé deux fois par un redémarrage du serveur local", maintenant_ms(), t["id"]),
+                )
+
+
+def en_runpod(t):
+    """Une ligne de la base au format de réponse RunPod (/status, /run)."""
+    sortie = json.loads(t["sortie"]) if t["sortie"] else None
+    rep = {"id": t["id"], "status": t["statut"]}
+    if sortie is not None:
+        rep["output"] = sortie
+    if t["erreur"]:
+        rep["error"] = t["erreur"]
+    if t["debut_ms"]:
+        rep["delayTime"] = t["debut_ms"] - t["cree_ms"]
+        rep["executionTime"] = (t["fin_ms"] or maintenant_ms()) - t["debut_ms"]
+    return rep
+
+
+def police(t, cle, defaut):
+    try:
+        return int((json.loads(t["police"] or "{}") or {}).get(cle) or defaut)
+    except (TypeError, ValueError):
+        return defaut
+
+
+# ---------------------------------------------------------------- conteneurs
+
+class Conteneurs:
+    """Un seul conteneur à la fois sur la carte. Rien n'est lancé en mode simulation (tests)."""
+
+    def __init__(self):
+        self.groupe = None
+        self.nom = None
+        self.dernier_travail = time.time()
+
+    def docker(self, *args, attendre=True):
+        cmd = [DOCKER, *args]
+        if not attendre:
+            return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000)
+
+    def en_marche(self):
+        if SIMULATION or not self.nom:
+            return SIMULATION and self.groupe is not None
+        r = self.docker("inspect", "-f", "{{.State.Running}}", self.nom)
+        return r.returncode == 0 and r.stdout.strip() == "true"
+
+    def arreter(self, raison):
+        if self.groupe is None:
+            return
+        journal.info(f"Arrêt du conteneur {self.groupe} ({raison})")
+        if not SIMULATION and self.nom:
+            self.docker("rm", "-f", self.nom)
+        self.groupe, self.nom = None, None
+
+    def demarrer(self, groupe):
+        if self.groupe == groupe and self.en_marche():
+            return
+        self.arreter(f"changement vers {groupe}")
+        self.groupe = groupe
+        self.dernier_travail = time.time()
+        if SIMULATION:
+            journal.info(f"[simulation] conteneur {groupe} considéré comme lancé")
+            return
+        self.nom = f"serveur-local-{groupe}"
+        self.docker("rm", "-f", self.nom)
+        args = [
+            "run", "-d", "--name", self.nom, "--gpus", "all", "--shm-size", "16g",
+            "-v", f"{VOLUME_MODELES}:/hf",
+            "-v", f"{ICI}:/hote:ro",
+            *montages_code(groupe),
+            "-e", f"PASSERELLE_URL={URL_INTERNE}", "-e", f"GPU_LOCAL_TOKEN={JETON}", "-e", f"GROUPE={groupe}",
+            "-e", "PYTHONDONTWRITEBYTECODE=1",
+        ]
+        for v in ENV_CONTENEUR:
+            args += ["-e", v.strip()]
+        args += [GROUPES[groupe], "python3", "-u", "/hote/hote_local.py"]
+        r = self.docker(*args)
+        if r.returncode != 0:
+            journal.error(f"Lancement du conteneur {groupe} impossible : {r.stderr.strip()[:300]}")
+            self.groupe, self.nom = None, None
+            raise RuntimeError(r.stderr.strip()[:300])
+        journal.info(f"Conteneur {groupe} lancé ({GROUPES[groupe]})")
+
+
+CONTENEURS = Conteneurs()
+
+
+def orchestrateur():
+    """Toutes les 2 s : délais (ttl, executionTimeout), choix du conteneur pour le prochain travail, mise en veille."""
+    while True:
+        try:
+            with VERROU, closing(connexion()) as c, c:
+                t_ms = maintenant_ms()
+                for t in c.execute("SELECT * FROM travaux WHERE statut IN ('IN_QUEUE','IN_PROGRESS')").fetchall():
+                    if t["statut"] == "IN_QUEUE" and t_ms - t["cree_ms"] > police(t, "ttl", TTL_DEFAUT_MS):
+                        c.execute("UPDATE travaux SET statut='TIMED_OUT', erreur=?, fin_ms=? WHERE id=?",
+                                  ("Resté trop longtemps dans la file (ttl)", t_ms, t["id"]))
+                        journal.info(f"Travail {t['id']} abandonné (ttl)")
+                    elif t["statut"] == "IN_PROGRESS" and t_ms - t["debut_ms"] > police(t, "executionTimeout", EXECUTION_DEFAUT_MS):
+                        c.execute("UPDATE travaux SET statut='TIMED_OUT', erreur=?, fin_ms=? WHERE id=?",
+                                  ("Calcul trop long (executionTimeout)", t_ms, t["id"]))
+                        journal.info(f"Travail {t['id']} coupé (executionTimeout)")
+                        CONTENEURS.arreter("calcul trop long")
+                en_cours = c.execute("SELECT groupe FROM travaux WHERE statut='IN_PROGRESS' LIMIT 1").fetchone()
+                suivant = c.execute("SELECT groupe FROM travaux WHERE statut='IN_QUEUE' ORDER BY cree_ms LIMIT 1").fetchone()
+            if en_cours:
+                CONTENEURS.dernier_travail = time.time()
+            elif suivant:
+                try:
+                    CONTENEURS.demarrer(suivant["groupe"])
+                except RuntimeError:
+                    time.sleep(30)
+            elif CONTENEURS.groupe and time.time() - CONTENEURS.dernier_travail > GARDER_CHAUD_S:
+                CONTENEURS.arreter("aucun travail depuis quelques minutes")
+            elif CONTENEURS.groupe and not CONTENEURS.en_marche():
+                journal.warning(f"Le conteneur {CONTENEURS.groupe} s'est arrêté tout seul")
+                CONTENEURS.groupe, CONTENEURS.nom = None, None
+        except Exception as e:
+            journal.exception(f"Orchestrateur : {e}")
+        time.sleep(2)
+
+
+# ---------------------------------------------------------------- API
+
+app = FastAPI(title="Passerelle IA locale", docs_url=None, redoc_url=None)
+
+
+def autorise(authorization: str = Header(default="")):
+    if not JETON or authorization != f"Bearer {JETON}":
+        raise HTTPException(status_code=401, detail="Jeton manquant ou invalide")
+
+
+def serveur_connu(serveur):
+    if serveur not in SERVEURS:
+        raise HTTPException(status_code=404, detail=f"Serveur inconnu : {serveur} (attendu : {', '.join(SERVEURS)})")
+    return SERVEURS[serveur]
+
+
+def lire_travail(c, serveur, id_):
+    t = c.execute("SELECT * FROM travaux WHERE id=? AND serveur=?", (id_, serveur)).fetchone()
+    if not t:
+        raise HTTPException(status_code=404, detail="Travail introuvable")
+    return t
+
+
+@app.post("/v2/{serveur}/run", dependencies=[Depends(autorise)])
+async def lancer(serveur: str, requete: Request):
+    conf = serveur_connu(serveur)
+    corps = await requete.json()
+    entree = corps.get("input") or {}
+    if conf["mode"] and not entree.get("mode"):
+        entree["mode"] = conf["mode"]
+    id_ = f"local-{uuid.uuid4()}"
+    with VERROU, closing(connexion()) as c, c:
+        c.execute(
+            "INSERT INTO travaux (id, serveur, groupe, statut, entree, police, cree_ms) VALUES (?,?,?,?,?,?,?)",
+            (id_, serveur, conf["groupe"], "IN_QUEUE", json.dumps(entree), json.dumps(corps.get("policy") or {}), maintenant_ms()),
+        )
+    journal.info(f"Nouveau travail {id_} pour {serveur}")
+    return {"id": id_, "status": "IN_QUEUE"}
+
+
+@app.get("/v2/{serveur}/status/{id_}", dependencies=[Depends(autorise)])
+def etat(serveur: str, id_: str):
+    serveur_connu(serveur)
+    with closing(connexion()) as c:
+        return en_runpod(lire_travail(c, serveur, id_))
+
+
+@app.post("/v2/{serveur}/cancel/{id_}", dependencies=[Depends(autorise)])
+def annuler(serveur: str, id_: str):
+    serveur_connu(serveur)
+    with VERROU, closing(connexion()) as c, c:
+        t = lire_travail(c, serveur, id_)
+        if t["statut"] in ("IN_QUEUE", "IN_PROGRESS"):
+            c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=?", (maintenant_ms(), id_))
+            journal.info(f"Travail {id_} annulé")
+            if t["statut"] == "IN_PROGRESS":
+                # Le calcul en cours ne s'arrête qu'avec son conteneur
+                CONTENEURS.arreter("annulation du travail en cours")
+    return {"id": id_, "status": "CANCELLED"}
+
+
+@app.post("/v2/{serveur}/purge-queue", dependencies=[Depends(autorise)])
+def vider_file(serveur: str):
+    serveur_connu(serveur)
+    with VERROU, closing(connexion()) as c, c:
+        n = c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE serveur=? AND statut='IN_QUEUE'",
+                      (maintenant_ms(), serveur)).rowcount
+    journal.info(f"File de {serveur} vidée ({n} travaux)")
+    return {"removed": n, "status": "completed"}
+
+
+@app.get("/v2/{serveur}/health", dependencies=[Depends(autorise)])
+def sante(serveur: str):
+    conf = serveur_connu(serveur)
+    with closing(connexion()) as c:
+        file = c.execute("SELECT COUNT(*) FROM travaux WHERE serveur=? AND statut='IN_QUEUE'", (serveur,)).fetchone()[0]
+        cours = c.execute("SELECT COUNT(*) FROM travaux WHERE serveur=? AND statut='IN_PROGRESS'", (serveur,)).fetchone()[0]
+    chaud = CONTENEURS.groupe == conf["groupe"]
+    return {
+        "jobs": {"inQueue": file, "inProgress": cours},
+        "workers": {"idle": int(chaud and not cours), "initializing": 0, "ready": int(chaud and not cours),
+                    "running": int(chaud and bool(cours)), "throttled": 0, "unhealthy": 0},
+    }
+
+
+# ------------------------------------------------- chemins des conteneurs (hote_local.py)
+
+@app.get("/interne/travail", dependencies=[Depends(autorise)])
+def prochain_travail(groupe: str):
+    """Donne le plus ancien travail en file du groupe, seulement si c'est bien son tour sur la carte."""
+    with VERROU, closing(connexion()) as c, c:
+        if c.execute("SELECT 1 FROM travaux WHERE statut='IN_PROGRESS' LIMIT 1").fetchone():
+            return Response(status_code=204)
+        t = c.execute("SELECT * FROM travaux WHERE statut='IN_QUEUE' ORDER BY cree_ms LIMIT 1").fetchone()
+        if not t or t["groupe"] != groupe:
+            return Response(status_code=204)
+        c.execute("UPDATE travaux SET statut='IN_PROGRESS', debut_ms=?, essais=essais+1 WHERE id=?", (maintenant_ms(), t["id"]))
+    CONTENEURS.dernier_travail = time.time()
+    journal.info(f"Travail {t['id']} confié au conteneur {groupe}")
+    return {"id": t["id"], "input": json.loads(t["entree"])}
+
+
+@app.post("/interne/progression/{id_}", dependencies=[Depends(autorise)])
+async def progression(id_: str, requete: Request):
+    nouvelle = await requete.json()
+    with VERROU, closing(connexion()) as c, c:
+        c.execute("UPDATE travaux SET sortie=? WHERE id=? AND statut='IN_PROGRESS'", (json.dumps(nouvelle), id_))
+    return {"ok": True}
+
+
+@app.post("/interne/resultat/{id_}", dependencies=[Depends(autorise)])
+async def resultat(id_: str, requete: Request):
+    corps = await requete.json()
+    with VERROU, closing(connexion()) as c, c:
+        t = c.execute("SELECT statut FROM travaux WHERE id=?", (id_,)).fetchone()
+        if not t or t["statut"] != "IN_PROGRESS":
+            return {"ok": False, "raison": "travail annulé ou expiré"}
+        if "erreur_hote" in corps:
+            c.execute("UPDATE travaux SET statut='FAILED', erreur=?, fin_ms=? WHERE id=?",
+                      (str(corps["erreur_hote"])[:2000], maintenant_ms(), id_))
+        else:
+            # Comme RunPod : un échec métier du handler ({"error": …}) reste COMPLETED, l'erreur dans output
+            c.execute("UPDATE travaux SET statut='COMPLETED', sortie=?, fin_ms=? WHERE id=?",
+                      (json.dumps(corps.get("output")), maintenant_ms(), id_))
+    CONTENEURS.dernier_travail = time.time()
+    journal.info(f"Travail {id_} terminé")
+    return {"ok": True}
+
+
+@app.get("/sante")
+def sante_simple():
+    """Sans jeton : la passerelle répond-elle ? (aucune donnée sur les travaux)"""
+    return {"ok": True}
+
+
+initialiser_base()
+
+if __name__ == "__main__":
+    import uvicorn
+
+    if not JETON or len(JETON) < 32:
+        raise SystemExit("GPU_LOCAL_TOKEN manquant ou trop court (32 caractères au moins) : voir passerelle.env.example")
+    threading.Thread(target=orchestrateur, daemon=True).start()
+    journal.info(f"Passerelle prête sur le port {PORT} (données : {DOSSIER_DONNEES})")
+    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")

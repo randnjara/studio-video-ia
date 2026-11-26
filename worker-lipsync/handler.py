@@ -61,7 +61,9 @@ def suivi_tqdm(iterable=None, *args, **kwargs):
         part = min(1.0, SUIVI["fait"] / max(1, SUIVI["total"]))
         signaler("calcul", part * 100, f"images ~{round(part * SUIVI['images'])}/{SUIVI['images']} · étape {SUIVI['fait']}/{SUIVI['total']}")
 
-CACHE_RUNPOD = "/runpod-volume/huggingface-cache/hub"
+CACHE_RUNPOD = os.environ.get("CACHE_MODELES", "/runpod-volume/huggingface-cache/hub")
+# MODE_LOCAL=1 : PC du studio (carte de 48 Go, 32 Go de mémoire vive), voir charger_local()
+MODE_LOCAL = os.environ.get("MODE_LOCAL") == "1"
 WAN = os.environ.get("WAN_MODEL", "Wan-AI/Wan2.1-I2V-14B-480P")
 INFINITETALK_REPO = os.environ.get("INFINITETALK_REPO", "MeiGen-AI/InfiniteTalk")
 INFINITETALK_FICHIER = os.environ.get("INFINITETALK_FILE", "single/infinitetalk.safetensors")
@@ -103,6 +105,7 @@ def charger():
     """Charge Wan 2.1 + InfiniteTalk (+ LoRA rapide) et l'encodeur de voix, une fois par machine."""
     if ETAT["pipe"] is not None:
         return
+    noms_diffusers_manquants()
     import wan
     from transformers import Wav2Vec2FeatureExtractor
     from src.audio_analysis.wav2vec2 import Wav2Vec2Model
@@ -119,19 +122,22 @@ def charger():
     infinitetalk = hf_hub_download(INFINITETALK_REPO, INFINITETALK_FICHIER)
     lora = [hf_hub_download(LORA_REPO, LORA_FICHIER)] if RAPIDE else None
     print(f"Wan 2.1 : {wan_dir} · InfiniteTalk : {infinitetalk} · LoRA : {lora}")
-    ETAT["pipe"] = wan.InfiniteTalkPipeline(
-        config=WAN_CONFIGS["infinitetalk-14B"],
-        checkpoint_dir=wan_dir,
-        device_id=0,
-        rank=0,
-        t5_fsdp=False,
-        dit_fsdp=False,
-        use_usp=False,
-        t5_cpu=False,
-        lora_dir=lora,
-        lora_scales=[LORA_FORCE] if lora else None,
-        infinitetalk_dir=infinitetalk,
-    )
+    if MODE_LOCAL:
+        ETAT["pipe"] = charger_local(WAN_CONFIGS["infinitetalk-14B"], wan_dir, infinitetalk, lora)
+    else:
+        ETAT["pipe"] = wan.InfiniteTalkPipeline(
+            config=WAN_CONFIGS["infinitetalk-14B"],
+            checkpoint_dir=wan_dir,
+            device_id=0,
+            rank=0,
+            t5_fsdp=False,
+            dit_fsdp=False,
+            use_usp=False,
+            t5_cpu=False,
+            lora_dir=lora,
+            lora_scales=[LORA_FORCE] if lora else None,
+            infinitetalk_dir=infinitetalk,
+        )
     encodeur = Wav2Vec2Model.from_pretrained(WAV2VEC, local_files_only=True).to("cpu")
     encodeur.feature_extractor._freeze_parameters()
     ETAT["encodeur"] = encodeur
@@ -143,6 +149,166 @@ def charger():
 
     multitalk.tqdm = suivi_tqdm
     print(f"InfiniteTalk prêt en {time.time() - debut:.0f} s ({ETAPES} étapes, voix {GUIDAGE_VOIX}, texte {GUIDAGE_TEXTE})")
+
+
+def noms_diffusers_manquants():
+    """wan/multitalk.py fait « from diffusers.models.modeling_utils import no_init_weights, ContextManagers », absents de
+    diffusers 0.31.0 (celui de l'image) : sans eux, « import wan » échoue et chaque clip lip-sync aussi. Les mêmes outils
+    existent dans transformers 4.49 ; dans cette version d'InfiniteTalk ils servent seulement à bâtir une liste jamais
+    utilisée (init_contexts), donc les prêter ne change pas le calcul."""
+    import diffusers.models.modeling_utils as utilitaires
+
+    if not hasattr(utilitaires, "no_init_weights"):
+        from transformers.modeling_utils import no_init_weights
+
+        utilitaires.no_init_weights = no_init_weights
+    if not hasattr(utilitaires, "ContextManagers"):
+        from transformers.utils.generic import ContextManagers
+
+        utilitaires.ContextManagers = ContextManagers
+
+
+class EncodeurTexteVolant:
+    """Encodeur de texte T5 (≈ 11 Go) rangé en mémoire vive, posé sur la carte le temps d'encoder le prompt, puis rendu :
+    la carte garde la place pour Wan pendant le calcul. S'il ne reste pas assez de place, l'encodage se fait sur le
+    processeur (plus lent, même résultat)."""
+
+    class _Immobile:
+        """generate_infinitetalk fait « text_encoder.model.to(carte) » avant d'encoder : ignoré, c'est __call__ qui décide."""
+
+        def to(self, *a, **k):
+            return self
+
+        def cpu(self):
+            return self
+
+    GARDES = 32  # textes déjà encodés gardés en mémoire vive (le prompt négatif, toujours le même, en tête)
+
+    def __init__(self, encodeur, octets):
+        self.encodeur = encodeur
+        self.model = self._Immobile()
+        self.octets = octets
+        self.deja = {}
+
+    def encoder(self, textes):
+        libre, _ = torch.cuda.mem_get_info()
+        if libre < self.octets + 1024**3:
+            print(f"T5 sur le processeur ({libre / 1024**3:.1f} Go libres sur la carte, {self.octets / 1024**3:.1f} Go demandés)")
+            return [t.cpu() for t in self.encodeur(textes, torch.device("cpu"))]
+        self.encodeur.model.to("cuda")
+        try:
+            return [t.cpu() for t in self.encodeur(textes, torch.device("cuda"))]
+        finally:
+            self.encodeur.model.to("cpu")
+            torch.cuda.empty_cache()
+
+    def __call__(self, textes, device):
+        nouveaux = [t for t in dict.fromkeys(textes) if t not in self.deja]
+        if nouveaux:
+            debut = time.time()
+            for texte, contexte in zip(nouveaux, self.encoder(nouveaux)):
+                self.deja[texte] = contexte
+            print(f"T5 : {len(nouveaux)} texte(s) encodé(s) en {time.time() - debut:.1f} s")
+            while len(self.deja) > self.GARDES:
+                self.deja.pop(next(iter(self.deja)))
+        return [self.deja[t].to(device) for t in textes]
+
+
+def charger_local(config, wan_dir, infinitetalk, lora):
+    """InfiniteTalk pour le PC du studio : carte de 48 Go, 32 Go de mémoire vive.
+
+    Le chargement d'origine construit le modèle 14B en float32 dans la mémoire vive (≈ 56 Go) avant de le passer en bf16 :
+    impossible ici. On construit le modèle « vide » (accelerate.init_empty_weights), puis chaque poids est lu un par un
+    dans les fichiers (lecture par morceaux, safe_open) et posé directement sur la carte en bf16 (18,9 G paramètres,
+≈ 35 Go). T5 (≈ 11 Go) reste en mémoire vive : voir EncodeurTexteVolant.
+    Le reste reprend InfiniteTalkPipeline.__init__ (wan/multitalk.py, version fixée dans le Dockerfile), sans FSDP ni USP.
+    """
+    import gc
+    import json
+
+    import accelerate
+    import wan.multitalk as multitalk
+    from safetensors import safe_open
+    from wan.wan_lora import WanLoraWrapper
+
+    appareil = torch.device("cuda:0")
+    bf16 = config.param_dtype
+    pipe = multitalk.InfiniteTalkPipeline.__new__(multitalk.InfiniteTalkPipeline)
+    pipe.device = appareil
+    pipe.config = config
+    pipe.rank = 0
+    pipe.use_usp = False
+    pipe.sp_size = 1
+    pipe.num_train_timesteps = config.num_train_timesteps
+    pipe.param_dtype = bf16
+    pipe.vae_stride = config.vae_stride
+    pipe.patch_size = config.patch_size
+
+    with open(os.path.join(wan_dir, "config.json")) as f:
+        reglages = json.load(f)
+    with accelerate.init_empty_weights():
+        modele = multitalk.WanModel(weight_init=False, **reglages)
+    attendus = set(modele.state_dict().keys())
+    fichiers = sorted(
+        os.path.join(wan_dir, n) for n in os.listdir(wan_dir) if n.startswith("diffusion_pytorch_model") and n.endswith(".safetensors")
+    )
+    fichiers.append(infinitetalk)  # en dernier : ses poids remplacent ceux de Wan, comme merged_state_dict.update
+    charges = set()
+    for chemin in fichiers:
+        morceau = {}
+        with safe_open(chemin, framework="pt", device="cpu") as f:
+            for cle in f.keys():
+                t = f.get_tensor(cle)
+                morceau[cle] = t.to(appareil, bf16 if t.is_floating_point() else t.dtype)
+                del t
+        modele.load_state_dict(morceau, strict=False, assign=True)
+        charges |= set(morceau)
+        print(f"{os.path.basename(chemin)} : {len(morceau)} poids sur la carte ({torch.cuda.memory_allocated() / 1024**3:.1f} Go)")
+        del morceau
+        gc.collect()
+    manquants = attendus - charges
+    if manquants:
+        raise RuntimeError(f"{len(manquants)} poids absents des fichiers, par exemple {sorted(manquants)[:3]}")
+    modele.init_freqs()
+    modele.to(appareil)  # tampons créés hors du « vide » (sur le processeur)
+    modele.eval().requires_grad_(False)
+    if lora:
+        enveloppe = WanLoraWrapper(modele)
+        for chemin_lora, force in zip(lora, [LORA_FORCE] * len(lora)):
+            enveloppe.apply_lora(enveloppe.load_lora(chemin_lora), force, param_dtype=bf16, device=appareil)
+    pipe.model = modele
+    torch.cuda.empty_cache()
+    print(f"Wan 2.1 + InfiniteTalk sur la carte : {torch.cuda.memory_allocated() / 1024**3:.1f} Go")
+
+    pipe.vae = multitalk.WanVAE(vae_pth=os.path.join(wan_dir, config.vae_checkpoint), device=appareil)
+    pipe.clip = multitalk.CLIPModel(
+        dtype=config.clip_dtype,
+        device=appareil,
+        checkpoint_path=os.path.join(wan_dir, config.clip_checkpoint),
+        tokenizer_path=os.path.join(wan_dir, config.clip_tokenizer),
+    )
+    t5 = multitalk.T5EncoderModel(
+        text_len=config.text_len,
+        dtype=config.t5_dtype,
+        device=torch.device("cpu"),
+        checkpoint_path=os.path.join(wan_dir, config.t5_checkpoint),
+        tokenizer_path=os.path.join(wan_dir, config.t5_tokenizer),
+        shard_fn=None,
+    )
+    octets_t5 = sum(p.numel() * p.element_size() for p in t5.model.parameters())
+    # t5_cpu=False : generate_infinitetalk appelle text_encoder(...) avec la carte ; EncodeurTexteVolant fait l'aller-retour
+    pipe.t5_cpu = False
+    pipe.text_encoder = EncodeurTexteVolant(t5, octets_t5)
+    gc.collect()
+
+    pipe.sample_neg_prompt = config.sample_neg_prompt
+    pipe.num_timesteps = 1000
+    pipe.use_timestep_transform = True
+    pipe.cpu_offload = False
+    pipe.model_names = ["model"]
+    pipe.vram_management = False
+    print(f"Mode PC local prêt : carte {torch.cuda.memory_allocated() / 1024**3:.1f} Go, T5 {octets_t5 / 1024**3:.1f} Go en mémoire vive")
+    return pipe
 
 
 def attention_sans_flash_attn():
