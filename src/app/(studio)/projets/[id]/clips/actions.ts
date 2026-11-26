@@ -6,6 +6,7 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { journaliser } from "@/lib/journal";
 import { CONTROLES_CLIP } from "@/lib/libelles";
 import { lancerPlan, serveurDuMoteur, suivreEssais } from "@/lib/production";
+import { modeLocal } from "@/lib/gpu-local";
 import { endpointDuMoteur, estMoteur, moteurParDefaut } from "@/lib/runpod";
 import { mettreAJourServeur } from "@/lib/runpod-admin";
 import { requireProfile } from "@/lib/session";
@@ -137,7 +138,9 @@ export async function regenerer(projectId: string, sceneId: string, formData?: F
   ]);
   if (!plan) retour(projectId, "?erreur=plan");
   const demande = formData?.get("moteur");
-  const moteur = estMoteur(demande) ? demande : estMoteur(dernier?.moteur) ? dernier.moteur : await moteurParDefaut();
+  const choisi = estMoteur(demande) ? demande : estMoteur(dernier?.moteur) ? dernier.moteur : await moteurParDefaut();
+  // Serveur local : « Qualité max » est un service de RunPod, le clip repart sur le moteur par défaut
+  const moteur = choisi === "qualite" && modeLocal() ? await moteurParDefaut() : choisi;
   if (moteur !== "qualite" && (await lireEtatFile(supabase, projectId)).serveurArrete)
     retour(projectId, `?erreur=serveur-arrete#plan-${sceneId}`);
   const serveur = await endpointDuMoteur(moteur);

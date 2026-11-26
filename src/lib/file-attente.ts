@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { modeLocal, serveurDeReglage } from "@/lib/gpu-local";
 import { CLE_ENDPOINT, CLE_ENDPOINT_LIPSYNC, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VACE, CLE_ENDPOINT_VOIX } from "@/lib/runpod";
 
 // Pause et arrêt des générations, gardés dans la table reglages (pas de changement de la base).
@@ -53,11 +54,12 @@ export async function lireEtatFile(supabase: SupabaseClient, projectId: string):
     .from("reglages")
     .select("cle, valeur")
     .in("cle", [CLE_ENDPOINT, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VOIX, CLE_ENDPOINT_VACE, CLE_ENDPOINT_LIPSYNC, clePause(projectId), CLE_ARRET_SERVEUR]);
-  const lire = (cle: string) => data?.find((r) => r.cle === cle)?.valeur || null;
+  // Serveurs : en mode local (GPU_LOCAL_URL), ceux de la passerelle du PC
+  const lire = (cle: string) => serveurDeReglage(cle, data?.find((r) => r.cle === cle)?.valeur);
   const pause = lire(clePause(projectId));
   const arret = lireArretServeur(lire(CLE_ARRET_SERVEUR));
   const date = (t: string | null | undefined) => (t ? new Date(t).getTime() || 0 : 0);
-  const serveurVideo = process.env.RUNPOD_ENDPOINT_ID || lire(CLE_ENDPOINT);
+  const serveurVideo = (!modeLocal() && process.env.RUNPOD_ENDPOINT_ID) || lire(CLE_ENDPOINT);
   return {
     enPause: pause === VALEUR_PAUSE,
     serveurArrete: Boolean(arret?.arrete),

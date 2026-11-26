@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLE_ARRET_SERVEUR, lireArretServeur } from "@/lib/file-attente";
+import { serveurDeReglage } from "@/lib/gpu-local";
 import { CLE_ENDPOINT_VOIX, PRIX_VOIX_ESTIME_USD, annulerJob, lancerVoixRunPod, lireStatut } from "@/lib/runpod";
 import { mettreAJourServeurVoix } from "@/lib/runpod-admin";
 import { CHAMPS_VOIX, type Voix, pourServeur } from "@/lib/voix";
@@ -34,7 +35,7 @@ export const CHAMPS_CREATION =
 export async function lireServeurVoix(supabase: SupabaseClient) {
   const { data } = await supabase.from("reglages").select("cle, valeur").in("cle", [CLE_ENDPOINT_VOIX, CLE_ARRET_SERVEUR]);
   const lire = (cle: string) => data?.find((r) => r.cle === cle)?.valeur || null;
-  return { serveur: lire(CLE_ENDPOINT_VOIX), arrete: Boolean(lireArretServeur(lire(CLE_ARRET_SERVEUR))?.arrete) };
+  return { serveur: serveurDeReglage(CLE_ENDPOINT_VOIX, lire(CLE_ENDPOINT_VOIX)), arrete: Boolean(lireArretServeur(lire(CLE_ARRET_SERVEUR))?.arrete) };
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);

@@ -13,6 +13,8 @@ import {
   TAILLE_VOLUME_GO,
 } from "@/lib/runpod-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { modeLocal, prixSecondeLocal } from "@/lib/gpu-local";
+import { etatServeursLocaux } from "@/lib/surveillance";
 import { CLE_ARRET_SERVEUR, lireArretServeur } from "@/lib/file-attente";
 import { arreterServeur, redemarrerServeur } from "../projets/[id]/file-actions";
 import {
@@ -34,6 +36,8 @@ import {
 } from "./actions";
 import { LONGUEUR_MOT_DE_PASSE } from "@/lib/identifiant";
 import { LienConnexion } from "./lien-connexion";
+
+const PRIX_SECONDE_GPU_AFFICHE = prixSecondeLocal();
 
 const ERREURS: Record<string, string> = {
   "email-vide": "Saisissez l'adresse e-mail de la personne à inviter.",
@@ -172,6 +176,9 @@ export default async function Equipe({
     .from("reglages")
     .select("cle, valeur")
     .in("cle", [CLE_CACHE_VIDEO, CLE_CACHE_PHOTO, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VOIX, CLE_ENDPOINT_VACE, CLE_ENDPOINT_LIPSYNC, CLE_ARRET_SERVEUR]);
+  // Mode serveur local (GPU_LOCAL_URL) : état des serveurs de la passerelle au lieu des réglages RunPod
+  const local = modeLocal();
+  const serveursLocaux = local ? await etatServeursLocaux() : null;
   const reglage = (c: string) => reglagesCache?.find((x) => x.cle === c)?.valeur ?? null;
   const cacheVideo = reglage(CLE_CACHE_VIDEO);
   const cachePhoto = reglage(CLE_CACHE_PHOTO);
@@ -311,6 +318,67 @@ export default async function Equipe({
         </form>
       </section>
 
+      {local ? (
+        <section id="serveur-local" className="carte flex flex-col gap-3">
+          <h2 className="text-lg font-bold">🖥 Serveur local (PC du studio)</h2>
+          {sp.file === "serveur-arrete" && <p className="message-ok">Serveur local arrêté : la file du PC est vidée, les calculs sont coupés.</p>}
+          {sp.file === "serveur-redemarre" && <p className="message-ok">Serveur local redémarré : les files repartent.</p>}
+          {sp.file === "serveur-erreur" && <p className="message-erreur">Le serveur local n&apos;a pas accepté la demande. {sp.detail ?? ""}</p>}
+          <p className="text-sm">
+            Toutes les photos, vidéos, lip-sync et voix sont calculées sur la carte graphique du PC (passerelle{" "}
+            <code>passerelle/</code>, voir <code>docs/SERVEUR-LOCAL.md</code>). Rien n&apos;est payé à RunPod : le coût
+            compté est l&apos;électricité, environ {(PRIX_SECONDE_GPU_AFFICHE * 3600).toFixed(3)} $ par heure de calcul.
+            « Qualité max 720p » (service de RunPod) n&apos;est pas proposé dans ce mode.
+          </p>
+          <p className="text-sm">
+            Jeton du serveur local reçu par le site :{" "}
+            {process.env.GPU_LOCAL_TOKEN ? (
+              <span className="pastille bg-succes-doux text-succes">Oui</span>
+            ) : (
+              <span className="pastille bg-alerte-doux text-alerte">Non, ajoutez le secret GPU_LOCAL_TOKEN dans Cloudflare</span>
+            )}
+          </p>
+          <ul className="flex flex-col gap-1 text-sm">
+            {(serveursLocaux ?? []).map((s) => (
+              <li key={s.id}>
+                <span
+                  className={`pastille ${s.ton === "ok" ? "bg-succes-doux text-succes" : s.ton === "attente" ? "bg-fond" : "bg-alerte-doux text-alerte"}`}
+                >
+                  {s.nom}
+                </span>{" "}
+                {s.texte}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="flex-1 text-sourdine">
+              {serveurArrete
+                ? "Serveur arrêté : rien ne part vers le PC. Les photos et vidéos en attente repartiront au redémarrage."
+                : "Pour tout couper tout de suite (calculs en cours compris) :"}
+            </span>
+            {serveurArrete ? (
+              <form action={redemarrerServeur.bind(null, "/equipe")}>
+                <BoutonEnvoi enCours="Redémarrage…">Redémarrer le serveur</BoutonEnvoi>
+              </form>
+            ) : (
+              <form action={arreterServeur.bind(null, "/equipe")}>
+                <BoutonEnvoi
+                  className="bouton-danger"
+                  enCours="Arrêt du serveur local…"
+                  confirmer="Arrêter le serveur local pour toute l'équipe ? Les calculs en cours sont coupés et remis dans la file."
+                >
+                  Arrêter le serveur
+                </BoutonEnvoi>
+              </form>
+            )}
+          </div>
+          <p className="text-sm text-sourdine">
+            Pour revenir à RunPod : retirez la variable GPU_LOCAL_URL dans Cloudflare. Les serveurs RunPod déjà créés sont
+            gardés tels quels.
+          </p>
+        </section>
+      ) : (
+      <>
       <section className="carte flex flex-col gap-3">
         <h2 className="text-lg font-bold">Serveur de génération économique</h2>
         {endpoint ? (
@@ -576,6 +644,8 @@ export default async function Equipe({
             </li>
           </ol>
         </section>
+      )}
+      </>
       )}
 
       <section className="carte flex flex-col gap-4">
