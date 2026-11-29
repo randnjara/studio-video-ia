@@ -72,6 +72,10 @@ table `reglages` et reprennent leur place. Aucune migration de la base n'est né
 
 ## 4. Au quotidien
 
+- Démarrage automatique : une tâche planifiée Windows (« Passerelle serveur IA local ») lance un petit script au démarrage
+  de la session puis toutes les 5 minutes ; il relance `passerelle.py` si le port 8000 n'écoute plus (et attend que
+  Docker réponde). Le tunnel Cloudflare a sa propre surveillance.
+
 - Une seule carte : un travail à la fois. Le conteneur reste chargé 5 minutes après le dernier travail (`GARDER_CHAUD_S`)
   pour enchaîner un lot sans recharger le modèle ; passer de la vidéo au lip-sync ou à la voix demande un rechargement.
 - Coupure de courant : la file est gardée sur disque (SQLite). Au redémarrage de la passerelle, les travaux en attente
