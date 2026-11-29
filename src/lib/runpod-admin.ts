@@ -1,7 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CUDA_AUTORISES, type Sorte, cartesAutorisees } from "@/lib/cartes-gpu";
-import { cle } from "@/lib/runpod";
+import { baseServeur, jetonServeur, modeLocal } from "@/lib/gpu-local";
+import { cleRunPod as cle } from "@/lib/runpod";
 import { noterEvenementServeur } from "@/lib/travaux";
 
 // Création de notre serveur de génération chez RunPod, avec la clé déjà enregistrée dans Cloudflare.
@@ -104,6 +105,8 @@ export async function creerServeurVoix(): Promise<string> {
 }
 
 export async function mettreAJourServeurVoix(supabase: SupabaseClient, endpointId: string) {
+  // Serveur local : la passerelle lance elle-même l'image prévue (IMAGE_VOIX de passerelle.env)
+  if (modeLocal()) return;
   const cleImage = `${CLE_IMAGE}:${endpointId}`;
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", cleImage).maybeSingle();
   if (data?.valeur === IMAGE_VOIX) return;
@@ -200,7 +203,7 @@ export async function agrandirStockage() {
 
 // Dépense réelle facturée par RunPod depuis le début du mois (serveur, démarrages, attente et disque compris)
 export async function depenseRunPodMois(): Promise<{ total: number; serveur: number; disque: number } | null> {
-  if (!process.env.RUNPOD_API_KEY) return null;
+  if (modeLocal() || !process.env.RUNPOD_API_KEY) return null;
   const now = new Date();
   const debut = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
   try {
@@ -225,6 +228,7 @@ const IMAGE_VERSION = `ghcr.io/randnjara/studio-video-ia-worker:v${VERSION_SERVE
 // RunPod garde l'image en cache : on lui indique la version exacte quand le dossier worker/ (ou worker-lipsync/ pour le
 // serveur lip-sync, qui a sa propre image) a changé
 export async function mettreAJourServeur(supabase: SupabaseClient, endpointId: string, moteur?: string) {
+  if (modeLocal()) return;
   const image = moteur === "lipsync" ? IMAGE_LIPSYNC : IMAGE_VERSION;
   const cleImage = `${CLE_IMAGE}:${endpointId}`;
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", cleImage).maybeSingle();
@@ -284,7 +288,23 @@ export async function supprimerAncienServeurEtDisque(ancienEndpoint: string | nu
 // Arrêt de nos serveurs : plus aucune machine ne peut s'allumer (0 machine au maximum, 0 gardée allumée),
 // la file d'attente de RunPod est vidée et les calculs en cours sont annulés. Rien n'est plus facturé.
 // Renvoie le nombre de machines autorisées avant l'arrêt, pour le remettre au redémarrage.
+// Serveur local : rien à mettre à 0 machine, la file de la passerelle est vidée et les calculs annulés (purge-queue,
+// cancel), le conteneur s'arrête ensuite tout seul. Le studio bloque déjà les nouveaux envois tant qu'il est « arrêté ».
+async function arreterServeursLocaux(ids: string[], jobsEnCours: { serveur: string; jobId: string }[]) {
+  const appel = (serveur: string, chemin: string) =>
+    fetch(`${baseServeur(serveur)}${chemin}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${jetonServeur()}`, "Content-Type": "application/json" },
+    }).catch(() => undefined);
+  await Promise.all([
+    ...ids.map((id) => appel(id, "/purge-queue")),
+    ...jobsEnCours.map((j) => appel(j.serveur, `/cancel/${encodeURIComponent(j.jobId)}`)),
+  ]);
+  return {} as Record<string, number>;
+}
+
 export async function arreterServeurs(ids: string[], jobsEnCours: { serveur: string; jobId: string }[]) {
+  if (modeLocal()) return arreterServeursLocaux(ids, jobsEnCours);
   const max: Record<string, number> = {};
   for (const id of ids) {
     const avant = (await rest(`/endpoints/${encodeURIComponent(id)}`).catch(() => null)) as { workersMax?: number } | null;
@@ -307,6 +327,7 @@ export async function arreterServeurs(ids: string[], jobsEnCours: { serveur: str
 }
 
 export async function redemarrerServeurs(max: Record<string, number>) {
+  if (modeLocal()) return;
   for (const [id, workersMax] of Object.entries(max))
     await rest(`/endpoints/${encodeURIComponent(id)}`, {
       method: "PATCH",

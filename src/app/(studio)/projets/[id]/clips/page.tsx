@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { CONTROLES_CLIP, STATUTS_PLAN, couleurStatut } from "@/lib/libelles";
 import { signerLiens, suivreEssais } from "@/lib/production";
+import { modeLocal } from "@/lib/gpu-local";
 import { MOTEURS, type Moteur, endpointLipsync, estMoteur, moteurParDefaut } from "@/lib/runpod";
 import { lireEtatFile } from "@/lib/file-attente";
 import { requireProfile } from "@/lib/session";
@@ -185,7 +186,9 @@ export default async function PageClips({
           const n = plans.indexOf(plan) + 1;
           const photo = plan.image_path ? liens.get(plan.image_path) : undefined;
           const tourne = plan.takes.some((t) => t.status === "en_cours");
-          const prochainMoteur = plan.takes[0] ? moteurDe(plan.takes[0]) : defaut;
+          const precedent = plan.takes[0] ? moteurDe(plan.takes[0]) : defaut;
+          // Serveur local : « Qualité max » (service de RunPod) n'est plus proposé, le clip repart sur le moteur par défaut
+          const prochainMoteur = precedent === "qualite" && modeLocal() ? defaut : precedent;
           // Lip-sync : seulement si le plan a son morceau de voix off découpé
           const aSaVoix = plan.voice_clips.some((v) => v.audio_path && v.duration_s !== null);
           return (

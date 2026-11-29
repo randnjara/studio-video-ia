@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLE_ARRET_SERVEUR, type EtatFile, attente, lireArretServeur } from "@/lib/file-attente";
+import { SERVEURS_LOCAUX, baseServeur, modeLocal } from "@/lib/gpu-local";
 import { cle } from "@/lib/runpod";
 import { arreterServeurs } from "@/lib/runpod-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -45,7 +46,9 @@ async function noterMauvaiseSante(supabase: SupabaseClient, serveur: string, mac
   await noterEvenementServeur(
     supabase,
     "serveur-sante",
-    `RunPod : ${machines} machine(s) en mauvaise santé (« worker unhealthy ») sur le serveur ${serveur}. Souvent une image qui plante au démarrage, par exemple sur une carte qu'elle ne gère pas : voyez les journaux du serveur dans la console RunPod.`,
+    modeLocal()
+      ? `Serveur local : le conteneur ${serveur} s'est arrêté en erreur. Voyez le journal de la passerelle sur le PC (docs/SERVEUR-LOCAL.md).`
+      : `RunPod : ${machines} machine(s) en mauvaise santé (« worker unhealthy ») sur le serveur ${serveur}. Souvent une image qui plante au démarrage, par exemple sur une carte qu'elle ne gère pas : voyez les journaux du serveur dans la console RunPod.`,
     { machines },
     serveur,
   );
@@ -58,15 +61,17 @@ export async function verifierSante(supabase: SupabaseClient, serveur: string | 
   const sante = await lireSante(serveur);
   if (sante && sante.workers.unhealthy > 0) {
     await noterMauvaiseSante(supabase, serveur, sante.workers.unhealthy);
-    return `RunPod signale ${sante.workers.unhealthy} machine(s) en mauvaise santé sur ce serveur (voir l'historique).`;
+    return `${modeLocal() ? "Le serveur local" : "RunPod"} signale ${sante.workers.unhealthy} machine(s) en mauvaise santé sur ce serveur (voir l'historique).`;
   }
   return null;
 }
 
 async function lireSante(serveur: string): Promise<Sante | null> {
   try {
-    const res = await fetch(`https://api.runpod.ai/v2/${encodeURIComponent(serveur)}/health`, {
+    const res = await fetch(`${baseServeur(serveur)}/health`, {
       headers: { Authorization: `Bearer ${cle()}` },
+      // PC éteint ou tunnel coupé : la page ne reste pas bloquée
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;
     const d = (await res.json()) as Partial<Sante>;
@@ -87,7 +92,33 @@ async function lireSante(serveur: string): Promise<Sante | null> {
   }
 }
 
+// Serveur local (passerelle sur le PC du studio) : une seule carte, jamais facturée à la seconde
+function decrireLocal(s: Sante | null): Pick<EtatServeur, "texte" | "ton"> {
+  if (!s) return { texte: "Le serveur local ne répond pas (PC éteint, coupure de courant ou tunnel coupé ?).", ton: "alerte" };
+  const w = s.workers;
+  const file = s.jobs.inQueue > 0 ? `, ${s.jobs.inQueue} en file sur le serveur local` : "";
+  if (w.unhealthy > 0) return { texte: `Serveur local en erreur${file}.`, ton: "alerte" };
+  if (w.running > 0) return { texte: `Serveur local en calcul (${s.jobs.inProgress} en cours${file}).`, ton: "ok" };
+  if (w.initializing > 0) return { texte: `Serveur local en démarrage (chargement du modèle sur la carte)${file}.`, ton: "attente" };
+  if (w.idle + w.ready > 0) return { texte: `Serveur local prêt${file}.`, ton: "ok" };
+  if (s.jobs.inQueue > 0) return { texte: `En file sur le serveur local (la carte finit un autre travail)${file}.`, ton: "attente" };
+  return { texte: "Connecté au serveur local, rien en cours.", ton: "ok" };
+}
+
+// Page « Équipe et budget » en mode local : état de chaque serveur de la passerelle
+export async function etatServeursLocaux(): Promise<{ id: string; nom: string; texte: string; ton: EtatServeur["ton"] }[]> {
+  const noms: [string, string][] = [
+    [SERVEURS_LOCAUX.video, "Vidéo (Wan 2.2)"],
+    [SERVEURS_LOCAUX.photo, "Photos de départ (Qwen-Image-Edit)"],
+    [SERVEURS_LOCAUX.vace, "Visage fidèle (VACE)"],
+    [SERVEURS_LOCAUX.lipsync, "Lip-sync (InfiniteTalk)"],
+    [SERVEURS_LOCAUX.voix, "Voix"],
+  ];
+  return Promise.all(noms.map(async ([id, nom]) => ({ id, nom, ...decrireLocal(await lireSante(id)) })));
+}
+
 function decrire(s: Sante | null): Pick<EtatServeur, "texte" | "ton"> {
+  if (modeLocal()) return decrireLocal(s);
   if (!s) return { texte: "RunPod ne répond pas pour l'instant.", ton: "alerte" };
   const w = s.workers;
   const file = s.jobs.inQueue > 0 ? `, ${s.jobs.inQueue} en file chez RunPod` : "";

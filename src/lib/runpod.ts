@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { getClient } from "@/lib/session";
+import { SERVEURS_LOCAUX, baseServeur, jetonServeur, modeLocal, prixSeconde, prixSecondeLocal } from "@/lib/gpu-local";
 import { LIBELLES_TYPES, lireEtatRunPod, projetDuTravail, typeDuTravail } from "@/lib/travaux-etapes";
 
 // Deux façons de générer une vidéo avec le modèle Wan 2.2 (image → vidéo) :
@@ -20,11 +21,14 @@ export type Moteur = "qualite" | "eco-480" | "eco-720" | "fidele-480" | "lipsync
 
 // Prix estimés d'un clip de 5 s, comptés tout de suite pour que le plafond du mois bloque à temps.
 // Pour notre serveur, le coût réel est recalculé ensuite à partir du temps de GPU.
+// Serveur local (GPU_LOCAL_URL) : électricité seulement, d'après un temps de calcul prudent par clip de 5 s sur la carte du PC.
+const local5s = (secondes: number) => Math.round(secondes * prixSecondeLocal() * 10000) / 10000;
+const LOCAL = modeLocal();
 export const MOTEURS: Record<Moteur, { libelle: string; prix5s: number }> = {
-  "eco-480": { libelle: "Économique 480p", prix5s: 0.05 },
-  "eco-720": { libelle: "Économique 720p", prix5s: 0.12 },
-  "fidele-480": { libelle: "Visage fidèle 480p (VACE)", prix5s: 0.08 },
-  lipsync: { libelle: "Lip-sync (voix off)", prix5s: 0.12 },
+  "eco-480": { libelle: "Économique 480p", prix5s: LOCAL ? local5s(180) : 0.05 },
+  "eco-720": { libelle: "Économique 720p", prix5s: LOCAL ? local5s(420) : 0.12 },
+  "fidele-480": { libelle: "Visage fidèle 480p (VACE)", prix5s: LOCAL ? local5s(300) : 0.08 },
+  lipsync: { libelle: "Lip-sync (voix off)", prix5s: LOCAL ? local5s(600) : 0.12 },
   qualite: { libelle: "Qualité max 720p", prix5s: 0.3 },
 };
 
@@ -32,7 +36,8 @@ export const PRIX_ESTIME_5S_USD = MOTEURS.qualite.prix5s;
 
 // Prix d'une seconde de GPU sur notre serveur (80 Go, A100 par défaut), à ajuster si on change de carte
 // Tarif d'une H100 80 Go (la plus chère des cartes autorisées) : l'estimation par clip reste prudente
-const PRIX_SECONDE_GPU = Number(process.env.RUNPOD_PRIX_SECONDE ?? 0.00116);
+// En mode local : électricité du PC (GPU_LOCAL_PRIX_SECONDE, src/lib/gpu-local.ts)
+const PRIX_SECONDE_GPU = prixSeconde(Number(process.env.RUNPOD_PRIX_SECONDE ?? 0.00116));
 
 export const CLE_ENDPOINT = "runpod_endpoint_id";
 export const CLE_VOLUME = "runpod_volume";
@@ -40,7 +45,10 @@ export const CLE_VOLUME = "runpod_volume";
 export const CLE_ENDPOINT_PHOTO = "runpod_endpoint_photo";
 
 // Identifiant de notre serveur RunPod (lu une fois par affichage)
+// En mode local, les serveurs sont toujours ceux de la passerelle : les identifiants RunPod restent dans reglages, prêts
+// pour le retour à RunPod (retirer GPU_LOCAL_URL).
 export const endpointEco = cache(async (): Promise<string | null> => {
+  if (modeLocal()) return SERVEURS_LOCAUX.video;
   if (process.env.RUNPOD_ENDPOINT_ID) return process.env.RUNPOD_ENDPOINT_ID;
   const supabase = await getClient();
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", CLE_ENDPOINT).maybeSingle();
@@ -50,6 +58,7 @@ export const endpointEco = cache(async (): Promise<string | null> => {
 // Serveur du studio voix (dossier worker-voix/), sur une petite carte graphique
 export const CLE_ENDPOINT_VOIX = "runpod_endpoint_voix";
 export const endpointVoix = cache(async (): Promise<string | null> => {
+  if (modeLocal()) return SERVEURS_LOCAUX.voix;
   const supabase = await getClient();
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", CLE_ENDPOINT_VOIX).maybeSingle();
   return data?.valeur || null;
@@ -58,6 +67,7 @@ export const endpointVoix = cache(async (): Promise<string | null> => {
 // Serveur Wan 2.2 VACE (moteur « fidele-480 »), avec son modèle dans le cache de RunPod
 export const CLE_ENDPOINT_VACE = "runpod_endpoint_vace";
 export const endpointVace = cache(async (): Promise<string | null> => {
+  if (modeLocal()) return SERVEURS_LOCAUX.vace;
   const supabase = await getClient();
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", CLE_ENDPOINT_VACE).maybeSingle();
   return data?.valeur || null;
@@ -66,6 +76,7 @@ export const endpointVace = cache(async (): Promise<string | null> => {
 // Serveur lip-sync (InfiniteTalk), dossier worker-lipsync/ : moteur « lipsync »
 export const CLE_ENDPOINT_LIPSYNC = "runpod_endpoint_lipsync";
 export const endpointLipsync = cache(async (): Promise<string | null> => {
+  if (modeLocal()) return SERVEURS_LOCAUX.lipsync;
   const supabase = await getClient();
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", CLE_ENDPOINT_LIPSYNC).maybeSingle();
   return data?.valeur || null;
@@ -80,6 +91,7 @@ export async function endpointDuMoteur(moteur: Moteur): Promise<string | null> {
 }
 
 export const endpointPhoto = cache(async (): Promise<string | null> => {
+  if (modeLocal()) return SERVEURS_LOCAUX.photo;
   const supabase = await getClient();
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", CLE_ENDPOINT_PHOTO).maybeSingle();
   return data?.valeur || (await endpointEco());
@@ -87,7 +99,8 @@ export const endpointPhoto = cache(async (): Promise<string | null> => {
 
 export async function moteursDisponibles(): Promise<Moteur[]> {
   const [eco, vace, lipsync] = await Promise.all([endpointEco(), endpointVace(), endpointLipsync()]);
-  const tous: Moteur[] = eco ? ["eco-480", "eco-720", "qualite"] : ["qualite"];
+  // Le service tout prêt (« qualite ») est chez RunPod : absent en mode local
+  const tous: Moteur[] = modeLocal() ? ["eco-480", "eco-720"] : eco ? ["eco-480", "eco-720", "qualite"] : ["qualite"];
   // Visage fidèle en premier : c'est le choix par défaut du menu, le visage ne dérive plus d'un clip à l'autre.
   // Le lip-sync vient en dernier : il ne part que pour les plans qui ont leur morceau de voix off.
   return [...(vace ? (["fidele-480"] as Moteur[]) : []), ...tous, ...(lipsync ? (["lipsync"] as Moteur[]) : [])];
@@ -117,7 +130,13 @@ export const PROMPT_NEGATIF =
 const POLICE_PHOTO = { executionTimeout: 10 * 60 * 1000, ttl: 30 * 60 * 1000 };
 const POLICE_VIDEO = { executionTimeout: 20 * 60 * 1000, ttl: 3 * 60 * 60 * 1000 };
 
+// Jeton des appels de travaux (/run, /status…) : celui de la passerelle locale en mode local, sinon la clé RunPod
 export function cle() {
+  return jetonServeur();
+}
+
+// Clé de l'API de gestion de RunPod (création de serveurs, facturation) : jamais utilisée en mode local
+export function cleRunPod() {
   const k = process.env.RUNPOD_API_KEY;
   if (!k) throw new Error("La clé RunPod n'est pas encore configurée (RUNPOD_API_KEY dans Cloudflare).");
   return k;
@@ -129,12 +148,15 @@ type Cible = Moteur | "photo" | "voix";
 // « serveur » : identifiant déjà lu, pour ne pas relire la base à chaque appel (Cloudflare limite le nombre
 // d'appels extérieurs par requête)
 async function base(moteur: Cible, serveur?: string) {
-  if (moteur === "qualite") return PUBLIC;
+  if (moteur === "qualite") {
+    if (modeLocal()) throw new Error("« Qualité max » est un service de RunPod : choisissez un autre moteur avec le serveur local.");
+    return PUBLIC;
+  }
   const id =
     serveur ??
     (moteur === "photo" ? await endpointPhoto() : moteur === "voix" ? await endpointVoix() : await endpointDuMoteur(moteur));
   if (!id) throw new Error(serveurManquant(moteur));
-  return `https://api.runpod.ai/v2/${encodeURIComponent(id)}`;
+  return baseServeur(id);
 }
 
 export function serveurManquant(moteur: string) {
@@ -153,11 +175,11 @@ async function appel(moteur: Cible, chemin: string, init?: RequestInit, serveur?
   const texte = await res.text();
   // Serveur mis à 0 machine en dehors du studio (console RunPod, ancien arrêt) alors que le studio le croit allumé :
   // on lui rend 2 machines et on renvoie une fois, au lieu d'un échec « Endpoint is paused »
-  if (res.status === 409 && /paused/i.test(texte) && chemin === "/run" && moteur !== "qualite" && !dejaRelance) {
+  if (res.status === 409 && /paused/i.test(texte) && chemin === "/run" && moteur !== "qualite" && !dejaRelance && !modeLocal()) {
     await rallumer(url.split("/").pop()!);
     return appel(moteur, chemin, init, serveur, true);
   }
-  if (!res.ok) throw new Error(`RunPod a répondu ${res.status} : ${texte.slice(0, 200)}`);
+  if (!res.ok) throw new Error(`${modeLocal() ? "Le serveur local" : "RunPod"} a répondu ${res.status} : ${texte.slice(0, 200)}`);
   const data = JSON.parse(texte);
   // Historique : chaque travail envoyé, chaque nouvelle du serveur et chaque annulation sont notés (sans jamais bloquer)
   await noterAuJournal(moteur, chemin, init, url.split("/").pop()!, data).catch(() => undefined);
@@ -205,13 +227,15 @@ async function noterAuJournal(moteur: Cible, chemin: string, init: RequestInit |
 }
 
 async function rallumer(id: string) {
+  // Le PC n'a pas de nombre de machines à remettre
+  if (modeLocal()) return;
   const supabase = await getClient();
   const { data } = await supabase.from("reglages").select("valeur").eq("cle", "runpod_arret").maybeSingle();
   if (data?.valeur && JSON.parse(data.valeur)?.arrete)
     throw new Error("Le serveur est arrêté : cliquez sur « Redémarrer le serveur » avant d'envoyer.");
   const res = await fetch(`https://rest.runpod.io/v1/endpoints/${id}`, {
     method: "PATCH",
-    headers: { Authorization: `Bearer ${cle()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${cleRunPod()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ workersMax: 2 }),
   });
   if (!res.ok) throw new Error(`RunPod (rallumage du serveur) : ${res.status} ${(await res.text()).slice(0, 200)}`);
@@ -292,7 +316,7 @@ export async function lancerGeneration(p: {
 
 // Photo de départ créée par Qwen-Image-Edit sur notre serveur (métier « image »), à partir de 1 à 3 références.
 // Estimation prudente, recalculée ensuite à partir du temps de GPU.
-export const PRIX_PHOTO_ESTIME_USD = 0.02;
+export const PRIX_PHOTO_ESTIME_USD = LOCAL ? local5s(90) : 0.02;
 
 export async function lancerPhotoRunPod(p: {
   prompt: string;
@@ -318,8 +342,8 @@ export async function lancerPhotoRunPod(p: {
 
 // Voix (texte → voix, ou enregistrement transformé) sur le serveur voix. Une carte de 16 à 24 Go suffit :
 // prix d'une seconde de GPU estimé au plus cher de ces cartes, recalculé ensuite à partir du temps réel.
-export const PRIX_SECONDE_VOIX = Number(process.env.RUNPOD_PRIX_SECONDE_VOIX ?? 0.00031);
-export const PRIX_VOIX_ESTIME_USD = 0.01;
+export const PRIX_SECONDE_VOIX = prixSeconde(Number(process.env.RUNPOD_PRIX_SECONDE_VOIX ?? 0.00031));
+export const PRIX_VOIX_ESTIME_USD = LOCAL ? local5s(60) : 0.01;
 
 export async function lancerVoixRunPod(input: {
   moteur: "mms" | "kokoro" | "chatterbox" | "conversion";
@@ -481,7 +505,7 @@ export async function lireStatut(moteur: Cible, jobId: string, serveur?: string)
       return { etat: "terminee", videoUrl: String(url), coutUsd: Number.isFinite(cout) ? cout : null, secondes };
     }
     case "CANCELLED":
-      return { etat: "echouee", erreur: "Annulée chez RunPod.", annulee: true };
+      return { etat: "echouee", erreur: `Annulée ${modeLocal() ? "sur le serveur local" : "chez RunPod"}.`, annulee: true };
     case "FAILED":
     case "TIMED_OUT":
       return { etat: "echouee", erreur: String(data.error ?? data.status).slice(0, 500) };

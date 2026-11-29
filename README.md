@@ -33,6 +33,12 @@ Le cahier des charges complet et le guide pas à pas sont dans le document du pr
 | Génération vidéo | Wan 2.2 image → vidéo : notre serveur RunPod (dossier `worker/`, version rapide 4 étapes) ou le service tout prêt RunPod (qualité max) |
 | Lip-sync | InfiniteTalk sur Wan 2.1 image → vidéo 14B (dossier `worker-lipsync/`), voix off découpée par ffmpeg (+ Whisper) sur le serveur voix |
 
+## Serveur IA local
+
+Tous les calculs IA peuvent aussi tourner sur un PC du studio (carte graphique de 48 Go) au lieu de RunPod : passerelle
+compatible RunPod dans `passerelle/`, branchée au site par la variable `GPU_LOCAL_URL`. Voir
+[docs/SERVEUR-LOCAL.md](docs/SERVEUR-LOCAL.md). Sans cette variable, le site utilise RunPod comme avant.
+
 ## Mise en route
 
 Suivez [docs/INSTALLATION.md](docs/INSTALLATION.md). Comptez environ 30 minutes.

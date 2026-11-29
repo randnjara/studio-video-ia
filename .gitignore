@@ -10,3 +10,6 @@ next-env.d.ts
 .dev.vars
 .DS_Store
 __pycache__/
+
+# Passerelle locale : réglages et secrets du PC
+passerelle/passerelle.env
