@@ -159,6 +159,21 @@ def dans_cache(depot):
     return None
 
 
+def fichiers_depot(depot):
+    """Fichiers d'un dépôt Hugging Face : lus dans le cache quand il y est (le PC local marche sans Internet), sinon
+    demandés à Hugging Face."""
+    dossier = dans_cache(depot)
+    if dossier:
+        fichiers = sorted(
+            os.path.relpath(os.path.join(racine, nom), dossier).replace(os.sep, "/")
+            for racine, _, noms in os.walk(dossier)
+            for nom in noms
+        )
+        if fichiers:
+            return fichiers
+    return list_repo_files(depot)
+
+
 def transformer_fp8(classe, source, sous_dossier, loras, chargeur):
     """Mode PC local : un transformer chargé directement sur la carte (sans passer par la mémoire vive, trop petite),
     ses LoRA rapides fusionnés en bf16, puis ses poids gardés en fp8 (calcul en bf16, couche par couche).
@@ -182,16 +197,57 @@ def transformer_fp8(classe, source, sous_dossier, loras, chargeur):
     return t
 
 
+def t5_a_part(pipe):
+    """Mode PC local : l'encodeur de texte (umt5-xxl, ≈ 11 Go) reste en mémoire vive entre deux clips et ne monte sur la
+    carte que le temps de lire le prompt. Sans cela, il occupe la carte pendant le calcul et le 720p ne tient pas en 48 Go."""
+    pipe.t5_local = pipe.text_encoder
+    pipe.text_encoder = None
+    pipe.textes_lus = {}
+
+
+def args_texte(pipe, prompt, negatif, guidage):
+    """Arguments de texte du pipeline. Mode PC local : prompts lus par l'encodeur monté sur la carte s'il y a la place
+    (sinon par le processeur), puis l'encodeur redescend en mémoire vive ; les derniers textes lus sont gardés."""
+    if getattr(pipe, "t5_local", None) is None:
+        return {"prompt": prompt, "negative_prompt": negatif}
+    cfg = guidage > 1.0
+    cle = (prompt, negatif if cfg else None)
+    if cle not in pipe.textes_lus:
+        t5 = pipe.t5_local
+        taille = sum(p.numel() * p.element_size() for p in t5.parameters())
+        appareil = torch.device("cuda" if torch.cuda.mem_get_info()[0] > taille + 2 * 1024**3 else "cpu")
+        debut = time.time()
+        t5.to(appareil)
+        pipe.text_encoder = t5
+        try:
+            with torch.no_grad():
+                pe, ne = pipe.encode_prompt(prompt=prompt, negative_prompt=negatif, do_classifier_free_guidance=cfg, device=appareil)
+        finally:
+            pipe.text_encoder = None
+            t5.to("cpu")
+            torch.cuda.empty_cache()
+        print(f"Prompt lu sur {appareil.type} en {time.time() - debut:.1f} s")
+        if len(pipe.textes_lus) >= 16:
+            pipe.textes_lus.pop(next(iter(pipe.textes_lus)))
+        pipe.textes_lus[cle] = (pe.to("cpu"), ne.to("cpu") if ne is not None else None)
+    pe, ne = pipe.textes_lus[cle]
+    args = {"prompt_embeds": pe.to("cuda", torch.bfloat16)}
+    if ne is not None:
+        args["negative_prompt_embeds"] = ne.to("cuda", torch.bfloat16)
+    return args
+
+
 def charger_wan_local():
     """Wan 2.2 sur une carte de 48 Go : les deux experts en fp8 (≈ 14 Go chacun) restent sur la carte ensemble."""
     debut = time.time()
     source = dans_cache(MODELE) or MODELE
-    fichiers = list_repo_files(LORA_REPO)
+    fichiers = fichiers_depot(LORA_REPO)
     haut, bas = fichier_lora(fichiers, "high"), fichier_lora(fichiers, "low")
     print(f"Wan 2.2 (mode PC local) depuis {source}, LoRA : {haut} / {bas}")
     t1 = transformer_fp8(WanTransformer3DModel, source, "transformer", [(LORA_REPO, haut)], WanImageToVideoPipeline)
     t2 = transformer_fp8(WanTransformer3DModel, source, "transformer_2", [(LORA_REPO, bas)], WanImageToVideoPipeline)
     pipe = WanImageToVideoPipeline.from_pretrained(source, transformer=t1, transformer_2=t2, torch_dtype=torch.bfloat16)
+    t5_a_part(pipe)
     pipe.to("cuda")
     pipe.vae.enable_tiling()
     print(f"Wan 2.2 prêt en {time.time() - debut:.0f} s ({torch.cuda.memory_allocated() / 1e9:.1f} Go occupés)")
@@ -202,15 +258,22 @@ def charger_vace_local():
     debut = time.time()
     source = dans_cache(VACE_MODELE) or VACE_MODELE
     try:
-        fichiers = list_repo_files(LORA_REPO)
+        fichiers = fichiers_depot(LORA_REPO)
         loras = [[(LORA_REPO, fichier_lora(fichiers, "high", "t2v"))], [(LORA_REPO, fichier_lora(fichiers, "low", "t2v"))]]
     except Exception as e:
         print(f"VACE sans LoRA rapide ({e}) : {VACE_ETAPES_NORMALES} étapes")
         loras = [[], []]
     t1 = transformer_fp8(WanVACETransformer3DModel, source, "transformer", loras[0], WanVACEPipeline)
+    # Le second expert passe par la carte en bf16 (≈ 35 Go avec les blocs VACE) avant d'être réduit en fp8 : le premier
+    # (≈ 18 Go en fp8) attend en mémoire vive le temps du chargement, sinon les deux ne tiennent pas en 48 Go
+    t1.to("cpu")
+    gc.collect()
+    torch.cuda.empty_cache()
     t2 = transformer_fp8(WanVACETransformer3DModel, source, "transformer_2", loras[1], WanVACEPipeline)
+    t1.to("cuda")
     pipe = WanVACEPipeline.from_pretrained(source, transformer=t1, transformer_2=t2, torch_dtype=torch.bfloat16)
     pipe.rapide = bool(loras[0])
+    t5_a_part(pipe)
     pipe.to("cuda")
     pipe.vae.enable_tiling()
     print(f"Wan 2.2 VACE (mode PC local) prêt en {time.time() - debut:.0f} s ({torch.cuda.memory_allocated() / 1e9:.1f} Go occupés)")
@@ -251,7 +314,7 @@ def charger_wan():
             os.rename(provisoire, WAN_LOCAL)
             shutil.rmtree(cache, ignore_errors=True)
             print(f"Copie 16 bits de Wan 2.2 gardée sur le volume en {time.time() - debut:.0f} s")
-    fichiers = list_repo_files(LORA_REPO)
+    fichiers = fichiers_depot(LORA_REPO)
     haut, bas = fichier_lora(fichiers, "high"), fichier_lora(fichiers, "low")
     print(f"LoRA : {haut} / {bas}")
     pipe.load_lora_weights(LORA_REPO, weight_name=haut, adapter_name="rapide")
@@ -271,7 +334,7 @@ def charger_vace():
     # Sans LoRA rapide trouvé, VACE tourne en version normale : plus d'étapes et le guidage classique
     pipe.rapide = False
     try:
-        fichiers = list_repo_files(LORA_REPO)
+        fichiers = fichiers_depot(LORA_REPO)
         haut, bas = fichier_lora(fichiers, "high", "t2v"), fichier_lora(fichiers, "low", "t2v")
         pipe.load_lora_weights(LORA_REPO, weight_name=haut, adapter_name="rapide")
         pipe.load_lora_weights(LORA_REPO, weight_name=bas, adapter_name="rapide_2", load_into_transformer_2=True)
@@ -331,8 +394,7 @@ def generer_video(pipe, entree):
     debut = time.time()
     images = pipe(
         image=photo,
-        prompt=entree["prompt"],
-        negative_prompt=entree.get("negative_prompt", ""),
+        **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), 1.0),
         width=largeur,
         height=hauteur,
         num_frames=nombre_images(entree.get("duration", 5)),
@@ -407,8 +469,7 @@ def generer_vace(pipe, entree):
         mask=[garde] + [cree] * (n - 1),
         reference_images=references or None,
         conditioning_scale=VACE_FORCE,
-        prompt=entree["prompt"],
-        negative_prompt=entree.get("negative_prompt", ""),
+        **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), 1.0 if pipe.rapide else 5.0),
         width=largeur,
         height=hauteur,
         num_frames=n,

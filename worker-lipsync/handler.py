@@ -214,6 +214,41 @@ class EncodeurTexteVolant:
         return [self.deja[t].to(device) for t in textes]
 
 
+class LineaireFp8(torch.nn.Module):
+    """Couche linéaire dont les poids sont gardés en fp8 sur la carte (moitié moins de place) et repassés dans le type du
+    calcul (bf16) au moment de servir, couche par couche, comme la « layerwise casting » de diffusers (absente de la
+    version 0.31 de l'image)."""
+
+    def __init__(self, lineaire):
+        super().__init__()
+        self.in_features, self.out_features = lineaire.in_features, lineaire.out_features
+        self.register_buffer("poids", lineaire.weight.data.to(torch.float8_e4m3fn))
+        self.bias = lineaire.bias
+
+    def forward(self, x):
+        biais = None if self.bias is None else self.bias.to(x.dtype)
+        return torch.nn.functional.linear(x, self.poids.to(x.dtype), biais)
+
+
+def poids_fp8(modele, taille_min=1_000_000):
+    """Grandes couches linéaires des blocs du modèle (attention, FFN, audio) passées en fp8. Les petites couches, les
+    normes et les entrées/sorties du modèle restent en bf16."""
+    avant = torch.cuda.memory_allocated()
+    n = 0
+    # Seulement les modules parents dans la liste : une liste qui garderait aussi les couches bf16 remplacées les
+    # empêcherait d'être libérées (la carte déborderait pendant la conversion)
+    parents = [m for nom, m in modele.named_modules() if nom.startswith("blocks.") and not isinstance(m, torch.nn.Linear)]
+    for parent in parents:
+        for enfant in [nom for nom, _ in parent.named_children()]:
+            couche = getattr(parent, enfant)
+            if type(couche) is torch.nn.Linear and couche.weight.numel() >= taille_min:
+                setattr(parent, enfant, LineaireFp8(couche))
+                n += 1
+            del couche
+        torch.cuda.empty_cache()
+    print(f"{n} couches en fp8 : {(avant - torch.cuda.memory_allocated()) / 1024**3:.1f} Go libérés sur la carte")
+
+
 def charger_local(config, wan_dir, infinitetalk, lora):
     """InfiniteTalk pour le PC du studio : carte de 48 Go, 32 Go de mémoire vive.
 
@@ -276,6 +311,10 @@ def charger_local(config, wan_dir, infinitetalk, lora):
         enveloppe = WanLoraWrapper(modele)
         for chemin_lora, force in zip(lora, [LORA_FORCE] * len(lora)):
             enveloppe.apply_lora(enveloppe.load_lora(chemin_lora), force, param_dtype=bf16, device=appareil)
+    # Poids du modèle en fp8 (LoRA déjà fusionnés) : ≈ 18 Go au lieu de 35, de quoi garder la place du T5 pour lire le prompt
+    # et celle du décodage vidéo (VAE) en fin de clip. LIPSYNC_FP8=0 garde tout en bf16.
+    if os.environ.get("LIPSYNC_FP8", "1") != "0":
+        poids_fp8(modele)
     pipe.model = modele
     torch.cuda.empty_cache()
     print(f"Wan 2.1 + InfiniteTalk sur la carte : {torch.cuda.memory_allocated() / 1024**3:.1f} Go")
