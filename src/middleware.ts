@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/connexion", "/auth"];
+// /api/file-locale : appelée par la passerelle du PC, protégée par son propre jeton (voir la route)
+const PUBLIC_PATHS = ["/connexion", "/auth", "/api/file-locale"];
 
 // Rafraîchit la session à chaque visite et renvoie vers /connexion si personne n'est connecté.
 export async function middleware(request: NextRequest) {

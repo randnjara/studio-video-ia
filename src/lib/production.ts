@@ -3,6 +3,7 @@ import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
+import { modeLocal } from "@/lib/gpu-local";
 import { ordreDuFilm } from "@/lib/ordre-file";
 import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
@@ -307,7 +308,8 @@ const ENVOI = "envoi";
 const ENVOI_MAX_MS = 3 * 60 * 1000;
 // En prise unique, les clips partent un par un (chacun attend la dernière image du précédent) : 40 clips peuvent
 // attendre leur tour plus de 2 h, l'attente permise est donc longue
-const ATTENTE_MAX_MS = 6 * 60 * 60 * 1000;
+// Sur le PC du studio (plus lent, rien n'est facturé), un lot de lip-sync de 56 plans dure toute une nuit : 24 h
+const ATTENTE_MAX_MS = (modeLocal() ? 24 : 6) * 60 * 60 * 1000;
 // Annulations chez RunPod par clic sur « Arrêter le lot » (limite d'appels de Cloudflare) : au-delà, recliquer
 export const ANNULATIONS_PAR_APPEL = 30;
 
@@ -416,7 +418,7 @@ export async function demanderEssais(
   return { inscrits: prets.length, erreur: null };
 }
 
-type EssaiEnCours = {
+export type EssaiEnCours = {
   id: string;
   scene_id: string;
   runpod_job_id: string | null;
