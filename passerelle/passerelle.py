@@ -259,6 +259,36 @@ def orchestrateur():
         time.sleep(2)
 
 
+# Le studio n'avance sa file de vidéos que lorsqu'on lui demande des nouvelles : sans page ouverte (ou avec un onglet
+# caché, dont le navigateur ralentit les minuteries), le PC restait sans travail entre deux plans. La passerelle le
+# lui demande elle-même toutes les 15 s (adresse /api/file-locale du studio, même jeton). « aucun » coupe ce pilote.
+STUDIO_URL = os.environ.get("STUDIO_URL", "https://studio-video-ia.randnjara.workers.dev").rstrip("/")
+PILOTE_S = int(os.environ.get("PILOTE_S", "15"))
+
+
+def pilote_file():
+    import urllib.request
+
+    dernier_message = None
+    while True:
+        try:
+            requete = urllib.request.Request(
+                f"{STUDIO_URL}/api/file-locale", method="POST", data=b"{}",
+                headers={"Authorization": f"Bearer {JETON}", "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(requete, timeout=60) as r:
+                corps = json.loads(r.read() or b"{}")
+            message = None if corps.get("enCours", 0) == 0 else f"file du studio : {corps.get('restants')} vidéo(s) en cours"
+        except Exception as e:
+            message = f"file du studio injoignable : {str(e)[:200]}"
+        # Seulement les changements, pour ne pas remplir le journal
+        if message != dernier_message:
+            if message:
+                journal.info(f"Pilote : {message}")
+            dernier_message = message
+        time.sleep(PILOTE_S)
+
+
 # ---------------------------------------------------------------- API
 
 app = FastAPI(title="Passerelle IA locale", docs_url=None, redoc_url=None)
@@ -402,5 +432,7 @@ if __name__ == "__main__":
     if not JETON or len(JETON) < 32:
         raise SystemExit("GPU_LOCAL_TOKEN manquant ou trop court (32 caractères au moins) : voir passerelle.env.example")
     threading.Thread(target=orchestrateur, daemon=True).start()
+    if STUDIO_URL.lower() != "aucun":
+        threading.Thread(target=pilote_file, daemon=True).start()
     journal.info(f"Passerelle prête sur le port {PORT} (données : {DOSSIER_DONNEES})")
     uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
