@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { CONTROLES_CLIP, STATUTS_PLAN, couleurStatut } from "@/lib/libelles";
-import { signerLiens, suivreEssais } from "@/lib/production";
+import { ARRETE_A_LA_DEMANDE, signerLiens, suivreEssais } from "@/lib/production";
 import { modeLocal } from "@/lib/gpu-local";
 import { MOTEURS, type Moteur, endpointLipsync, estMoteur, moteurParDefaut } from "@/lib/runpod";
 import { lireEtatFile } from "@/lib/file-attente";
@@ -107,6 +107,8 @@ export default async function PageClips({
   const avecClips = plans.filter((p) => p.takes.length > 0);
   const sansClip = plans.length - avecClips.length;
   const enCours = plans.reduce((n, p) => n + p.takes.filter((t) => t.status === "en_cours").length, 0);
+  // Plans arrêtés par « Arrêter le lot » et pas relancés (essais du plus récent au plus ancien)
+  const arretes = plans.filter((p) => p.takes[0]?.status === "annulee" && p.takes[0].error === ARRETE_A_LA_DEMANDE).length;
   const cout = plans.reduce((n, p) => n + p.takes.reduce((m, t) => m + Number(t.cost_usd ?? 0), 0), 0);
   const compte = {
     a_valider: avecClips.filter((p) => p.status === "a_valider").length,
@@ -149,6 +151,7 @@ export default async function PageClips({
         serveurExiste={Boolean(etat.serveurVideo)}
         responsable={profile.role === "responsable"}
         sp={sp}
+        arretes={arretes}
       />
 
       <div className="flex flex-wrap items-center gap-2">

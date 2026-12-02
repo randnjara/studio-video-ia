@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { CLE_ARRET_SERVEUR, VALEUR_PAUSE, clePause, lireArretServeur, lireEtatFile, valeurReprise } from "@/lib/file-attente";
 import { journaliser } from "@/lib/journal";
 import { arreterPhotos } from "@/lib/photos";
-import { arreterEssais, serveurDuMoteur } from "@/lib/production";
+import { arreterEssais, reprendreLotArrete, serveurDuMoteur } from "@/lib/production";
 import { arreterServeurs, redemarrerServeurs } from "@/lib/runpod-admin";
 import { requireProfile } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -54,6 +54,16 @@ export async function arreterLot(projectId: string, onglet: Onglet) {
     photos: photos.arretes,
   });
   retour(projectId, onglet, `file=arret&arretes=${videos.arretes + photos.arretes}&restants=${restants}`);
+}
+
+// Après « Arrêter le lot » : les vidéos arrêtées repartent dans la file, sans repasser par « Plans »
+export async function reprendreLot(projectId: string, onglet: Onglet) {
+  const { supabase, profile } = await requireProfile();
+  if ((await lireEtatFile(supabase, projectId)).serveurArrete) retour(projectId, onglet, "erreur=serveur-arrete");
+  const { inscrits, erreur } = await reprendreLotArrete(supabase, profile.id, projectId);
+  if (inscrits > 0) await ecrirePause(projectId, valeurReprise());
+  await journaliser(supabase, profile.id, "reprise-lot", "projet", projectId, { videos: inscrits });
+  retour(projectId, onglet, erreur && inscrits === 0 ? `erreur=${erreur}` : `lances=${inscrits}`);
 }
 
 // Les boutons du serveur sont aussi dans « Équipe et budget » : on revient sur la page d'où vient le clic
