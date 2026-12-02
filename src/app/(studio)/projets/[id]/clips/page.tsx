@@ -42,7 +42,8 @@ const ERREURS: Record<string, string> = {
   "sans-voix": "Ce plan n'a pas encore son morceau de voix off : cliquez « Découper la voix off » dans « Plans ».",
   budget: "Le plafond GPU du mois est atteint. Le responsable peut l'augmenter dans « Équipe et budget ».",
   essai: "La génération n'a pas pu démarrer. Réessayez.",
-  "serveur-arrete": "Notre serveur RunPod est arrêté : redémarrez-le (bouton ci-dessous ou « Équipe et budget ») avant de regénérer.",
+  "serveur-arrete":
+    "Le serveur vidéo est arrêté : rien n'est parti. Cliquez d'abord sur « Redémarrer le serveur » (en haut de cette page ou dans « Équipe et budget »), puis regénérez.",
 };
 
 const FILTRES = [
@@ -244,6 +245,11 @@ export default async function PageClips({
                   )}
                 </div>
               </div>
+              {sp.plan === plan.id && sp.erreur && ERREURS[sp.erreur] && (
+                <p className="message-erreur" role="alert">
+                  {ERREURS[sp.erreur]}
+                </p>
+              )}
 
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {plan.takes.map((t, k) => {
