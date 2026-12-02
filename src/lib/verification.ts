@@ -225,7 +225,7 @@ ${audio}
 
 === RÈGLES ===
 1. NE CHANGE JAMAIS : le numéro, le nombre de plans, l'ordre, « voix », « duree » (recopie la durée donnée, à la seconde près) ni « plan_continu ». Le minutage audio est gardé tel quel par le studio.
-2. « prompt_video » en anglais, 30 à 70 mots, découpé en tranches qui couvrent EXACTEMENT la durée réelle (par exemple pour 2,8 s : "0-1s: … 1-2s: … 2-2.8s: …"), un seul geste principal, lent et petit, qui vient du SENS et du TON réel de la réplique (calme, joyeux, ému, rieur, interrogatif : lis les indices). La dernière tranche arrive sur la pose_fin, tenue immobile. Jamais la parole ni la bouche : la bouche est pilotée par l'audio.
+2. « prompt_video » en anglais, 30 à 70 mots, découpé en tranches qui couvrent EXACTEMENT la durée réelle (par exemple pour 2,8 s : "0-1s: … 1-2s: … 2-2.8s: …"), un geste principal qui vient du SENS et du TON réel de la réplique (calme, joyeux, ému, rieur, interrogatif : lis les indices), plus le langage du corps d'une vraie conversation pendant toute la parole (mains qui accompagnent les mots à hauteur de poitrine, paume ouverte, main sur le cœur, tête qui acquiesce ; amplitude naturelle, jamais figé). La dernière tranche arrive sur la pose_fin, tenue calme la dernière demi-seconde. Jamais la parole ni la bouche : la bouche est pilotée par l'audio.
 3. « intention » : l'émotion réelle entendue dans la voix (le ton détecté), précisée par le sens. « pose_debut » = pose_fin de la ligne précédente, mot pour mot ; poses calmes et stables.
 4. « prompt_image » : garde l'actuel sauf s'il viole une règle ci-dessous ; « photo_a_refaire » : oui seulement si tu changes la pose de départ ou le cadrage d'un plan qui a déjà sa photo.
 5. ${REGLES_RISQUES}

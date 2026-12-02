@@ -73,7 +73,8 @@ LORA_REPO = os.environ.get("LORA_REPO", "Kijai/WanVideo_comfy")
 LORA_FICHIER = os.environ.get("LORA_FILE", "Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank32.safetensors")
 LORA_FORCE = float(os.environ.get("LORA_SCALE", "1.0"))
 RAPIDE = bool(LORA_REPO)
-ETAPES = int(os.environ.get("STEPS", "6" if RAPIDE else "40"))
+# 8 étapes avec la LoRA rapide (réglage conseillé par InfiniteTalk) : à 6, la bouche bougeait à peine
+ETAPES = int(os.environ.get("STEPS", "8" if RAPIDE else "40"))
 DECALAGE = float(os.environ.get("SHIFT", "2" if RAPIDE else "7"))
 GUIDAGE_TEXTE = float(os.environ.get("TEXT_GUIDE", "1.0" if RAPIDE else "5.0"))
 # Guidage par la voix : plus haut = bouche plus fidèle (3 à 5 conseillé sans LoRA, 2 avec)
@@ -231,17 +232,22 @@ class LineaireFp8(torch.nn.Module):
 
 
 def poids_fp8(modele, taille_min=1_000_000):
-    """Grandes couches linéaires des blocs du modèle (attention, FFN, audio) passées en fp8. Les petites couches, les
-    normes et les entrées/sorties du modèle restent en bf16."""
+    """Grandes couches linéaires des blocs du modèle (attention, FFN) passées en fp8. Les couches qui lisent la voix
+    (audio_cross_attn…), les petites couches, les normes et les entrées/sorties du modèle restent en bf16 : en fp8 sans
+    échelle, l'empreinte de la voix perdait sa précision et la bouche ne suivait presque plus les paroles."""
     avant = torch.cuda.memory_allocated()
     n = 0
     # Seulement les modules parents dans la liste : une liste qui garderait aussi les couches bf16 remplacées les
     # empêcherait d'être libérées (la carte déborderait pendant la conversion)
-    parents = [m for nom, m in modele.named_modules() if nom.startswith("blocks.") and not isinstance(m, torch.nn.Linear)]
+    parents = [
+        m
+        for nom, m in modele.named_modules()
+        if nom.startswith("blocks.") and "audio" not in nom and not isinstance(m, torch.nn.Linear)
+    ]
     for parent in parents:
         for enfant in [nom for nom, _ in parent.named_children()]:
             couche = getattr(parent, enfant)
-            if type(couche) is torch.nn.Linear and couche.weight.numel() >= taille_min:
+            if type(couche) is torch.nn.Linear and "audio" not in enfant and couche.weight.numel() >= taille_min:
                 setattr(parent, enfant, LineaireFp8(couche))
                 n += 1
             del couche

@@ -50,7 +50,7 @@ export async function marquerEnProduction(supabase: SupabaseClient, projectId: s
 // MAMAN 2 : en enchaînant les clips, le visage rajeunissait et changeait (yeux, couleur des cheveux). Wan ne voit que
 // la première image et le texte : la fiche de chaque personnage cité est donc redite dans chaque consigne.
 const STABILITE =
-  "Same person, same face and clothing throughout, subtle natural movements, natural blinking and breathing, no morphing, no sudden change of position. Keep the face identical to the first frame: same apparent age, wrinkles, skin tone, eye colour, hair colour and hairstyle; never rejuvenate, beautify or change ethnicity.";
+  "Same person, same face and clothing throughout, natural and lively human movements, natural blinking and breathing, no morphing, no jump of position. Keep the face identical to the first frame: same apparent age, wrinkles, skin tone, eye colour, hair colour and hairstyle; never rejuvenate, beautify or change ethnicity.";
 
 // Personnages cités dans la photo du plan : « Personnage MAMA : … » (description de sa référence) pour la consigne,
 // et leurs photos pour le moteur « Visage fidèle »
@@ -81,12 +81,16 @@ const PAR_LA_FILE: Moteur[] = ["fidele-480", "lipsync"];
 const resolutionDe = (moteur: Moteur) => (moteur === "eco-720" || moteur === "qualite" ? "720p" : "480p");
 
 // Lip-sync : la bouche suit la voix off, la consigne du tableau ne décrit que gestes, regard et caméra
-const PAROLE = "The person speaks to the camera, natural lip movements following the voice, expressive face.";
+// Montage du 2 décembre : personnage figé, mains posées presque tout le film. On demande donc le langage du corps d'une
+// vraie conversation (mains, tête, épaules), en plus du geste principal du tableau.
+const CORPS_PARLE =
+  "Natural conversational body language like a real person explaining something: the hands move to accompany the words (open palms, hand on the chest, explaining gestures at chest height, then back to rest), the head nods and moves gently with the rhythm of the speech, shoulders and torso alive, eyebrows and eyes expressive.";
+const PAROLE = `The person speaks to the camera, the mouth clearly articulates every syllable of the voice, expressive face. ${CORPS_PARLE}`;
 
 // Autres moteurs, sur un plan qui a son morceau de voix off : ils n'entendent pas la voix, la bouche est donc animée
 // par le texte (elle parle pendant tout le plan, calé sur la réplique audio ; pas mot à mot comme le lip-sync)
 const PAROLE_TEXTE =
-  "The person is talking to the camera the whole time, mouth clearly opening and closing as if saying the words, natural jaw movement, expressive face.";
+  `The person is talking to the camera the whole time, mouth clearly opening and closing as if saying the words, natural jaw movement, expressive face. ${CORPS_PARLE}`;
 
 const consigneVideo = (consigne: string, fiches: string, lipsync = false, parle = false) =>
   [`${consigne.trim().replace(/[.\s]+$/, "")}.`, lipsync ? PAROLE : parle ? PAROLE_TEXTE : "", fiches, STABILITE]
