@@ -9,6 +9,7 @@ import {
   prixSeconde,
   prixSecondeLocal,
   serveurDeReglage,
+  travailRunPodOublie,
 } from "../src/lib/gpu-local.ts";
 
 const vrai = (x: boolean, quoi: string) => {
@@ -56,5 +57,10 @@ vrai(prixSecondeLocal({ ...local, GPU_LOCAL_PRIX_SECONDE: "0" }) === 0, "0 = rie
 vrai(prixSecondeLocal({ ...local, GPU_LOCAL_PRIX_SECONDE: "0.00005" }) === 0.00005, "prix réglé");
 vrai(prixSecondeLocal({ ...local, GPU_LOCAL_PRIX_SECONDE: "abc" }) === PRIX_SECONDE_LOCAL_DEFAUT, "valeur illisible ignorée");
 vrai(prixSecondeLocal({ ...local, GPU_LOCAL_PRIX_SECONDE: "-1" }) === PRIX_SECONDE_LOCAL_DEFAUT, "prix négatif ignoré");
+
+// Travaux lancés chez RunPod avant le passage au PC : classés en échec en mode local seulement
+vrai(travailRunPodOublie("abc-123-u1", local), "ancien travail RunPod oublié en mode local");
+vrai(!travailRunPodOublie("local-5c910135", local), "travail de la passerelle suivi");
+vrai(!travailRunPodOublie("abc-123-u1", runpod), "chez RunPod, le travail est suivi normalement");
 
 console.log("serveur local : adresses, jeton, serveurs et prix · OK");

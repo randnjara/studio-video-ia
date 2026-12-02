@@ -1,7 +1,16 @@
 import "server-only";
 import { cache } from "react";
 import { getClient } from "@/lib/session";
-import { SERVEURS_LOCAUX, baseServeur, jetonServeur, modeLocal, prixSeconde, prixSecondeLocal } from "@/lib/gpu-local";
+import {
+  SERVEURS_LOCAUX,
+  TRAVAIL_RUNPOD_OUBLIE,
+  baseServeur,
+  jetonServeur,
+  modeLocal,
+  prixSeconde,
+  prixSecondeLocal,
+  travailRunPodOublie,
+} from "@/lib/gpu-local";
 import { LIBELLES_TYPES, lireEtatRunPod, projetDuTravail, typeDuTravail } from "@/lib/travaux-etapes";
 
 // Deux façons de générer une vidéo avec le modèle Wan 2.2 (image → vidéo) :
@@ -479,6 +488,9 @@ export type StatutRunPod =
   | { etat: "echouee"; erreur: string; annulee?: boolean };
 
 export async function lireStatut(moteur: Cible, jobId: string, serveur?: string): Promise<StatutRunPod> {
+  // Travail lancé chez RunPod avant le passage au serveur local : la passerelle ne le connaît pas et ne donnera jamais
+  // de nouvelles. Il est classé en échec pour libérer le plan (et les suivants, en prise unique).
+  if (travailRunPodOublie(jobId)) return { etat: "echouee", erreur: TRAVAIL_RUNPOD_OUBLIE };
   const data = await appel(moteur, `/status/${encodeURIComponent(jobId)}`, undefined, serveur);
   switch (data.status) {
     case "COMPLETED": {
@@ -515,5 +527,6 @@ export async function lireStatut(moteur: Cible, jobId: string, serveur?: string)
 }
 
 export async function annulerJob(moteur: Cible, jobId: string, serveur?: string) {
+  if (travailRunPodOublie(jobId)) return;
   await appel(moteur, `/cancel/${encodeURIComponent(jobId)}`, { method: "POST" }, serveur).catch(() => undefined);
 }

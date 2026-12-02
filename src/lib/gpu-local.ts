@@ -68,5 +68,11 @@ export function prixSeconde(prixRunPod: number, env: Env = process.env): number 
   return modeLocal(env) ? prixSecondeLocal(env) : prixRunPod;
 }
 
+// Les travaux de la passerelle ont un numéro « local-… ». En mode local, un autre numéro vient d'un travail lancé chez
+// RunPod avant le passage au PC : la passerelle ne le connaît pas, il ne donnera plus jamais de nouvelles.
+export const travailRunPodOublie = (jobId: string, env: Env = process.env) => modeLocal(env) && !jobId.startsWith("local-");
+export const TRAVAIL_RUNPOD_OUBLIE =
+  "Lancé chez RunPod avant le passage au serveur local : il ne donnera plus de nouvelles. Relancez ce plan (↻ Regénérer).";
+
 // Nom du fournisseur dans les messages pour la personne
 export const nomFournisseur = (env: Env = process.env) => (modeLocal(env) ? "le serveur local" : "RunPod");
