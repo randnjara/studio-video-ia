@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLE_ARRET_SERVEUR, type EtatFile, attente, lireArretServeur } from "@/lib/file-attente";
-import { SERVEURS_LOCAUX, baseServeur, modeLocal } from "@/lib/gpu-local";
+import { SERVEURS_LOCAUX, baseServeur, modeLocal, serveurLocalOccupe } from "@/lib/gpu-local";
 import { cle } from "@/lib/runpod";
 import { arreterServeurs } from "@/lib/runpod-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -178,7 +178,8 @@ export async function surveiller(
   const vu = decrire(sante);
   if (sante && sante.workers.unhealthy > 0) await noterMauvaiseSante(supabase, serveur, sante.workers.unhealthy);
   // Sans travail envoyé chez RunPod, rien ne peut tourner pour nous
-  if (parties.length === 0 || etat.enPause || etat.serveurArrete)
+  // Serveur local : pas d'arrêt tant que la carte travaille ou que la file du PC n'est pas vide (voir gpu-local.ts)
+  if (parties.length === 0 || etat.enPause || etat.serveurArrete || (modeLocal() && serveurLocalOccupe(sante)))
     return { ...vu, inactifS: 0, limiteS: Math.round(limite / 1000) };
 
   // Inactif depuis le plus récent de : premier envoi du lot encore en cours, dernier résultat, dernière reprise
