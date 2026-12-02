@@ -9,6 +9,7 @@ import {
   prixSeconde,
   prixSecondeLocal,
   serveurDeReglage,
+  serveurLocalOccupe,
   travailRunPodOublie,
 } from "../src/lib/gpu-local.ts";
 
@@ -62,5 +63,16 @@ vrai(prixSecondeLocal({ ...local, GPU_LOCAL_PRIX_SECONDE: "-1" }) === PRIX_SECON
 vrai(travailRunPodOublie("abc-123-u1", local), "ancien travail RunPod oublié en mode local");
 vrai(!travailRunPodOublie("local-5c910135", local), "travail de la passerelle suivi");
 vrai(!travailRunPodOublie("abc-123-u1", runpod), "chez RunPod, le travail est suivi normalement");
+
+// Arrêt automatique : jamais tant que le PC calcule, a une file ou ne répond pas
+const sante = (inQueue: number, inProgress: number, running = 0, initializing = 0) => ({
+  jobs: { inQueue, inProgress },
+  workers: { running, initializing },
+});
+vrai(serveurLocalOccupe(sante(3, 0)), "file non vide : occupé");
+vrai(serveurLocalOccupe(sante(0, 1)), "calcul en cours : occupé");
+vrai(serveurLocalOccupe(sante(0, 0, 0, 1)), "modèle en chargement : occupé");
+vrai(serveurLocalOccupe(null), "PC injoignable : on ne coupe pas");
+vrai(!serveurLocalOccupe(sante(0, 0)), "rien sur le PC : l'arrêt automatique peut jouer");
 
 console.log("serveur local : adresses, jeton, serveurs et prix · OK");

@@ -74,5 +74,12 @@ export const travailRunPodOublie = (jobId: string, env: Env = process.env) => mo
 export const TRAVAIL_RUNPOD_OUBLIE =
   "Lancé chez RunPod avant le passage au serveur local : il ne donnera plus de nouvelles. Relancez ce plan (↻ Regénérer).";
 
+// Arrêt automatique (surveillance.ts) : pensé pour RunPod, payé à la seconde. Sur le PC, une seule carte enchaîne la file
+// et un lot de clips peut rester longtemps sans résultat. Tant que la passerelle calcule ou a des travaux en file, ou si
+// elle ne répond pas (PC éteint : l'arrêter n'y changerait rien), on ne coupe pas.
+type SanteLocale = { jobs: { inQueue: number; inProgress: number }; workers: { running: number; initializing: number } };
+export const serveurLocalOccupe = (s: SanteLocale | null) =>
+  !s || s.jobs.inQueue + s.jobs.inProgress > 0 || s.workers.running + s.workers.initializing > 0;
+
 // Nom du fournisseur dans les messages pour la personne
 export const nomFournisseur = (env: Env = process.env) => (modeLocal(env) ? "le serveur local" : "RunPod");
