@@ -13,6 +13,7 @@ export function BarreSelection({
   supprimer,
   creerPhotos,
   prixPhoto,
+  voixDecoupee = false,
 }: {
   moteurs: ChoixMoteur[];
   prets: number;
@@ -20,11 +21,15 @@ export function BarreSelection({
   // Absent tant que notre serveur RunPod n'existe pas
   creerPhotos?: (formData: FormData) => void | Promise<void>;
   prixPhoto: number;
+  // Des plans ont leur morceau de voix off : le lip-sync devient le choix par défaut (les autres moteurs n'entendent pas
+  // la voix, la bouche ne suit pas les paroles, et « Visage fidèle » recopie la tenue de la photo de référence)
+  voixDecoupee?: boolean;
 }) {
   const [coches, setCoches] = useState(0);
   const [pretsCoches, setPretsCoches] = useState(0);
   const [decrits, setDecrits] = useState(0);
-  const [moteur, setMoteur] = useState(moteurs[0]);
+  const [moteur, setMoteur] = useState((voixDecoupee && moteurs.find((m) => m.id === "lipsync")) || moteurs[0]);
+  const lipsyncPossible = voixDecoupee && moteurs.some((m) => m.id === "lipsync");
   const prixParPlan = moteur.prix5s;
   const { pending } = useFormStatus();
 
@@ -57,6 +62,13 @@ export function BarreSelection({
             ? "Lip-sync : seuls les plans cochés qui ont leur morceau de voix off partent (bouton « Découper la voix off » plus haut)."
             : "Cochez les plans à transformer en clips, ou envoyez d'un coup tous ceux qui n'ont pas encore de vidéo."}
         </p>
+        {lipsyncPossible && moteur.id !== "lipsync" && (
+          <p className="mt-1 font-semibold text-amber-700">
+            ⚠ Ce moteur n&apos;entend pas la voix off : la bouche ne suivra pas les paroles
+            {moteur.id === "fidele-480" ? ", et la tenue est recopiée de la photo de référence du personnage" : ""}. Pour un
+            personnage qui parle, choisissez « Lip-sync (voix off) ».
+          </p>
+        )}
       </div>
       {moteurs.length > 1 ? (
         <select

@@ -41,6 +41,10 @@ export type FichePlan = {
   pose_debut?: string;
 };
 
+// Tenue verrouillée sur la photo de référence du personnage (uniforme, insignes, médailles compris)
+export const TENUE =
+  "Clothing: the person wears exactly the same outfit as in their reference image (same type of garment, same cut, colours, fabric, insignia, badges, epaulettes, medals, tie and accessories). Never replace it with another outfit (for example a uniform must never become a civilian suit, and a suit must never become a uniform). If the scene text mentions different clothes, ignore that part and keep the reference outfit.";
+
 // Remarques laissées avec « Re-générer » : ce qui n'allait pas sur la photo précédente et ce que l'on veut
 export type Remarques = { a_eviter?: string; voulu?: string };
 
@@ -70,6 +74,9 @@ export function promptPhoto(
     p.a_eviter?.trim() ? `Problems of the previous attempt that must NOT appear again: ${p.a_eviter.trim()}` : "",
     `Reference images: ${images}.`,
     "Keep exactly the same person as the reference images: same face, facial proportions, apparent age, wrinkles, skin tone, hairstyle, body shape and clothing. Do not beautify, rejuvenate or reshape the face.",
+    // Uniforme militaire de la référence devenu costume civil sur la photo de départ : la tenue décrite par le tableau
+    // passait avant la référence. La tenue vient donc toujours de la photo du personnage.
+    ...(p.refs.some((r) => r.genre === "personnage") ? [TENUE] : []),
     // Le décor changeait d'un plan à l'autre dans un même lieu (Projet Mama : ciel, fleurs, bancs, colonnes réinventés) :
     // la photo du lieu devient le plateau fixe, et ce que la description ajoute au décor passe après elle.
     ...p.refs
@@ -95,7 +102,9 @@ export function promptPhoto(
     // Rappel en fin de consigne : seules les remarques du « Re-générer » passent avant tout le reste (décor, lumière, scène)
     p.voulu?.trim() || p.a_eviter?.trim()
       ? `Final reminder, this overrides the scene text and every rule above: ${[p.voulu?.trim(), p.a_eviter?.trim() && `avoid: ${p.a_eviter.trim()}`].filter(Boolean).join(". ")}.`
-      : "",
+      : p.refs.some((r) => r.genre === "personnage")
+        ? "Final reminder: the clothing is exactly the one of the person's reference image."
+        : "",
   ]
     .filter(Boolean)
     .join("\n");

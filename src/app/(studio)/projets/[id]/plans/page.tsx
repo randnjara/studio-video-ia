@@ -571,6 +571,7 @@ export default async function PagePlans({
                 supprimer={supprimerPlans.bind(null, id)}
                 creerPhotos={serveur ? creerPhotos.bind(null, id) : undefined}
                 prixPhoto={PRIX_PHOTO_ESTIME_USD}
+                voixDecoupee={plans.some((p) => p.voice_clips?.some((v) => v.audio_path && v.duration_s !== null))}
               />
             </form>
             {/* Au-delà de 4 plans, le tableau se replie (menu déroulant) pour garder la page lisible */}

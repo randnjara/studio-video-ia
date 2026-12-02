@@ -33,7 +33,7 @@ export const REGLES_RISQUES = `PRÉVENTION DES RISQUES (par défaut, surtout pou
 R1. CAMÉRA : jamais de recul ni de passage à un cadrage plus large en cours de film (seulement des rapprochements lents, ou le même cadrage) ; jamais de mouvement qui fait entrer dans le cadre des parties du corps hors champ (mains, genoux, jambes).
 R2. VISAGE : pas de rire franc ni de tête inclinée ou penchée ; sourire léger, tête droite face caméra ou en 3/4 léger, rotation de la tête de 15° au plus.
 R3. ÉMOTION : une émotion forte passe par les yeux, la respiration et les sourcils, JAMAIS par la bouche (pas de lèvres pressées ou pincées, de menton qui tremble, de bouche ouverte, de pleurs ni de larmes) : la bouche est pilotée par la voix.
-R4. MAINS : visibles et calmes, jamais devant le visage ni près de la bouche ; gestes lents et petits ; pas de doigts détaillés (pas d'index levé, pas de doigt pointé, pas de compter sur les doigts).
+R4. MAINS : visibles, jamais devant le visage ni près de la bouche ; gestes de conversation naturels qui accompagnent la parole (paume ouverte, main sur le cœur, mains qui expliquent à hauteur de poitrine, puis retour au repos), d'amplitude naturelle, sans geste brusque ; pas de doigts détaillés (pas d'index levé, pas de doigt pointé, pas de compter sur les doigts).
 R5. STABILITÉ : pas d'objet tenu, pas de cheveux ni de voile qui passent devant le visage, éclairage stable, pas de changement de lieu ni de tenue.
 R6. ARCS DE CAMÉRA : 15° au plus, et lents.
 R7. PAROLE : en lip-sync, « prompt_video » n'évoque jamais la parole ni la bouche (pas de "speaks", "says", "talks", "lips", "mouth").`;
@@ -110,7 +110,7 @@ const REGLES: Regle[] = [
     code: "geste-rapide",
     poids: 1,
     texte: "R4 · geste rapide ou ample",
-    motif: /\b(quickly|rapid(ly)?|sudden(ly)?|energetic(ally)?|abrupt(ly)?|wide gesture|sweeping gesture|throws? (her|his) (arms|hands)|claps?)\b/i,
+    motif: /\b(quickly|rapid(ly)?|sudden(ly)?|energetic(ally)?|abrupt(ly)?|throws? (her|his) (arms|hands)|claps?)\b/i,
   },
   {
     code: "objet",
@@ -203,10 +203,10 @@ const REECRITURES: [RegExp, string][] = [
   [/\b(wip(es|ing) (her|his) (tears|eyes)|covers? (her|his) (mouth|face|eyes)( with (her|his) hands?)?)\b/gi, "her hands rest calmly at chest height"],
   [/\b(raises?|brings?|puts?|places?|lifts?|moves?) (her|his|a|one|both) (hands?|fingers?|palms?) (to|near|over|on|against|in front of) (her|his|the) (face|mouth|lips|chin|cheeks?|eyes)\b/gi, "rests her hands calmly at chest height"],
   [/\b(hands?|fingers?|palms?) (to|near|over|on|against|in front of) (her|his|the) (face|mouth|lips|chin|cheeks?|eyes)\b/gi, "hands calm at chest height"],
-  [/\b(raises?|lifts?) (her|his|an|the) index finger\b[^,.;]*/gi, "makes a small slow open-hand gesture"],
-  [/\b(points? (a |her |his |one )?finger|pointing|counts? on (her|his) fingers|counting on (her|his) fingers|raises? (one|a) finger|wags? (a|her|his) finger|thumbs? up|snaps? (her|his) fingers)\b[^,.;]*/gi, "makes a small slow open-hand gesture"],
-  [/\b(quickly|rapidly|suddenly|energetically|abruptly)\b/gi, "slowly"],
-  [/\b(wide|sweeping) gesture\b/gi, "small gesture"],
+  [/\b(raises?|lifts?) (her|his|an|the) index finger\b[^,.;]*/gi, "makes an open-hand explaining gesture at chest height"],
+  [/\b(points? (a |her |his |one )?finger|pointing|counts? on (her|his) fingers|counting on (her|his) fingers|raises? (one|a) finger|wags? (a|her|his) finger|thumbs? up|snaps? (her|his) fingers)\b[^,.;]*/gi, "makes an open-hand explaining gesture at chest height"],
+  [/\b(quickly|rapidly|suddenly|energetically|abruptly)\b/gi, "smoothly"],
+  [/\b(wide|sweeping) gesture\b/gi, "natural open-hand gesture at chest height"],
   [new RegExp(`\\b(picks? up|grabs?|holds?|holding|carr(y|ies|ying)|lifts?) (a|an|the|her|his) (${OBJETS})\\b[^,.;]*`, "gi"), "keeps her hands empty and calm"],
   [/\b(hair|veil|scarf|headscarf|strands?( of hair)?)\b[^.;,]{0,25}\b(falls?|blows?|blowing|covers?|across|in front of)\b[^,.;]*/gi, "hair stays neatly in place, away from the face"],
   [/\b(light(ing)? (changes|shifts|flickers|dims|brightens|fades)|shadows? (cross|crosses|passes|sweeps)[^,.;]*|sun (comes out|sets|breaks through))\b/gi, "lighting stays constant"],
