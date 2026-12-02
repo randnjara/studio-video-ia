@@ -44,7 +44,7 @@ export function EtatServeurVue({ etat, journal }: { etat: EtatServeur | null; jo
     <div className="w-full space-y-2 text-xs">
       <p className="flex flex-wrap items-center gap-2">
         <span className={`inline-block size-2 rounded-full ${etat ? COULEUR[etat.ton] : "bg-sourdine"}`} aria-hidden />
-        <span className="font-medium">{etat ? etat.texte : "Connexion à RunPod…"}</span>
+        <span className="font-medium">{etat ? etat.texte : "Connexion au serveur…"}</span>
         {etat && !etat.arret && etat.inactifS > 0 && (
           <span className="opacity-80">
             Sans résultat depuis {minutes(etat.inactifS)} : arrêt automatique à {minutes(etat.limiteS)}.

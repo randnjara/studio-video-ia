@@ -17,6 +17,19 @@ def nombre_images(duree_s):
     return max(1, round(float(duree_s) * IMAGES_PAR_SECONDE))
 
 
+def images_max(nombre):
+    """Longueur demandée au modèle (max_frames_num). Une voix qui tient dans une fenêtre (≤ 81 images) se fait en UNE
+    fenêtre : avec 81 + 8, InfiniteTalk calculait une deuxième fenêtre entière, jetée ensuite (le double de temps)."""
+    return FENETRE if nombre <= FENETRE else nombre + 8
+
+
+def fenetres(nombre, mouvement=9):
+    """Fenêtres de 81 images que le modèle va calculer (suivi de la progression)."""
+    if nombre <= FENETRE:
+        return 1
+    return 1 + -(-(images_max(nombre) - FENETRE) // (FENETRE - mouvement))
+
+
 def echantillons_minimum(frequence=16000):
     """Longueur minimale de la voix donnée au modèle (un peu plus d'une fenêtre)."""
     return int((FENETRE + 4) / IMAGES_PAR_SECONDE * frequence)
