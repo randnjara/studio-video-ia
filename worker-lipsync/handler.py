@@ -47,7 +47,7 @@ def carte_refusee(job):
     commencer(job)
     signaler("demarrage", None, CARTE, forcer=True)
     return {"error": CARTE}
-from video import FENETRE, echantillons_minimum, ecrire_mp4_muet, nombre_images  # noqa: E402
+from video import echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images  # noqa: E402
 
 # Suivi du calcul : InfiniteTalk avance par fenêtres de 81 images, chacune en ETAPES étapes (barre tqdm) ; chaque étape
 # faite est comptée pour donner au studio « images ~60/125 »
@@ -438,8 +438,7 @@ def generer(entree):
         photo.save(image, quality=95)
         voix, duree = preparer_voix(telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav")))
         nombre = nombre_images(duree)
-        fenetres = 1 + max(0, -(-(max(nombre, FENETRE) + 8 - FENETRE) // (FENETRE - IMAGES_MOUVEMENT)))
-        SUIVI.update(fait=0, total=fenetres * ETAPES, images=nombre)
+        SUIVI.update(fait=0, total=fenetres(nombre, IMAGES_MOUVEMENT) * ETAPES, images=nombre)
         signaler("calcul", 0, f"voix de {duree:.2f} s → {nombre} images", forcer=True)
         empreinte = os.path.join(dossier, "voix.pt")
         torch.save(empreinte_voix(voix), empreinte)
@@ -458,7 +457,7 @@ def generer(entree):
             n_prompt=entree.get("negative_prompt") or "",
             seed=seed,
             offload_model=False,
-            max_frames_num=max(nombre, 81) + 8,
+            max_frames_num=images_max(nombre),
             color_correction_strength=COULEURS,
             extra_args=options,
         )

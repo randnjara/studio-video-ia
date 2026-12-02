@@ -3,7 +3,7 @@
 import sys, os, json, subprocess, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
-from video import nombre_images, ecrire_mp4_muet, echantillons_minimum
+from video import nombre_images, ecrire_mp4_muet, echantillons_minimum, fenetres, images_max
 
 d = tempfile.mkdtemp()
 def sonde(p):
@@ -22,4 +22,9 @@ for duree, generees in [(5.0, 129), (5.0, 120), (3.3333, 125), (1.2, 89)]:
     assert images == n and pistes_audio == 0
     assert abs(dv - duree) <= 1/25 + 1e-6, "durée ± 1 image"
 assert echantillons_minimum() / 16000 * 25 > 81
+# Voix courte : une seule fenêtre ; voix longue : comme avant (81 + 72 par fenêtre suivante)
+assert images_max(30) == 81 and fenetres(30) == 1
+assert images_max(81) == 81 and fenetres(81) == 1
+assert images_max(82) == 90 and fenetres(82) == 2
+assert fenetres(270) == 4
 print("OK")

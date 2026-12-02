@@ -138,6 +138,9 @@ export const PROMPT_NEGATIF =
 // chez RunPod (file comprise). Une vidéo d'un lot peut attendre son tour longtemps, d'où un ttl large.
 const POLICE_PHOTO = { executionTimeout: 10 * 60 * 1000, ttl: 30 * 60 * 1000 };
 const POLICE_VIDEO = { executionTimeout: 20 * 60 * 1000, ttl: 3 * 60 * 60 * 1000 };
+// Le PC du studio calcule moins vite qu'une carte RunPod (un lip-sync de 10 s : environ 20 min, chargement du modèle en
+// plus) et ne coûte rien à l'heure : on lui laisse 2 h avant de couper un calcul
+const POLICE_VIDEO_LOCAL = { executionTimeout: 2 * 60 * 60 * 1000, ttl: 12 * 60 * 60 * 1000 };
 
 // Jeton des appels de travaux (/run, /status…) : celui de la passerelle locale en mode local, sinon la clé RunPod
 export function cle() {
@@ -318,7 +321,7 @@ export async function lancerGeneration(p: {
           finitions: finitionsDe(p.moteur),
         };
   // Notre serveur : RunPod coupe lui-même un calcul bloqué, même page fermée (le service tout prêt a ses propres limites)
-  const policy = p.moteur === "qualite" ? undefined : POLICE_VIDEO;
+  const policy = p.moteur === "qualite" ? undefined : modeLocal() ? POLICE_VIDEO_LOCAL : POLICE_VIDEO;
   const data = await appel(p.moteur, "/run", { method: "POST", body: JSON.stringify({ input, policy }) }, p.serveur);
   return String(data.id);
 }
