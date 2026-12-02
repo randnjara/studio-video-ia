@@ -191,6 +191,19 @@ class Conteneurs:
             self.docker("rm", "-f", self.nom)
         self.groupe, self.nom = None, None
 
+    def reprendre(self):
+        """Au démarrage de la passerelle : un conteneur laissé en marche (passerelle relancée) est repris tel quel, au
+        lieu d'être recréé au travail suivant (le modèle resterait à recharger, plusieurs minutes)."""
+        if SIMULATION:
+            return
+        for groupe in GROUPES:
+            nom = f"serveur-local-{groupe}"
+            r = self.docker("inspect", "-f", "{{.State.Running}}", nom)
+            if r.returncode == 0 and r.stdout.strip() == "true":
+                self.groupe, self.nom = groupe, nom
+                journal.info(f"Conteneur {groupe} repris (déjà en marche)")
+                return
+
     def demarrer(self, groupe):
         if self.groupe == groupe and self.en_marche():
             return
@@ -431,6 +444,7 @@ if __name__ == "__main__":
 
     if not JETON or len(JETON) < 32:
         raise SystemExit("GPU_LOCAL_TOKEN manquant ou trop court (32 caractères au moins) : voir passerelle.env.example")
+    CONTENEURS.reprendre()
     threading.Thread(target=orchestrateur, daemon=True).start()
     if STUDIO_URL.lower() != "aucun":
         threading.Thread(target=pilote_file, daemon=True).start()
