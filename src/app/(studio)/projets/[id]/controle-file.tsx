@@ -1,5 +1,5 @@
 import { BoutonEnvoi } from "@/components/bouton-envoi";
-import { type Onglet, arreterLot, arreterServeur, mettreEnPause, redemarrerServeur, reprendre } from "./file-actions";
+import { type Onglet, arreterLot, arreterServeur, mettreEnPause, redemarrerServeur, reprendre, reprendreLot } from "./file-actions";
 
 const MESSAGES: Record<string, string> = {
   pause:
@@ -23,6 +23,7 @@ export function ControleFile({
   serveurExiste,
   responsable,
   sp,
+  arretes = 0,
 }: {
   projectId: string;
   onglet: Onglet;
@@ -34,6 +35,8 @@ export function ControleFile({
   serveurExiste: boolean;
   responsable: boolean;
   sp: Record<string, string | undefined>;
+  // Vidéos arrêtées par « Arrêter le lot » et pas relancées (onglet Clips)
+  arretes?: number;
 }) {
   const chemin = `/projets/${projectId}/${onglet}`;
   const message =
@@ -45,12 +48,27 @@ export function ControleFile({
         ? MESSAGES[sp.file]
         : undefined;
   const visible = enCours > 0 || enPause || serveurArrete;
+  // Après « Arrêter le lot » : les vidéos arrêtées peuvent repartir d'un clic
+  const aReprendre = enCours === 0 && arretes > 0;
 
   return (
     <>
       {message && <p className="message-ok">{message}</p>}
       {sp.file === "serveur-erreur" && (
         <p className="message-erreur">RunPod n'a pas accepté la demande. {sp.detail ?? ""}</p>
+      )}
+      {aReprendre && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ligne px-4 py-3 text-sm">
+          <span className="flex-1 text-sourdine">
+            {arretes > 1 ? `${arretes} vidéos arrêtées` : "1 vidéo arrêtée"} par « Arrêter le lot ». Elles peuvent repartir
+            telles quelles, dans l&apos;ordre du film.
+          </span>
+          <form action={reprendreLot.bind(null, projectId, onglet)}>
+            <BoutonEnvoi className="bouton px-3 py-1.5" enCours="Reprise…">
+              ▶ Reprendre le lot
+            </BoutonEnvoi>
+          </form>
+        </div>
       )}
       {visible && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ligne px-4 py-3 text-sm">
@@ -83,7 +101,7 @@ export function ControleFile({
               <BoutonEnvoi
                 className="bouton-danger px-3 py-1.5"
                 enCours="Arrêt…"
-                confirmer="Arrêter le lot ? Les photos et vidéos pas encore terminées de ce projet sont annulées (non facturées). Celles déjà réussies restent."
+                confirmer="Arrêter le lot ? Les photos et vidéos pas encore terminées de ce projet sont annulées (non facturées). Celles déjà réussies restent. Les vidéos arrêtées pourront repartir avec « Reprendre le lot » (pour une simple attente, préférez « Pause »)."
               >
                 ⏹ Arrêter le lot
               </BoutonEnvoi>

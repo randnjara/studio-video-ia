@@ -4,7 +4,7 @@ import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
 import { ordreDuFilm } from "@/lib/ordre-file";
-import { MOTEURS, type Moteur, annulerJob, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
+import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
 // Outils côté serveur partagés par les pages Plans, Clips et Montage.
 
@@ -227,6 +227,7 @@ export async function lancerPlan(
     .select("id")
     .single();
   if (error || !essai) return error?.code === "P0001" ? "budget" : "essai";
+  await remplacerEssaisRates(supabase, [plan.id], [essai.id]);
 
   // « Visage fidèle » (photos des personnages, serveur VACE) et le lip-sync (morceau de voix off, serveur InfiniteTalk)
   // passent par la file : la page Clips les envoie dans les 10 s
@@ -306,6 +307,60 @@ const ATTENTE_MAX_MS = 6 * 60 * 60 * 1000;
 // Annulations chez RunPod par clic sur « Arrêter le lot » (limite d'appels de Cloudflare) : au-delà, recliquer
 export const ANNULATIONS_PAR_APPEL = 30;
 
+// Essai arrêté par « Arrêter le lot » : sa raison sert à le retrouver pour « Reprendre le lot »
+export const ARRETE_A_LA_DEMANDE = "Arrêté à la demande.";
+
+// Un plan relancé (Regénérer, Envoyer la sélection, Reprendre le lot) reprend la place de ses essais jamais aboutis
+// (échoués ou arrêtés, sans vidéo) : pas d'« Essai 2 » à côté d'un « Essai 1 » vide. Retirés seulement une fois le
+// nouvel essai inscrit (le plafond du mois peut refuser l'inscription). Les vidéos réussies restent.
+async function remplacerEssaisRates(supabase: SupabaseClient, sceneIds: string[], nouveaux: string[]) {
+  if (sceneIds.length === 0 || nouveaux.length === 0) return;
+  await supabase
+    .from("takes")
+    .delete()
+    .in("scene_id", sceneIds)
+    .in("status", ["echouee", "annulee"])
+    .is("video_path", null)
+    .not("id", "in", `(${nouveaux.join(",")})`);
+}
+
+// Plans du projet arrêtés par « Arrêter le lot » et pas relancés depuis : leur dernier essai est celui arrêté
+export async function plansArretes(supabase: SupabaseClient, projectId: string) {
+  const { data } = await supabase
+    .from("scenes")
+    .select("id, takes!takes_scene_id_fkey(status, error, moteur, created_at)")
+    .eq("project_id", projectId);
+  type E = { status: string; error: string | null; moteur: string | null; created_at: string };
+  return (data ?? []).flatMap((s) => {
+    const dernier = ((s.takes ?? []) as E[]).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    return dernier?.status === "annulee" && dernier.error === ARRETE_A_LA_DEMANDE
+      ? [{ sceneId: s.id as string, moteur: (estMoteur(dernier.moteur) ? dernier.moteur : "qualite") as Moteur }]
+      : [];
+  });
+}
+
+// « Reprendre le lot » : remet dans la file, avec leur moteur, les plans arrêtés par « Arrêter le lot »
+export async function reprendreLotArrete(supabase: SupabaseClient, auteurId: string, projectId: string) {
+  const arretes = await plansArretes(supabase, projectId);
+  if (arretes.length === 0) return { inscrits: 0, erreur: null as string | null };
+  const { data: scenes } = await supabase
+    .from("scenes")
+    .select("*")
+    .in(
+      "id",
+      arretes.map((a) => a.sceneId),
+    );
+  let inscrits = 0;
+  let erreur: string | null = null;
+  for (const moteur of [...new Set(arretes.map((a) => a.moteur))]) {
+    const ids = new Set(arretes.filter((a) => a.moteur === moteur).map((a) => a.sceneId));
+    const r = await demanderEssais(supabase, auteurId, projectId, ((scenes ?? []) as Plan[]).filter((s) => ids.has(s.id)), moteur);
+    inscrits += r.inscrits;
+    erreur ??= r.erreur;
+  }
+  return { inscrits, erreur };
+}
+
 // Inscrit un essai par plan dans la file (un seul appel). Renvoie le nombre inscrit, ou un code d'erreur.
 export async function demanderEssais(
   supabase: SupabaseClient,
@@ -320,7 +375,7 @@ export async function demanderEssais(
   // Lip-sync : seuls les plans qui ont leur morceau de voix off partent
   const prets = plans.filter((p) => p.image_path && p.motion_prompt && p.consent_confirmed && (!lipsync || morceaux.has(p.id)));
   if (prets.length === 0) return { inscrits: 0, erreur: lipsync ? "sans-voix" : "selection-vide" };
-  const { error } = await supabase.from("takes").insert(
+  const { data: inseres, error } = await supabase.from("takes").insert(
     prets.map((plan) => {
       const morceau = morceaux.get(plan.id);
       const duree = morceau ? dureeMorceau(morceau) : Number(plan.duration_s) || 5;
@@ -336,8 +391,13 @@ export async function demanderEssais(
         created_by: auteurId,
       };
     }),
-  );
+  ).select("id");
   if (error) return { inscrits: 0, erreur: error.code === "P0001" ? "budget" : "essai" };
+  await remplacerEssaisRates(
+    supabase,
+    prets.map((p) => p.id),
+    (inseres ?? []).map((e) => e.id),
+  );
   await Promise.all([
     supabase
       .from("scenes")
@@ -633,7 +693,7 @@ export async function arreterEssais(supabase: SupabaseClient, projectId: string)
   if (arretes.length === 0) return { arretes: 0, restants: restants.length };
   await supabase
     .from("takes")
-    .update({ status: "annulee", cost_usd: 0, error: "Arrêté à la demande.", finished_at: new Date().toISOString() })
+    .update({ status: "annulee", cost_usd: 0, error: ARRETE_A_LA_DEMANDE, finished_at: new Date().toISOString() })
     .in(
       "id",
       arretes.map((e) => e.id),
