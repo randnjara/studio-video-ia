@@ -119,6 +119,17 @@ def connexion():
     return c
 
 
+def conteneur_en_marche(groupe):
+    if SIMULATION:
+        return False
+    try:
+        r = subprocess.run([DOCKER, "inspect", "-f", "{{.State.Running}}", f"serveur-local-{groupe}"],
+                           capture_output=True, text=True, creationflags=0x08000000, timeout=20)
+        return r.returncode == 0 and r.stdout.strip() == "true"
+    except Exception:
+        return False
+
+
 def initialiser_base():
     with closing(connexion()) as c, c:
         c.execute(
@@ -129,7 +140,11 @@ def initialiser_base():
         )
         c.execute("CREATE INDEX IF NOT EXISTS travaux_statut ON travaux(statut, cree_ms)")
         # Travaux coupés par un redémarrage du PC : remis en file une fois, ensuite marqués échoués
-        for t in c.execute("SELECT id, essais FROM travaux WHERE statut='IN_PROGRESS'").fetchall():
+        for t in c.execute("SELECT id, essais, groupe FROM travaux WHERE statut='IN_PROGRESS'").fetchall():
+            # Passerelle seule relancée : le conteneur calcule toujours ce travail, il le rendra
+            if conteneur_en_marche(t["groupe"]):
+                journal.info(f"Travail {t['id']} toujours en calcul dans le conteneur {t['groupe']}")
+                continue
             if t["essais"] < 2:
                 c.execute("UPDATE travaux SET statut='IN_QUEUE', debut_ms=NULL, sortie=NULL WHERE id=?", (t["id"],))
                 journal.info(f"Travail {t['id']} remis en file après un redémarrage")
@@ -190,6 +205,19 @@ class Conteneurs:
         if not SIMULATION and self.nom:
             self.docker("rm", "-f", self.nom)
         self.groupe, self.nom = None, None
+
+    def reprendre(self):
+        """Au démarrage de la passerelle : un conteneur laissé en marche (passerelle relancée) est repris tel quel, au
+        lieu d'être recréé au travail suivant (le modèle resterait à recharger, plusieurs minutes)."""
+        if SIMULATION:
+            return
+        for groupe in GROUPES:
+            nom = f"serveur-local-{groupe}"
+            r = self.docker("inspect", "-f", "{{.State.Running}}", nom)
+            if r.returncode == 0 and r.stdout.strip() == "true":
+                self.groupe, self.nom = groupe, nom
+                journal.info(f"Conteneur {groupe} repris (déjà en marche)")
+                return
 
     def demarrer(self, groupe):
         if self.groupe == groupe and self.en_marche():
@@ -274,7 +302,9 @@ def pilote_file():
         try:
             requete = urllib.request.Request(
                 f"{STUDIO_URL}/api/file-locale", method="POST", data=b"{}",
-                headers={"Authorization": f"Bearer {JETON}", "Content-Type": "application/json"},
+                headers={"Authorization": f"Bearer {JETON}", "Content-Type": "application/json",
+                         # Cloudflare refuse (403) l'agent par défaut de Python
+                         "User-Agent": "passerelle-studio-video-ia/1"},
             )
             with urllib.request.urlopen(requete, timeout=60) as r:
                 corps = json.loads(r.read() or b"{}")
@@ -431,6 +461,7 @@ if __name__ == "__main__":
 
     if not JETON or len(JETON) < 32:
         raise SystemExit("GPU_LOCAL_TOKEN manquant ou trop court (32 caractères au moins) : voir passerelle.env.example")
+    CONTENEURS.reprendre()
     threading.Thread(target=orchestrateur, daemon=True).start()
     if STUDIO_URL.lower() != "aucun":
         threading.Thread(target=pilote_file, daemon=True).start()
