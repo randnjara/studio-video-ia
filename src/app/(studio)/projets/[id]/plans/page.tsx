@@ -606,6 +606,7 @@ export default async function PagePlans({
                         value={plan.id}
                         form="selection"
                         disabled={enCours(plan)}
+                        title={enCours(plan) ? "Vidéo en génération : attendez la fin, ou annulez-la dans « Clips »" : undefined}
                         data-pret={pret(plan) ? "1" : undefined}
                         data-description={plan.image_description.trim() ? "1" : undefined}
                         aria-label={`Sélectionner le plan ${i + 1}`}
