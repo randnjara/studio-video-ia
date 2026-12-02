@@ -142,9 +142,10 @@ export async function regenerer(projectId: string, sceneId: string, formData?: F
   // Serveur local : « Qualité max » est un service de RunPod, le clip repart sur le moteur par défaut
   const moteur = choisi === "qualite" && modeLocal() ? await moteurParDefaut() : choisi;
   if (moteur !== "qualite" && (await lireEtatFile(supabase, projectId)).serveurArrete)
-    retour(projectId, `?erreur=serveur-arrete#plan-${sceneId}`);
+    retour(projectId, `?erreur=serveur-arrete&plan=${sceneId}#plan-${sceneId}`);
   const serveur = await endpointDuMoteur(moteur);
   if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
   const erreur = await lancerPlan(supabase, profile.id, plan, projet?.aspect_ratio ?? "16:9", moteur);
-  retour(projectId, erreur ? `?erreur=${erreur}#plan-${sceneId}` : `?lances=1#plan-${sceneId}`);
+  // L'erreur est aussi affichée dans la carte du plan, là où la personne a cliqué (le haut de page peut être hors écran)
+  retour(projectId, erreur ? `?erreur=${erreur}&plan=${sceneId}#plan-${sceneId}` : `?lances=1#plan-${sceneId}`);
 }
