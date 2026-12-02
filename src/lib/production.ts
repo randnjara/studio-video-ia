@@ -3,6 +3,7 @@ import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
+import { ordreDuFilm } from "@/lib/ordre-file";
 import { MOTEURS, type Moteur, annulerJob, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
 // Outils côté serveur partagés par les pages Plans, Clips et Montage.
@@ -401,13 +402,11 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     // Autres moteurs : la réplique audio de chaque plan (durée exacte, et la personne parle à l'image)
     morceauxVoix(supabase, scenesIds),
   ]);
-  // Prise unique : un clip attend la fin du précédent. Les clips d'un même lot ont la même date : on les range dans
-  // l'ordre du film pour que le premier clip du plan passe avant ses suites, et on regarde un peu plus loin dans la
-  // file (pas plus loin que le double : Cloudflare limite le nombre d'appels par requête).
+  // Prise unique : un clip attend la fin du précédent. On range la file dans l'ordre du film (voir ordre-file.ts), même
+  // entre lots différents, et on regarde un peu plus loin dans la file (pas plus loin que le double : Cloudflare limite
+  // le nombre d'appels par requête).
   const place = (e: EssaiEnCours) => scenes?.find((s) => s.id === e.scene_id)?.position ?? 0;
-  const regardes = [...enAttente]
-    .sort((a, b) => a.created_at.localeCompare(b.created_at) || place(a) - place(b))
-    .slice(0, ENVOIS_PAR_APPEL * 2);
+  const regardes = ordreDuFilm(enAttente, place).slice(0, ENVOIS_PAR_APPEL * 2);
   let envoyes = 0;
   for (const essai of regardes) {
     if (envoyes >= ENVOIS_PAR_APPEL) break;
