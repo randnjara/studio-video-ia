@@ -5,6 +5,7 @@ import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
 import { modeLocal } from "@/lib/gpu-local";
 import { ordreDuFilm } from "@/lib/ordre-file";
+import { type EssaiDuPlan, clipADoubler } from "@/lib/source-lipsync";
 import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
 // Outils côté serveur partagés par les pages Plans, Clips et Montage.
@@ -471,6 +472,20 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     // Autres moteurs : la réplique audio de chaque plan (durée exacte, et la personne parle à l'image)
     morceauxVoix(supabase, scenesIds),
   ]);
+  // Lip-sync : les clips « Visage fidèle » des plans, à doubler (voir source-lipsync.ts). Tant qu'un clip VACE du projet
+  // est en calcul, les lip-sync attendent : le PC charge un seul modèle à la fois (5 à 7 min pour en changer), on fait
+  // donc tous les clips VACE, puis tous les lip-sync.
+  const [{ data: clipsVace }, { count: vaceEnCours }] = lipsync.length
+    ? await Promise.all([
+        supabase.from("takes").select("id, scene_id, moteur, status, video_path, created_at").eq("moteur", "fidele-480").in("scene_id", scenesIds),
+        supabase
+          .from("takes")
+          .select("id, scenes!takes_scene_id_fkey!inner(project_id)", { count: "exact", head: true })
+          .eq("moteur", "fidele-480")
+          .eq("status", "en_cours")
+          .eq("scenes.project_id", projectId),
+      ])
+    : [{ data: [] as (EssaiDuPlan & { scene_id: string })[] }, { count: 0 }];
   // Prise unique : un clip attend la fin du précédent. On range la file dans l'ordre du film (voir ordre-file.ts), même
   // entre lots différents, et on regarde un peu plus loin dans la file (pas plus loin que le double : Cloudflare limite
   // le nombre d'appels par requête).
@@ -484,6 +499,13 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       ? await photoDeDepart(supabase, plan.id, plan.image_path, plan, essai.created_at, essai.moteur)
       : null;
     if (depart === "attendre") continue; // reste dans la file, sans numéro RunPod
+    const source =
+      essai.moteur === "lipsync" && plan
+        ? (vaceEnCours ?? 0) > 0
+          ? "attendre"
+          : clipADoubler(((clipsVace ?? []) as (EssaiDuPlan & { scene_id: string })[]).filter((c) => c.scene_id === plan.id), plan.validated_take_id)
+        : null;
+    if (source === "attendre") continue;
     if (depart === "rate") {
       await echecEssai(supabase, essai, "Le clip précédent a échoué : celui-ci n'est pas parti, pour garder le raccord. Relancez le précédent, puis celui-ci.");
       continue;
@@ -521,13 +543,15 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
               return photos.length ? photos : [plan.image_path];
             })()
           : [];
-      const [{ data: signee, error: errSigne }, envoi, dernierePhoto, { data: liensVisages }, lienSon] = await Promise.all([
+      const [{ data: signee, error: errSigne }, envoi, dernierePhoto, { data: liensVisages }, lienSon, lienSource] = await Promise.all([
         supabase.storage.from(BUCKET).createSignedUrl(depart.chemin, 60 * 60),
         notreServeur ? supabase.storage.from(BUCKET).createSignedUploadUrl(videoPath, { upsert: true }) : Promise.resolve(null),
         notreServeur ? lienDernierePhoto(supabase, projectId, essai.id) : Promise.resolve(undefined),
         visages.length ? supabase.storage.from(BUCKET).createSignedUrls(visages, 60 * 60) : Promise.resolve({ data: [] }),
         son?.audio_path ? supabase.storage.from(BUCKET).createSignedUrl(son.audio_path, 3 * 60 * 60) : Promise.resolve(null),
+        source ? supabase.storage.from(BUCKET).createSignedUrl(source.chemin, 3 * 60 * 60) : Promise.resolve(null),
       ]);
+      if (source && !lienSource?.data?.signedUrl) throw new Error("Clip Visage fidèle introuvable dans le stockage.");
       const referenceUrls = (liensVisages ?? []).map((l) => l.signedUrl).filter((u): u is string => Boolean(u));
       if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
       if (envoi && (envoi.error || !envoi.data)) throw new Error("Impossible de préparer l'envoi de la vidéo.");
@@ -549,6 +573,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         dernierePhoto,
         referenceUrls,
         audioUrl: lienSon?.data?.signedUrl,
+        sourceVideoUrl: lienSource?.data?.signedUrl,
         serveur,
       });
       const { data: gardee, error } = await supabase

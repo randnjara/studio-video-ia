@@ -274,6 +274,8 @@ export async function lancerGeneration(p: {
   referenceUrls?: string[];
   // Lip-sync : le morceau de voix off (WAV 16 kHz mono) qui guide la bouche ; « duree » est alors sa durée exacte
   audioUrl?: string;
+  // Lip-sync sur un clip « Visage fidèle » : le clip à doubler (sinon le lip-sync part de la photo)
+  sourceVideoUrl?: string;
   serveur?: string;
 }): Promise<string> {
   const input =
@@ -283,6 +285,7 @@ export async function lancerGeneration(p: {
           prompt: p.prompt,
           image_url: p.imageUrl,
           audio_url: p.audioUrl,
+          ...(p.sourceVideoUrl ? { source_video_url: p.sourceVideoUrl } : {}),
           negative_prompt: PROMPT_NEGATIF,
           resolution: "480p",
           format: p.format,

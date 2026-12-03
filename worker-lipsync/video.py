@@ -66,3 +66,17 @@ def ecrire_mp4_muet(images, nombre, largeur, hauteur, chemin, qualite=18):
         if process.wait() != 0:
             raise RuntimeError("ffmpeg n'a pas pu écrire la vidéo.")
     return derniere
+
+
+def source_a_25(entree, sortie):
+    """Clip source (« Visage fidèle », souvent à 16 images/s) remis à 25 images/s, sans son : InfiniteTalk lit la
+    référence de chaque fenêtre à l'image n° (instant × 25) de la voix."""
+    r = subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", entree, "-vf", f"fps={IMAGES_PAR_SECONDE}", "-an",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", "-preset", "fast", sortie],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"Clip source illisible : {r.stderr.strip()[:200]}")
+    return sortie
+
