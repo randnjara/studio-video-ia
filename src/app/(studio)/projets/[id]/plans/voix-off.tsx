@@ -6,6 +6,12 @@ import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { avertissementsDuree } from "@/lib/voix-off-import";
 import { FriseTravail } from "@/components/frise-travail";
 import { ImportVoixOff } from "./import-voix-off";
+
+// Durée d'un plan calé qui trahit un calage raté (cette nuit : un plan de 76 s, puis des plans de 0,5 s)
+const DUREE_SUSPECTE_MAX = 20;
+const DUREE_SUSPECTE_MIN = 0.6;
+const estSuspect = (p: { apres: number; statut: string }) =>
+  p.apres > DUREE_SUSPECTE_MAX || (p.apres < DUREE_SUSPECTE_MIN && p.statut !== "sans_parole");
 import { lancerCalage, lancerDecoupage, suivreCalage, suivreDecoupage } from "./voix-off-actions";
 
 type Creation = { id: string; nom: string; duree: number | null };
@@ -46,6 +52,7 @@ export function VoixOffLipsync({
   const avertissements = calePour === creation ? [] : avertissementsDuree(creations.find((c) => c.id === creation)?.duree ?? null, minutage);
   const [langue, setLangue] = useState(langueParDefaut);
   const [resultat, setResultat] = useState<Extract<Awaited<ReturnType<typeof suivreCalage>>, { etat: "terminee" }> | null>(null);
+  const suspects = resultat ? resultat.plans.filter(estSuspect) : [];
   const calages = useRef(new Set<string>(dejaCales));
   // Travail serveur suivi en direct (frise), gardé visible après la fin
   const [suivi, setSuivi] = useState<{ job: string; relancer: () => void } | null>(null);
@@ -231,6 +238,13 @@ export function VoixOffLipsync({
               ? "🎧 Plans calés sur cette voix off : chaque plan dure exactement sa réplique prononcée (avec la pause qui suit), la durée du film est celle de l'audio."
               : "La voix off audio est la seule source de minutage : choisir ou importer une voix cale automatiquement les plans dessus (les durées du tableau ne sont que des estimations)."}
           </p>
+          {resultat && suspects.length > 0 && (
+            <p className="message-erreur" role="alert">
+              ⚠ Calage douteux pour {suspects.length > 1 ? `les plans ${suspects.map((p) => p.numero).join(", ")}` : `le plan ${suspects[0].numero}`} :
+              durée de plus de {DUREE_SUSPECTE_MAX} s ou de moins de {DUREE_SUSPECTE_MIN} s. Vérifiez leur texte de voix off avant le
+              lip-sync (un plan trop long dépasse le temps permis et bloque les suivants).
+            </p>
+          )}
           {resultat && (
             <details className="rounded-lg border border-ligne p-3 text-sm" open>
               <summary className="cursor-pointer font-semibold">
@@ -242,11 +256,12 @@ export function VoixOffLipsync({
               </summary>
               <ol className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
                 {resultat.plans.map((p) => (
-                  <li key={p.numero} className={p.statut === "non_trouve" || p.statut === "hors_voix" ? "text-alerte" : ""}>
+                  <li key={p.numero} className={p.statut === "non_trouve" || p.statut === "hors_voix" || estSuspect(p) ? "text-alerte" : ""}>
                     Plan {p.numero} : {p.avant ? `${p.avant.toFixed(1)} s → ` : "nouveau · "}
                     {p.apres.toFixed(2)} s{p.scinde ? " · scindé" : ""}
                     {p.aRefaire ? " · ✏ prompt à refaire" : ""}
                     {p.statut === "non_trouve" ? " · réplique non trouvée dans l'audio" : p.statut === "sans_parole" ? " · plan muet" : ""}
+                    {estSuspect(p) ? " · ⚠ durée douteuse" : ""}
                     {p.manquants.length ? ` · mots non trouvés : ${p.manquants.join(", ")}` : ""}
                   </li>
                 ))}

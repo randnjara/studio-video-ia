@@ -92,4 +92,28 @@ for m in mots:
 t = transcrire(son, sr, mots)
 assert len(t) == 4 and all(k in t[0] for k in ("debut", "fin", "texte", "ton", "indices", "description"))
 print("transcription :", [(x["debut"], x["fin"], x["ton"], x["description"]) for x in t])
+
+# 8. Cas réel DADADA 2 : la fin d'une réplique (« ny reny ») mal entendue, appariée aux mêmes mots d'un plan bien plus loin.
+# Avant : ce plan s'étirait sur plus d'une minute et tous les suivants tombaient à 0,5 s.
+textes8 = [
+    "Tonga soa daholo ry namana",
+    "Faly mahita anareo aho",
+    "Mbola tadidinareo ve ny reny",
+    "Nahandro lasopy matsiro izy",
+    "Tsy hadinoko mihitsy izany",
+    "Composé sy lasopy isan'andro",
+    "Tena hafa ny nataony",
+    "ny reny",
+]
+plans8 = [{"scene_id": f"q{i+1}", "texte": t} for i, t in enumerate(textes8)]
+dits = list(textes8)
+dits[2] = "Mbola tadidinareo ve ni rainy"
+for k in (3, 4, 5, 6):
+    dits[k] = " ".join("qqzx" for _ in textes8[k].split())
+mots8, fin8 = dire(dits, pause=1.0)
+r8 = aligner(plans8, mots8, fin8 + 0.3)
+print("cas réel :", [(x["scene_id"], x["duree"], x["statut"]) for x in r8])
+assert r8[2]["duree"] < 6, "le plan 3 ne s'étire plus jusqu'à la fin"
+assert all(x["duree"] >= 1.0 for x in r8[3:]), "les plans suivants gardent une vraie durée"
+assert r8[7]["statut"] in ("ok", "approx") and r8[7]["parole_debut"] > r8[6]["debut"], "le dernier plan retrouve ses mots"
 print("OK")

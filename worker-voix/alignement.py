@@ -20,6 +20,9 @@ DUREE_MAX = 5.0
 PAUSE_MIN = 0.12
 # Un mot reconnu de travers (malgache…) compte comme trouvé s'il ressemble assez au mot attendu
 RESSEMBLANCE_MIN = 0.6
+# Silence au-delà duquel deux mots trouvés d'une même réplique ne sont plus crus voisins : un mot courant (« ny », « a »…)
+# apparié bien plus loin dans la voix étirait le plan sur plus d'une minute et écrasait tous les plans suivants à 0,5 s
+SAUT_MAX = 2.5
 
 
 def normaliser(mot):
@@ -88,6 +91,39 @@ def proposer_scission(texte, toks, corr, mots, debut, fin, duree_max=DUREE_MAX):
     return [{"coupes": [round(c["t"], 3) for c in choisis], "textes": textes}]
 
 
+def _grappe(idx, mots):
+    """Le plus grand groupe de mots trouvés qui se suivent sans long silence (le premier en cas d'égalité)."""
+    if not idx:
+        return idx
+    groupes, courant = [], [idx[0]]
+    for a, b in zip(idx, idx[1:]):
+        if mots[b]["debut"] - mots[a]["fin"] > SAUT_MAX:
+            groupes.append(courant)
+            courant = []
+        courant.append(b)
+    groupes.append(courant)
+    return max(groupes, key=len)
+
+
+def _ancres(corr, mots, n):
+    """Bornes des mots trouvés de chaque plan, dans l'ordre de la voix. Les mots appariés hors de l'ordre, ou loin du
+    groupe principal de la réplique, sont oubliés (corr remis à None)."""
+    ancres, etendues = [], []
+    dernier = -1
+    for i in range(n):
+        gardes = set(_grappe(sorted(j for j in corr[i] if j is not None and j > dernier), mots))
+        corr[i] = [j if j in gardes else None for j in corr[i]]
+        if gardes:
+            debut, fin = min(gardes), max(gardes)
+            ancres.append((mots[debut]["debut"], mots[fin]["fin"]))
+            etendues.append((debut, fin))
+            dernier = fin
+        else:
+            ancres.append(None)
+            etendues.append(None)
+    return ancres, etendues
+
+
 def aligner(plans, mots, duree_audio, duree_max=DUREE_MAX):
     """plans : [{"scene_id", "texte"}] dans l'ordre ; mots : [{"mot", "debut", "fin"}] de Whisper.
     Renvoie [{"scene_id", "debut", "fin", "duree", "trouves", "total", "manquants", "statut", "scission"}]."""
@@ -105,18 +141,27 @@ def aligner(plans, mots, duree_audio, duree_max=DUREE_MAX):
     for n, (i, k) in enumerate(origine):
         corr[i][k], exact[i][k] = corr_globale[n], exact_global[n]
 
-    # Bornes des mots trouvés de chaque plan (les mots appariés hors de l'ordre sont ignorés)
-    ancres, etendues = [], []
-    dernier = -1
-    for i in range(len(plans)):
-        idx = sorted(j for j in corr[i] if j is not None and j > dernier)
-        if idx:
-            ancres.append((mots[idx[0]]["debut"], mots[idx[-1]]["fin"]))
-            etendues.append((idx[0], idx[-1]))
-            dernier = idx[-1]
-        else:
-            ancres.append(None)
-            etendues.append(None)
+    ancres, etendues = _ancres(corr, mots, len(plans))
+    # Seconde chance pour les plans sans mot trouvé : leurs répliques sont réalignées sur les seuls mots entendus entre
+    # leurs voisins trouvés (l'alignement global, sur toute la voix, se trompe plus facilement)
+    i = 0
+    while i < len(plans):
+        if ancres[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(plans) and ancres[j] is None:
+            j += 1
+        bas = etendues[i - 1][1] + 1 if i > 0 else 0
+        haut = etendues[j][0] if j < len(plans) else len(mots)
+        if haut > bas:
+            locaux = [(k, m) for k in range(i, j) for m in range(len(toks_par_plan[k]))]
+            c_loc, e_loc = _correspondances([toks_par_plan[k][m][0] for k, m in locaux], entendus[bas:haut])
+            for (k, m), c, e in zip(locaux, c_loc, e_loc):
+                if c is not None:
+                    corr[k][m], exact[k][m] = bas + c, e
+        i = j
+    ancres, etendues = _ancres(corr, mots, len(plans))
     # Les mots entendus entre deux plans trouvés (non attendus) vont au plan qui les précède : le texte prononcé est complet
     for i in range(len(plans)):
         if etendues[i] is None:
@@ -178,7 +223,7 @@ def aligner(plans, mots, duree_audio, duree_max=DUREE_MAX):
         if ancres[i] is None:
             statut = "hors_voix" if debuts[i] >= duree_audio - 0.1 or d < 0.1 else ("sans_parole" if not toks else "non_trouve")
         else:
-            statut = "ok" if all(exact[i]) else "approx"
+            statut = "ok" if all(e and j is not None for e, j in zip(exact[i], corr[i])) else "approx"
         resultat.append(
             {
                 "scene_id": p["scene_id"],
