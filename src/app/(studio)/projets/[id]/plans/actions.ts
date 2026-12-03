@@ -12,6 +12,7 @@ import { demanderPhotos, propagerPhoto, suivrePhotos } from "@/lib/photos";
 import { agrandirStockage, mettreAJourServeur } from "@/lib/runpod-admin";
 import { endpointDuMoteur, endpointLipsync, endpointPhoto, estMoteur, moteursDisponibles } from "@/lib/runpod";
 import { risquesPlans } from "@/lib/risques";
+import { VACE_PUIS_LIPSYNC } from "@/lib/source-lipsync";
 import { requireProfile } from "@/lib/session";
 import { type EtatServeur, surveiller } from "@/lib/surveillance";
 
@@ -210,10 +211,15 @@ export async function envoyerALaGeneration(projectId: string, formData: FormData
   const choisis = new Set(formData.getAll("plans").map(String));
   const demande = formData.get("moteur");
   const disponibles = await moteursDisponibles();
-  const moteur = estMoteur(demande) && disponibles.includes(demande) ? demande : disponibles[0];
+  // « Visage fidèle puis lip-sync » : un clip VACE par plan (visage, tenue, décor, gestes), puis le lip-sync le double
+  const enDeuxTemps = demande === VACE_PUIS_LIPSYNC && disponibles.includes("fidele-480") && disponibles.includes("lipsync");
+  const voulu = demande === VACE_PUIS_LIPSYNC ? "lipsync" : demande;
+  const moteur = estMoteur(voulu) && disponibles.includes(voulu) ? voulu : disponibles[0];
   if (moteur !== "qualite" && (await lireEtatFile(supabase, projectId)).serveurArrete) retour(projectId, "?erreur=serveur-arrete");
-  const serveur = await endpointDuMoteur(moteur);
-  if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
+  for (const m of enDeuxTemps ? (["fidele-480", "lipsync"] as const) : [moteur]) {
+    const serveur = await endpointDuMoteur(m);
+    if (serveur) await mettreAJourServeur(supabase, serveur, m).catch(() => undefined);
+  }
 
   const { data: scenes } = await supabase
     .from("scenes")
@@ -229,12 +235,16 @@ export async function envoyerALaGeneration(projectId: string, formData: FormData
     // Un plan sans photo, sans mouvement ou sans accord ne peut pas partir
     if (!s.image_path || !s.motion_prompt || !s.consent_confirmed) return false;
     const reussi = (t: { status: string; moteur: string }) => t.status === "terminee" && (moteur !== "lipsync" || t.moteur === "lipsync");
-    return tous ? !essais.some(reussi) : choisis.has(s.id);
+    // « Visage fidèle puis lip-sync » refait tous les plans prêts : c'est une nouvelle version de tout le film
+    return tous ? enDeuxTemps || !essais.some(reussi) : choisis.has(s.id);
   });
   if (aLancer.length === 0) retour(projectId, "?erreur=selection-vide");
 
   // Les essais sont inscrits dans la file ; la page Clips les envoie quelques-uns à la fois (limite d'appels de
   // Cloudflare) et RunPod les traite en parallèle
+  // En deux temps : les clips VACE d'abord ; les lip-sync attendent qu'ils soient tous finis (voir production.ts)
+  const vace = enDeuxTemps ? await demanderEssais(supabase, profile.id, projectId, aLancer, "fidele-480") : null;
+  if (vace && vace.inscrits === 0) retour(projectId, `?erreur=${vace.erreur ?? "essai"}`);
   const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, aLancer, moteur);
 
   revalidatePath(`/projets/${projectId}`, "layout");

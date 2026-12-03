@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { avertissementsDuree } from "@/lib/voix-off-import";
 import { FriseTravail } from "@/components/frise-travail";
+import { VACE_PUIS_LIPSYNC } from "@/lib/source-lipsync";
 import { ImportVoixOff } from "./import-voix-off";
 
 // Durée d'un plan calé qui trahit un calage raté (cette nuit : un plan de 76 s, puis des plans de 0,5 s)
@@ -291,7 +292,26 @@ export function VoixOffLipsync({
             <span className="text-xs text-sourdine">Environ 0,12 $ par plan de 5 s. Les plans sans morceau de voix sont laissés de côté.</span>
           </form>
         )
-      ) : (
+      ) : null}
+      {lipsync && nbDecoupes > 0 && (
+        <form action={generer} className="flex flex-wrap items-center gap-3">
+          <input type="hidden" name="tous" value="1" />
+          <input type="hidden" name="moteur" value={VACE_PUIS_LIPSYNC} />
+          <BoutonEnvoi
+            className="bouton-discret"
+            enCours="Envoi…"
+            confirmer={`Générer d'abord chaque plan en « Visage fidèle » (VACE), puis le doubler en lip-sync ? ${nbDecoupes} plan(s), environ deux fois plus long qu'un lip-sync seul : tous les clips VACE d'abord, puis tous les lip-sync.`}
+          >
+            🎬 Visage fidèle puis lip-sync
+          </BoutonEnvoi>
+          <span className="text-xs text-sourdine">
+            Le visage, la tenue, le décor et les gestes viennent du clip VACE (fidèle aux photos des personnages) ; le lip-sync ne
+            fait que la bouche, la tête et le corps sur la voix. Un plan qui a déjà un clip Visage fidèle réussi est doublé
+            directement avec « Générer toutes les scènes en lip-sync ».
+          </span>
+        </form>
+      )}
+      {lipsync ? null : (
         <p className="text-xs text-sourdine">Le serveur lip-sync n&apos;est pas encore créé : le responsable le crée dans « Équipe et budget ».</p>
       )}
     </section>

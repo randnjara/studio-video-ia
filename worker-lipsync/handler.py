@@ -47,7 +47,7 @@ def carte_refusee(job):
     commencer(job)
     signaler("demarrage", None, CARTE, forcer=True)
     return {"error": CARTE}
-from video import echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images  # noqa: E402
+from video import echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images, source_a_25  # noqa: E402
 
 # Suivi du calcul : InfiniteTalk avance par fenêtres de 81 images, chacune en ETAPES étapes (barre tqdm) ; chaque étape
 # faite est comptée pour donner au studio « images ~60/125 »
@@ -425,17 +425,25 @@ def deposer(url, donnees, type_mime, delai=300):
 
 
 def generer(entree):
-    for champ in ("image_url", "audio_url", "upload_url", "video_path"):
+    for champ in ("audio_url", "upload_url", "video_path"):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
+    # « source_video_url » : clip déjà fait (« Visage fidèle ») à doubler. InfiniteTalk reprend son image à chaque
+    # fenêtre de 3 s : visage, tenue et décor restent ceux du clip, seuls la bouche, la tête et le corps suivent la voix.
+    if not entree.get("image_url") and not entree.get("source_video_url"):
+        return {"error": "Champ manquant : image_url"}
     charger()
     resolution = "infinitetalk-720" if entree.get("resolution") == "720p" else "infinitetalk-480"
     seed = int(entree.get("seed", 0)) % 99_999_999
     debut = time.time()
     with tempfile.TemporaryDirectory() as dossier:
-        image = os.path.join(dossier, "depart.jpg")
-        photo = ImageOps.exif_transpose(Image.open(BytesIO(requests.get(entree["image_url"], timeout=60).content))).convert("RGB")
-        photo.save(image, quality=95)
+        if entree.get("source_video_url"):
+            signaler("calcul", 0, "clip Visage fidèle reçu : doublage", forcer=True)
+            image = source_a_25(telecharger(entree["source_video_url"], os.path.join(dossier, "source-brut.mp4")), os.path.join(dossier, "source.mp4"))
+        else:
+            image = os.path.join(dossier, "depart.jpg")
+            photo = ImageOps.exif_transpose(Image.open(BytesIO(requests.get(entree["image_url"], timeout=60).content))).convert("RGB")
+            photo.save(image, quality=95)
         voix, duree = preparer_voix(telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav")))
         nombre = nombre_images(duree)
         SUIVI.update(fait=0, total=fenetres(nombre, IMAGES_MOUVEMENT) * ETAPES, images=nombre)
