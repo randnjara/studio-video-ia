@@ -134,6 +134,8 @@ const dureeMorceau = (m: MorceauVoix) => Number(m.duration_s) || Number(m.fin_s)
 // « rate » : le clip précédent, envoyé dans le même lot (« lot » : sa date), a échoué. Celui-ci ne part pas de la photo
 // du plan à la place : le raccord serait cassé et la génération payée pour rien.
 // Sans clip précédent réussi (ou avec le service « Qualité max », qui ne rend pas cette image) : la photo du plan.
+// Lip-sync : toujours la photo du plan. En partant de la dernière image du clip précédent, les petites dérives du modèle
+// (visage, couleurs, décor) s'additionnaient d'un plan à l'autre : au 20e plan, ce n'était plus la même personne.
 // « consigne » : la consigne de mouvement à envoyer (avec le mouvement de caméra d'un changement de cadrage).
 // Toutes les colonnes sont lues : sans la migration 0016, on garde simplement la photo du plan.
 // « ligne » : le plan déjà lu en entier (évite une lecture par clip dans la file d'attente).
@@ -152,11 +154,12 @@ export async function photoDeDepart(
   photoDuPlan: string,
   ligne?: LignePlan,
   lot?: string,
+  moteur?: string,
 ): Promise<{ chemin: string; consigne: string } | "attendre" | "rate"> {
   const plan = ligne ?? ((await supabase.from("scenes").select("*").eq("id", sceneId).single()).data as LignePlan | null);
   const consigne = plan?.motion_prompt ?? "";
   const seule = { chemin: photoDuPlan, consigne };
-  if (!plan) return seule;
+  if (!plan || moteur === "lipsync") return seule;
   const { data: prec } = await supabase
     .from("scenes")
     .select("*, takes!takes_scene_id_fkey(*)")
@@ -478,7 +481,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     if (envoyes >= ENVOIS_PAR_APPEL) break;
     const plan = scenes?.find((s) => s.id === essai.scene_id);
     const depart = plan?.image_path
-      ? await photoDeDepart(supabase, plan.id, plan.image_path, plan, essai.created_at)
+      ? await photoDeDepart(supabase, plan.id, plan.image_path, plan, essai.created_at, essai.moteur)
       : null;
     if (depart === "attendre") continue; // reste dans la file, sans numéro RunPod
     if (depart === "rate") {
