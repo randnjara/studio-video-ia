@@ -24,7 +24,7 @@ export default async function MotDePasseOublie({
               est valable une heure.
             </p>
           ) : (
-            <p>L'e-mail n'a pas pu partir (limite des e-mails gratuits, ou pas d'adresse connue).</p>
+            <p>L'e-mail n'a pas pu partir (compte inconnu, ou trop d'e-mails envoyés : réessayez dans quelques minutes).</p>
           )}
           <p className="text-sourdine">
             Le responsable est aussi prévenu et peut vous donner un nouveau mot de passe par téléphone (WhatsApp ou SMS).
