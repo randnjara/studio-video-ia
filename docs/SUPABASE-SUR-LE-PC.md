@@ -8,7 +8,7 @@ Depuis décembre 2026, la base, les comptes et les fichiers du studio ne sont pl
 - Adresse publique : `https://supabase.ampandrana-ai.app`, via le tunnel Cloudflare `ia-lmstudio`
   (`~/.cloudflared/config.yml` → `http://127.0.0.1:8100`).
 - Ports ouverts uniquement sur le PC (`docker-compose.override.yml`) : 8100 (API), 5432/6543 (Postgres via le pooler).
-- Données dans les volumes Docker `projet_supabase-db-data` et `projet_supabase-storage-data`.
+- Données dans les volumes Docker `supabase_supabase-db-data` et `supabase_supabase-storage-data`.
 - Tableau de bord Supabase : http://127.0.0.1:8100 sur le PC (identifiants `DASHBOARD_*` du `.env`).
 - Le site lit `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` (`.env.production`) et le secret
   Cloudflare `SUPABASE_SERVICE_ROLE_KEY` (clé `SERVICE_ROLE_KEY` du `.env` du PC).
