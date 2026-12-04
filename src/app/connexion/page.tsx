@@ -11,9 +11,10 @@ const MESSAGES: Record<string, string> = {
   "non-invite": "Cette adresse n'a pas été invitée. Demandez une invitation au responsable de l'équipe.",
   "lien-invalide":
     "Ce lien n'a pas fonctionné. Il a peut-être expiré ou déjà servi. Connectez-vous avec votre mot de passe.",
-  "compte-inactif": "Votre accès a été désactivé. Contactez le responsable de l'équipe.",
+  "compte-inactif":
+    "Votre compte n'est pas encore validé, ou votre accès a été désactivé. Le responsable de l'équipe peut l'activer (page Équipe).",
   "trop-de-liens":
-    "Trop de liens envoyés pour l'instant (limite des e-mails gratuits). Connectez-vous plutôt avec votre mot de passe.",
+    "Trop de liens envoyés pour l'instant. Réessayez dans quelques minutes, ou connectez-vous avec votre mot de passe.",
   envoi: "Le lien n'a pas pu être envoyé.",
 };
 
@@ -82,6 +83,9 @@ export default async function Connexion({
             <BoutonEnvoi enCours="Connexion…">Se connecter</BoutonEnvoi>
             <Link href="/connexion/oubli" className="lien text-center text-sm">
               Mot de passe oublié ?
+            </Link>
+            <Link href="/connexion/inscription" className="lien text-center text-sm">
+              Pas encore de compte ? Créer un compte
             </Link>
           </form>
 

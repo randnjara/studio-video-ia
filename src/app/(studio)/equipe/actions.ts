@@ -35,6 +35,11 @@ async function refuserSiSecours(userId: string, moi: string) {
   if (data?.super_admin) redirect("/equipe?erreur=secours");
 }
 
+// Un compte créé par le responsable est actif tout de suite (la base crée inactifs les comptes, pour l'inscription libre)
+async function activer(userId: string) {
+  await createAdminClient().from("profiles").update({ active: true }).eq("id", userId);
+}
+
 export async function inviterMembre(formData: FormData) {
   const { supabase, profile } = await requireResponsable();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
@@ -59,18 +64,24 @@ export async function inviterMembre(formData: FormData) {
     const cree = await admin.auth.admin.createUser({ email, password: motDePasse, email_confirm: true, user_metadata: data });
     if (cree.error || !cree.data.user)
       redirect(`/equipe?erreur=invitation&detail=${encodeURIComponent(cree.error?.message ?? "")}`);
+    await activer(cree.data.user.id);
     await noterConnexion(email, "compte-cree-avec-mot-de-passe", profile.display_name);
     await journaliser(supabase, profile.id, "invitation", "membre", cree.data.user.id, { email });
     revalidatePath("/equipe");
     redirect(`/equipe?cree=${encodeURIComponent(email)}&membre=${cree.data.user.id}#membre-${cree.data.user.id}`);
   }
 
-  const { error } = await admin.auth.admin.inviteUserByEmail(email, { data, redirectTo: `${await siteUrl()}/connexion` });
+  const { data: invite, error } = await admin.auth.admin.inviteUserByEmail(email, {
+    data,
+    redirectTo: `${await siteUrl()}/connexion`,
+  });
+  if (invite?.user) await activer(invite.user.id);
   if (error && (error.status === 429 || error.code === "over_email_send_rate_limit")) {
     // Limite d'e-mails atteinte : le compte est créé sans e-mail, le responsable envoie lui-même le lien de connexion
     const cree = await admin.auth.admin.generateLink({ type: "invite", email, options: { data } });
     if (cree.error || !cree.data.user)
       redirect(`/equipe?erreur=invitation&detail=${encodeURIComponent(cree.error?.message ?? "")}`);
+    await activer(cree.data.user.id);
     await noterConnexion(email, "compte-cree-sans-email", profile.display_name);
     await journaliser(supabase, profile.id, "invitation", "membre", cree.data.user.id, { email });
     revalidatePath("/equipe");

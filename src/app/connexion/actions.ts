@@ -2,7 +2,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
-import { compteDepuisIdentifiant } from "@/lib/identifiant";
+import { compteDepuisIdentifiant, FORMAT_NOM_UTILISATEUR, LONGUEUR_MOT_DE_PASSE } from "@/lib/identifiant";
 import { noterConnexion } from "@/lib/journal-connexion";
 import { siteUrl } from "@/lib/site-url";
 import { createClient as createServerClient } from "@/lib/supabase/server";
@@ -94,4 +94,40 @@ export async function noterErreurLien(detail: string) {
 export async function noterConnexionReussie() {
   const { data } = await (await createServerClient()).auth.getUser();
   if (data.user) await noterConnexion(data.user.email ?? null, "connexion-reussie", "lien");
+}
+
+// Inscription libre par e-mail : Supabase envoie un lien de confirmation. Le compte reste en attente (inactif) tant
+// que le responsable ne l'a pas activé sur la page Équipe : personne ne peut lancer de calcul sans son accord.
+export async function creerCompte(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const nom = String(formData.get("display_name") ?? "").trim().slice(0, 80);
+  const username = String(formData.get("username") ?? "").trim().toLowerCase();
+  const telephone = String(formData.get("telephone") ?? "").trim().slice(0, 30);
+  const motDePasse = String(formData.get("mot_de_passe") ?? "");
+  const retour = (erreur: string) => redirect(`/connexion/inscription?erreur=${erreur}`);
+  if (!email || !nom) retour("champs-vides");
+  if (username && !FORMAT_NOM_UTILISATEUR.test(username)) retour("format");
+  if (motDePasse.length < LONGUEUR_MOT_DE_PASSE) retour("court");
+  if (motDePasse !== String(formData.get("confirmation") ?? "")) retour("different");
+  if (username && (await compteDepuisIdentifiant(username))) retour("pris");
+
+  const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { flowType: "implicit", autoRefreshToken: false, persistSession: false },
+  });
+  const { error } = await supabase.auth.signUp({
+    email,
+    password: motDePasse,
+    options: {
+      emailRedirectTo: `${await siteUrl()}/connexion`,
+      data: { display_name: nom, telephone, ...(username && { username }) },
+    },
+  });
+  if (error) {
+    await noterConnexion(email, "erreur-inscription", `${error.status ?? ""} ${error.code ?? ""} ${error.message}`.trim());
+    if (error.status === 429 || error.code === "over_email_send_rate_limit") retour("trop-de-liens");
+    if (error.code === "weak_password") retour("court");
+    redirect(`/connexion/inscription?erreur=envoi&detail=${encodeURIComponent(error.message)}`);
+  }
+  await noterConnexion(email, "inscription-demandee", [nom, username, telephone].filter(Boolean).join(", "));
+  redirect(`/connexion/inscription?envoye=${encodeURIComponent(email)}`);
 }
