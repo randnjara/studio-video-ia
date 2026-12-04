@@ -13,8 +13,9 @@ Depuis décembre 2026, la base, les comptes et les fichiers du studio ne sont pl
 - Le site lit `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` (`.env.production`) et le secret
   Cloudflare `SUPABASE_SERVICE_ROLE_KEY` (clé `SERVICE_ROLE_KEY` du `.env` du PC).
 - Sauvegarde : voir `C:\Users\ADMIN\serveur-supabase\sauvegarde.ps1` (tâche planifiée quotidienne).
-- Limite : pas de serveur d'e-mail (SMTP) configuré : les e-mails d'invitation, de lien de connexion et de mot de passe
-  oublié ne partent pas. La connexion par nom d'utilisateur et mot de passe fonctionne.
+- E-mails (invitation, lien de connexion, mot de passe oublié) : envoyés par Gmail (smtp.gmail.com:587, mot de passe
+  d'application dans `SMTP_*` du `.env` du PC). Starlink bloque le port 25 : pas d'envoi direct depuis le PC.
+  Limite Gmail : environ 500 e-mails par jour.
 - Si le PC ou sa connexion Internet est coupé, le site ne peut plus se connecter à la base.
 
 Les nouvelles migrations (`supabase/migrations/00xx_...sql`) s'appliquent dans le tableau de bord du PC (SQL Editor),
