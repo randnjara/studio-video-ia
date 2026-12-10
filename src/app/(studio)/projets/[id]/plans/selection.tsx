@@ -4,15 +4,14 @@ import { useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Roue } from "@/components/bouton-envoi";
 
-// Barre d'envoi à la génération : compte les plans cochés et donne le coût estimé avant d'envoyer.
-type ChoixMoteur = { id: string; libelle: string; prix5s: number };
+// Barre d'envoi à la génération : compte les plans cochés avant d'envoyer.
+type ChoixMoteur = { id: string; libelle: string };
 
 export function BarreSelection({
   moteurs,
   prets,
   supprimer,
   creerPhotos,
-  prixPhoto,
   voixDecoupee = false,
 }: {
   moteurs: ChoixMoteur[];
@@ -20,7 +19,6 @@ export function BarreSelection({
   supprimer: (formData: FormData) => void | Promise<void>;
   // Absent tant que le serveur photo n'existe pas
   creerPhotos?: (formData: FormData) => void | Promise<void>;
-  prixPhoto: number;
   // Des plans ont leur morceau de voix off : « Visage fidèle puis lip-sync » devient le choix par défaut (visage, tenue,
   // décor et gestes du clip VACE, bouche du lip-sync), sinon le lip-sync seul. Les autres moteurs n'entendent pas la voix.
   voixDecoupee?: boolean;
@@ -35,7 +33,6 @@ export function BarreSelection({
       moteurs[0],
   );
   const lipsyncPossible = voixDecoupee && moteurs.some((m) => surLaVoix(m.id));
-  const prixParPlan = moteur.prix5s;
   const { pending } = useFormStatus();
 
   useEffect(() => {
@@ -87,7 +84,7 @@ export function BarreSelection({
         >
           {moteurs.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.libelle} · ≈ {m.prix5s.toFixed(2)} $ / clip
+              {m.libelle}
             </option>
           ))}
         </select>
@@ -105,14 +102,14 @@ export function BarreSelection({
         onClick={(e) => {
           if (
             !window.confirm(
-              `Générer ${pretsCoches} clip${pretsCoches > 1 ? "s" : ""} pour environ ${(pretsCoches * prixParPlan).toFixed(2)} $ ?`,
+              `Générer ${pretsCoches} clip${pretsCoches > 1 ? "s" : ""} ?`,
             )
           )
             e.preventDefault();
         }}
       >
         {pending && <Roue />}
-        {pending ? "Envoi…" : `▶ Envoyer la sélection (${pretsCoches}) ≈ ${(pretsCoches * prixParPlan).toFixed(2)} $`}
+        {pending ? "Envoi…" : `▶ Envoyer la sélection (${pretsCoches})`}
       </button>
       {creerPhotos && (
         <button
@@ -122,11 +119,11 @@ export function BarreSelection({
           disabled={pending || decrits === 0}
           title="Crée les photos de départ des plans cochés qui ont une description, à partir des références du film"
           onClick={(e) => {
-            const texte = `Créer ${decrits} photo${decrits > 1 ? "s" : ""} de départ pour environ ${(decrits * prixPhoto).toFixed(2)} $ ? Les photos actuelles de ces plans seront remplacées.`;
+            const texte = `Créer ${decrits} photo${decrits > 1 ? "s" : ""} de départ ? Les photos actuelles de ces plans seront remplacées.`;
             if (!window.confirm(texte)) e.preventDefault();
           }}
         >
-          🖼 Créer les photos ({decrits}) ≈ {(decrits * prixPhoto).toFixed(2)} $
+          🖼 Créer les photos ({decrits})
         </button>
       )}
       <button
@@ -153,7 +150,7 @@ export function BarreSelection({
           className="bouton-discret"
           disabled={pending}
           onClick={(e) => {
-            if (!window.confirm(`Générer ${prets} clip${prets > 1 ? "s" : ""} pour environ ${(prets * prixParPlan).toFixed(2)} $ ?`))
+            if (!window.confirm(`Générer ${prets} clip${prets > 1 ? "s" : ""} ?`))
               e.preventDefault();
           }}
         >

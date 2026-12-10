@@ -91,15 +91,13 @@ export async function changerAcces(userId: string, actif: boolean) {
   revalidatePath("/equipe");
 }
 
-export async function fixerBudget(formData: FormData) {
+// Retire une limite de calcul du mois enregistrée autrefois : le serveur local ne coûte rien, rien ne doit bloquer
+export async function retirerLimite() {
   const { supabase, profile } = await requireResponsable();
-  const montant = Number(String(formData.get("limit_usd") ?? "").replace(",", "."));
-  if (!Number.isFinite(montant) || montant < 0) redirect("/equipe?erreur=budget");
-
   const now = new Date();
   const mois = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
-  await supabase.from("monthly_budgets").upsert({ month: mois, limit_usd: montant });
-  await journaliser(supabase, profile.id, "budget", "budget", null, { mois, montant });
+  await supabase.from("monthly_budgets").delete().eq("month", mois);
+  await journaliser(supabase, profile.id, "budget", "budget", null, { mois, retiree: true });
   revalidatePath("/equipe");
   redirect("/equipe?budget=1");
 }

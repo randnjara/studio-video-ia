@@ -8,8 +8,8 @@ export default async function PageHistorique({ searchParams }: { searchParams: P
       <div>
         <h1 className="text-2xl font-bold tracking-tight">🧾 Historique</h1>
         <p className="text-sm text-sourdine">
-          Tout ce qui passe par un serveur : voix, découpe, Whisper, photos, vidéos, lip-sync, avec chaque étape, sa durée, le
-          coût, qui l&apos;a lancé et l&apos;erreur éventuelle. Les arrêts, redémarrages et nouvelles images des serveurs y sont aussi.
+          Tout ce qui passe par un serveur : voix, découpe, Whisper, photos, vidéos, lip-sync, avec chaque étape, sa durée,
+          qui l&apos;a lancé et l&apos;erreur éventuelle. Les arrêts, redémarrages et nouvelles images des serveurs y sont aussi.
         </p>
       </div>
       <ListeHistorique filtres={sp} base="/historique" />

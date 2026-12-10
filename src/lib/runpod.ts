@@ -17,7 +17,7 @@ import { LIBELLES_TYPES, lireEtatRunPod, projetDuTravail, typeDuTravail } from "
 // - « qualite » : le service tout prêt de RunPod (Public Endpoint), 720p, environ 0,30 $ le clip de 5 s ;
 // - « eco-480 » / « eco-720 » : notre propre serveur RunPod (dossier worker/), même modèle en version
 //   rapide (4 étapes), facturé à la seconde de GPU. Disponible dès que le serveur est créé
-//   (bouton dans « Équipe et budget », identifiant gardé dans la table reglages) ;
+//   (bouton dans « Équipe », identifiant gardé dans la table reglages) ;
 // - « fidele-480 » : Wan 2.2 VACE sur un serveur à part. Il part de la même photo de départ (la dernière image du clip
 //   précédent) et regarde en plus la photo du personnage pendant tout le clip : le visage ne dérive plus d'un clip
 //   enchaîné à l'autre (MAMAN 2). Disponible dès que ce serveur est créé ;
@@ -172,10 +172,10 @@ async function base(moteur: Cible, serveur?: string) {
 }
 
 export function serveurManquant(moteur: string) {
-  if (moteur === "voix") return "Le serveur voix n'est pas encore créé (voir « Équipe et budget »).";
-  if (moteur === "fidele-480") return "Le serveur « Visage fidèle » n'est pas encore créé (voir « Équipe et budget »).";
-  if (moteur === "lipsync") return "Le serveur lip-sync n'est pas encore créé (voir « Équipe et budget »).";
-  return "Le serveur local n'est pas prêt (voir « Équipe et budget »).";
+  if (moteur === "voix") return "Le serveur voix n'est pas encore créé (voir « Équipe »).";
+  if (moteur === "fidele-480") return "Le serveur « Visage fidèle » n'est pas encore créé (voir « Équipe »).";
+  if (moteur === "lipsync") return "Le serveur lip-sync n'est pas encore créé (voir « Équipe »).";
+  return "Le serveur local n'est pas prêt (voir « Équipe »).";
 }
 
 async function appel(moteur: Cible, chemin: string, init?: RequestInit, serveur?: string, dejaRelance = false) {

@@ -311,12 +311,12 @@ export function VoixOffLipsync({
             >
               🗣 Générer toutes les scènes en lip-sync
             </BoutonEnvoi>
-            <span className="text-xs text-sourdine">Environ 0,12 $ par plan de 5 s. Les plans sans morceau de voix sont laissés de côté.</span>
+            <span className="text-xs text-sourdine">Les plans sans morceau de voix sont laissés de côté.</span>
           </form>
         )
       ) : null}
       {lipsync ? null : (
-        <p className="text-xs text-sourdine">Le serveur lip-sync n&apos;est pas encore créé : le responsable le crée dans « Équipe et budget ».</p>
+        <p className="text-xs text-sourdine">Le serveur lip-sync n&apos;est pas encore créé : le responsable le crée dans « Équipe ».</p>
       )}
     </section>
   );

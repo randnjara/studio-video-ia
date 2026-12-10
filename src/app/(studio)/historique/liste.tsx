@@ -37,7 +37,6 @@ export async function ListeHistorique({ filtres, base, projetFixe }: { filtres: 
     );
   type Ligne = Travail & { projects?: { title: string } | null; profiles?: { display_name: string } | null };
   const lignes = (data ?? []) as unknown as Ligne[];
-  const cout = lignes.reduce((n, t) => n + Number(t.cout_usd ?? 0), 0);
   const duree = (t: Ligne) => ((t.fini_at ? new Date(t.fini_at).getTime() : Date.now()) - new Date(t.created_at).getTime()) / 1000;
 
   return (
@@ -93,7 +92,7 @@ export async function ListeHistorique({ filtres, base, projetFixe }: { filtres: 
       </form>
       <p className="text-sm text-sourdine">
         {lignes.length} travail{lignes.length > 1 ? "x" : ""}
-        {lignes.length === 200 ? " (les 200 plus récents)" : ""} · {cout.toFixed(2)} $ au total
+        {lignes.length === 200 ? " (les 200 plus récents)" : ""}
       </p>
       {lignes.length === 0 ? (
         <p className="carte text-sm text-sourdine">Rien pour ces filtres.</p>
@@ -114,7 +113,6 @@ export async function ListeHistorique({ filtres, base, projetFixe }: { filtres: 
                   </span>
                   {!projetFixe && <span>{t.projects?.title ?? "Toute l'équipe"}</span>}
                   <span className="text-sourdine">{dureeLisible(duree(t))}</span>
-                  {t.cout_usd !== null && <span className="text-sourdine">{Number(t.cout_usd).toFixed(3)} $</span>}
                   <span className="text-sourdine">{t.profiles?.display_name || ""}</span>
                   {t.erreur && <span className="text-alerte">{t.erreur}</span>}
                   {!t.runpod_job_id && t.message && <span className="text-sourdine">{t.message}</span>}

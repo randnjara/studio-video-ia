@@ -53,7 +53,7 @@ export async function lancerCreation(
     lireServeurVoix(supabase),
   ]);
   if (!voix) return { erreur: "Cette voix n'existe plus." };
-  if (!serveur) return { erreur: "Le serveur voix n'est pas encore créé : le responsable le crée dans « Équipe et budget »." };
+  if (!serveur) return { erreur: "Le serveur voix n'est pas encore créé : le responsable le crée dans « Équipe »." };
   if (arrete) return { erreur: "Les serveurs sont arrêtés par le responsable. Redémarrez-les pour créer des voix." };
   if (p.sourcePath && !voix.reference_path) return { erreur: "Pour transformer un enregistrement, choisissez la voix d'une personne." };
 
@@ -74,7 +74,7 @@ export async function lancerCreation(
     .select("id, seed")
     .single();
   if (error || !creation) {
-    if (error?.code === "P0001") return { erreur: "Le budget GPU du mois est atteint. Demandez au responsable de l'augmenter." };
+    if (error?.code === "P0001") return { erreur: "Une limite de calcul du mois bloque la génération. Le responsable peut la retirer dans « Équipe »." };
     return {
       erreur: error?.message.includes("voix_creations")
         ? "La base n'est pas encore à jour (migration 0014 à appliquer)."

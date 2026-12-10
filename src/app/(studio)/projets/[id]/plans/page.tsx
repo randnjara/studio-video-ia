@@ -7,7 +7,7 @@ import { risquesPlans } from "@/lib/risques";
 import { lotsPromptsPhotos, suivrePhotos } from "@/lib/photos";
 import { cleNom } from "@/lib/noms";
 import { signerLiens } from "@/lib/production";
-import { MOTEURS, PRIX_PHOTO_ESTIME_USD, endpointEco, endpointLipsync, moteursDisponibles } from "@/lib/runpod";
+import { MOTEURS, endpointEco, endpointLipsync, moteursDisponibles } from "@/lib/runpod";
 import { lireEtatFile } from "@/lib/file-attente";
 import { requireProfile } from "@/lib/session";
 import { type MinutageAudio, promptRefaireTableau, promptVerification } from "@/lib/verification";
@@ -98,17 +98,17 @@ const ERREURS: Record<string, string> = {
   "sans-prompt": "Décrivez le mouvement voulu avant de générer.",
   "sans-accord": "Cochez la case d'accord des personnes photographiées avant de générer.",
   "sans-voix": "Lip-sync : aucun plan choisi n'a son morceau de voix off. Cliquez d'abord « Découper la voix off ».",
-  budget: "Le plafond GPU du mois est atteint. Le responsable peut l'augmenter dans « Équipe et budget ».",
+  budget: "Une limite de calcul du mois bloque la génération. Le responsable peut la retirer dans « Équipe ».",
   essai: "La génération n'a pas pu démarrer. Réessayez.",
   import: "Les plans n'ont pas pu être créés. Réessayez.",
   "import-vide": "Ajoutez un script ou des photos avant de créer les plans.",
   "selection-vide": "Aucun plan à envoyer : cochez des plans qui ne sont pas déjà en génération.",
   "sans-reference":
     "Aucune photo lancée : chaque description doit citer le nom d'au moins une référence du film (ex. : « Rova marche sur la Plage »).",
-  "sans-serveur": "Le serveur local n'est pas prêt : vérifiez la passerelle du PC (« Équipe et budget »).",
+  "sans-serveur": "Le serveur local n'est pas prêt : vérifiez la passerelle du PC (« Équipe »).",
   photo: "La création des photos n'a pas pu démarrer. Réessayez.",
   "serveur-arrete":
-    "Le serveur local est arrêté : redémarrez-le (bouton du bandeau ou « Équipe et budget »).",
+    "Le serveur local est arrêté : redémarrez-le (bouton du bandeau ou « Équipe »).",
   decor: "Ce plan n'a pas de lieu ou pas de photo : impossible de garder son décor.",
   "photos-importees": "Les photos n'ont pas pu être rattachées aux plans. Réessayez.",
   restauration: "Le tableau d'avant n'a pas pu être remis. Réessayez.",
@@ -393,7 +393,7 @@ export default async function PagePlans({
           </p>
         )}
         <details className="rounded-lg border border-ligne p-4">
-          <summary className="cursor-pointer font-semibold">🖼 A. Créées par le serveur local (≈ {PRIX_PHOTO_ESTIME_USD} $ la photo)</summary>
+          <summary className="cursor-pointer font-semibold">🖼 A. Créées par le serveur local</summary>
           <div className="mt-3 flex flex-col gap-2 text-sm text-sourdine">
             {serveur ? (
               <p>
@@ -401,7 +401,7 @@ export default async function PagePlans({
                 description du plan et des photos de référence qu'elle cite.
               </p>
             ) : (
-              <p>Le serveur local n'est pas prêt : vérifiez la passerelle du PC (« Équipe et budget »).</p>
+              <p>Le serveur local n'est pas prêt : vérifiez la passerelle du PC (« Équipe »).</p>
             )}
             {decrits === 0 && plans.length > 0 && (
               <p>Aucun plan n'a de description de photo : importez le tableau ChatGPT (étape 2) ou modifiez les plans.</p>
@@ -574,14 +574,13 @@ export default async function PagePlans({
                 moteurs={[
                   // « Visage fidèle puis lip-sync » : un clip VACE (visage, tenue, décor, gestes), puis le lip-sync le double
                   ...(moteurs.includes("fidele-480") && moteurs.includes("lipsync")
-                    ? [{ id: VACE_PUIS_LIPSYNC, libelle: "Visage fidèle puis lip-sync", prix5s: MOTEURS["fidele-480"].prix5s + MOTEURS.lipsync.prix5s }]
+                    ? [{ id: VACE_PUIS_LIPSYNC, libelle: "Visage fidèle puis lip-sync" }]
                     : []),
-                  ...moteurs.map((m) => ({ id: m, ...MOTEURS[m] })),
+                  ...moteurs.map((m) => ({ id: m, libelle: MOTEURS[m].libelle })),
                 ]}
                 prets={nouveaux}
                 supprimer={supprimerPlans.bind(null, id)}
                 creerPhotos={serveur ? creerPhotos.bind(null, id) : undefined}
-                prixPhoto={PRIX_PHOTO_ESTIME_USD}
                 voixDecoupee={plans.some((p) => p.voice_clips?.some((v) => v.audio_path && v.duration_s !== null))}
               />
             </form>
@@ -742,7 +741,7 @@ export default async function PagePlans({
                         <form action={regenererPhoto.bind(null, id, plan.id)} className="mt-3 flex flex-col gap-3">
                           <p className="text-xs text-sourdine">
                             Le résultat ne vous plaît pas ? Dites en quelques phrases ce qui ne va pas et ce que vous voulez : ces
-                            remarques sont ajoutées à la consigne de la nouvelle photo (≈ {PRIX_PHOTO_ESTIME_USD} $). Soyez précis
+                            remarques sont ajoutées à la consigne de la nouvelle photo. Soyez précis
                             (ex. : « le visage est trop jeune », « elle doit tenir le téléphone dans la main droite »).
                           </p>
                           <label className="flex flex-col gap-1 text-sm">

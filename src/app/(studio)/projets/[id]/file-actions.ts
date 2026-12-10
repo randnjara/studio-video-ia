@@ -66,7 +66,7 @@ export async function reprendreLot(projectId: string, onglet: Onglet) {
   retour(projectId, onglet, erreur && inscrits === 0 ? `erreur=${erreur}` : `lances=${inscrits}`);
 }
 
-// Les boutons du serveur sont aussi dans « Équipe et budget » : on revient sur la page d'où vient le clic
+// Les boutons du serveur sont aussi dans « Équipe » : on revient sur la page d'où vient le clic
 function retourServeur(chemin: string, params: string): never {
   revalidatePath("/", "layout");
   redirect(`${/^\/(projets\/[\w-]+\/(plans|clips)|equipe)$/.test(chemin) ? chemin : "/equipe"}?${params}`);

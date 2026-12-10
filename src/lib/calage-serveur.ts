@@ -43,7 +43,7 @@ export async function lancerWhisper(
   if (!creation || creation.status !== "terminee") return { erreur: "Choisissez une voix off terminée." };
   const source = creation.mixage_path ?? creation.audio_path;
   if (!source) return { erreur: "Cette voix n'a pas de fichier." };
-  if (!serveur) return { erreur: "Le serveur voix n'est pas encore créé : le responsable le crée dans « Équipe et budget »." };
+  if (!serveur) return { erreur: "Le serveur voix n'est pas encore créé : le responsable le crée dans « Équipe »." };
   if (arrete) return { erreur: "Les serveurs sont arrêtés par le responsable. Redémarrez-les pour caler les plans." };
   if (moteur === "aligner" && !plans?.length) return { erreur: "Aucun plan à caler : importez d'abord le tableau." };
   await mettreAJourServeurVoix(supabase, serveur).catch(() => undefined);
