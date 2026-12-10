@@ -254,6 +254,47 @@ def charger_wan_local():
     return pipe
 
 
+# Plans longs en VACE (au-delà de ≈ 6 s, jusqu'à 10 s = 161 images) : avec les deux experts sur la carte (35,5 Go), le
+# calcul manquait de place (« CUDA out of memory »). Deux économies, sans rien changer au résultat :
+# - les 8 « indices » VACE d'une étape (≈ 0,65 Go chacun pour 10 s) attendent en mémoire vive au lieu de la carte ;
+#   diffusers les remonte lui-même au moment de les ajouter (control_hint.to(hidden_states.device)) ;
+# - le feed-forward de chaque bloc traite les images par morceaux (il agit image par image, le résultat est le même).
+# Les indices ne descendent que pour les plans longs : les clips courts ne perdent pas de temps.
+ECONOMIE_VACE = {"active": False}
+IMAGES_ECONOMIE = int(os.environ.get("VACE_IMAGES_ECONOMIE", "97"))  # ≈ 6 s
+MORCEAU_FFN = int(os.environ.get("MORCEAU_FFN", "16384"))  # positions traitées à la fois par le feed-forward
+
+
+def ffn_par_morceaux(ffn):
+    calcul = ffn.forward
+
+    def forward(x, *args, **kwargs):
+        if x.dim() == 3 and x.shape[1] > MORCEAU_FFN:
+            return torch.cat([calcul(m, *args, **kwargs) for m in x.split(MORCEAU_FFN, dim=1)], dim=1)
+        return calcul(x, *args, **kwargs)
+
+    ffn.forward = forward
+
+
+def indices_en_memoire_vive(bloc):
+    calcul = bloc.forward
+
+    def forward(*args, **kwargs):
+        indice, suite = calcul(*args, **kwargs)
+        if indice is not None and ECONOMIE_VACE["active"]:
+            indice = indice.to("cpu")
+        return indice, suite
+
+    bloc.forward = forward
+
+
+def econome(transformer):
+    for bloc in list(transformer.blocks) + list(getattr(transformer, "vace_blocks", [])):
+        ffn_par_morceaux(bloc.ffn)
+    for bloc in getattr(transformer, "vace_blocks", []):
+        indices_en_memoire_vive(bloc)
+
+
 def charger_vace_local():
     debut = time.time()
     source = dans_cache(VACE_MODELE) or VACE_MODELE
@@ -271,6 +312,8 @@ def charger_vace_local():
     torch.cuda.empty_cache()
     t2 = transformer_fp8(WanVACETransformer3DModel, source, "transformer_2", loras[1], WanVACEPipeline)
     t1.to("cuda")
+    econome(t1)
+    econome(t2)
     pipe = WanVACEPipeline.from_pretrained(source, transformer=t1, transformer_2=t2, torch_dtype=torch.bfloat16)
     pipe.rapide = bool(loras[0])
     t5_a_part(pipe)
@@ -460,6 +503,7 @@ def generer_vace(pipe, entree):
     photo = ImageOps.fit(telecharger_image(entree["image_url"]), (largeur, hauteur), Image.LANCZOS)
     references = [telecharger_image(u) for u in (entree.get("reference_urls") or [])[:3]]
     n = nombre_images(entree.get("duration", 5))
+    ECONOMIE_VACE["active"] = n > IMAGES_ECONOMIE
     gris = Image.new("RGB", (largeur, hauteur), (128, 128, 128))
     garde, cree = Image.new("L", (largeur, hauteur), 0), Image.new("L", (largeur, hauteur), 255)
 
