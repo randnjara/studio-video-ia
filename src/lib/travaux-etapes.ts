@@ -7,7 +7,7 @@ export const FINALES: Etape[] = ["termine", "echoue", "annule"];
 
 export const LIBELLES_ETAPES: Record<Etape, string> = {
   envoye: "Envoyé au serveur",
-  file: "En file d'attente RunPod",
+  file: "En file d'attente sur le serveur",
   demarrage: "Le serveur démarre",
   telechargement: "Modèle en téléchargement",
   calcul: "Calcul en cours",
@@ -32,7 +32,7 @@ export const LIBELLES_TYPES: Record<string, string> = {
   "serveur-redemarrage": "Serveurs redémarrés",
   "serveur-image": "Nouvelle image du serveur",
   "serveur-creation": "Serveur créé",
-  "serveur-sante": "Machine en mauvaise santé (RunPod)",
+  "serveur-sante": "Machine en mauvaise santé",
 };
 
 export const estFinale = (e: string) => (FINALES as string[]).includes(e);
@@ -44,9 +44,9 @@ export function erreurLisible(detail: string | null | undefined): string {
   if (/non compatible avec l'image/i.test(t)) return t.split("\n")[0].slice(0, 300);
   if (/no kernel image is available|sm_\d+ is not compatible/i.test(t))
     return "La carte graphique attribuée n'est pas gérée par l'image du serveur (CUDA trop ancien) : limitez le serveur aux cartes compatibles ou mettez l'image à jour.";
-  if (/unhealthy/i.test(t)) return "RunPod signale une machine en mauvaise santé (le serveur plante au démarrage).";
+  if (/unhealthy/i.test(t)) return "Le serveur signale une machine en mauvaise santé (il plante au démarrage).";
   if (/out of memory|CUDA out of memory|OutOfMemory/i.test(t)) return "La mémoire de la carte graphique est pleine : réessayez, ou en résolution plus petite.";
-  if (/TIMED_OUT|timeout|timed out|executionTimeout/i.test(t)) return "Le calcul a dépassé le temps permis par RunPod.";
+  if (/TIMED_OUT|timeout|timed out|executionTimeout/i.test(t)) return "Le calcul a dépassé le temps permis.";
   if (/CANCELLED|annul/i.test(t)) return "Le travail a été annulé.";
   if (/ModuleNotFoundError|ImportError|No module named/i.test(t)) return "L'image du serveur est incomplète (bibliothèque manquante) : il faut la reconstruire.";
   if (/Champ manquant|Missing|required/i.test(t)) return "La demande envoyée au serveur était incomplète.";
@@ -55,7 +55,7 @@ export function erreurLisible(detail: string | null | undefined): string {
   if (/No space left|disk/i.test(t)) return "Le disque du serveur est plein.";
   if (/paused|arrêté/i.test(t)) return "Le serveur est arrêté.";
   if (/Whisper/i.test(t)) return "Whisper n'a pas pu transcrire la voix off.";
-  if (/RunPod a répondu (5\d\d)/.test(t)) return "RunPod ne répond pas pour l'instant : réessayez dans une minute.";
+  if (/RunPod a répondu (5\d\d)/.test(t)) return "Le serveur ne répond pas pour l'instant : réessayez dans une minute.";
   return t.split("\n")[0].slice(0, 160);
 }
 
@@ -97,7 +97,7 @@ export function lireEtatRunPod(data: { status?: string; output?: unknown; error?
   const secondes = typeof data.executionTime === "number" ? Math.round(data.executionTime / 10) / 100 : null;
   switch (data.status) {
     case "IN_QUEUE":
-      return { etape: "file", message: "En attente d'une machine RunPod libre", progression: null };
+      return { etape: "file", message: "En attente d'une machine libre", progression: null };
     case "IN_PROGRESS": {
       const p = lireProgression(data.output);
       return p ?? { etape: "calcul", message: "", progression: null };
@@ -111,7 +111,7 @@ export function lireEtatRunPod(data: { status?: string; output?: unknown; error?
       return { etape: "termine", message: "", progression: 100, secondes };
     }
     case "CANCELLED":
-      return { etape: "annule", message: "Annulé chez RunPod", progression: null, secondes };
+      return { etape: "annule", message: "Annulé", progression: null, secondes };
     case "FAILED":
     case "TIMED_OUT": {
       const detail = String(data.error ?? data.status).slice(0, 2000);

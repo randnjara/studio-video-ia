@@ -175,7 +175,7 @@ export function serveurManquant(moteur: string) {
   if (moteur === "voix") return "Le serveur voix n'est pas encore créé (voir « Équipe et budget »).";
   if (moteur === "fidele-480") return "Le serveur « Visage fidèle » n'est pas encore créé (voir « Équipe et budget »).";
   if (moteur === "lipsync") return "Le serveur lip-sync n'est pas encore créé (voir « Équipe et budget »).";
-  return "Notre serveur RunPod n'est pas encore créé (voir « Équipe et budget »).";
+  return "Le serveur local n'est pas prêt (voir « Équipe et budget »).";
 }
 
 async function appel(moteur: Cible, chemin: string, init?: RequestInit, serveur?: string, dejaRelance = false) {

@@ -28,6 +28,82 @@ export type Cale = {
   scission?: { coupes: number[]; textes: string[] }[];
 };
 
+// --- Calage peu fiable (Whisper comprend mal le malgache) ---
+// Un plan est un « repère » sûr quand Whisper y a retrouvé assez de mots et que sa durée reste plausible par rapport à
+// l'estimation du tableau. Entre deux repères (ou avant le premier, après le dernier), les plans douteux se partagent le
+// temps de la voix au prorata de leur durée estimée : la voix est lue dans l'ordre, ce partage tombe donc juste à peu près,
+// alors qu'un mauvais alignement donnait 76 s à un plan et 0,3 s aux suivants.
+export const PART_MOTS_MIN = 0.5; // part des mots retrouvés pour qu'un plan serve de repère
+export const DUREE_REPERE_MIN = 0.6;
+export const DUREE_REPERE_MAX = 20;
+export const RAPPORT_MIN = 0.4; // durée calée / durée estimée
+export const RAPPORT_MAX = 2.5;
+
+export function estRepere(c: Cale, estimee: number) {
+  if (c.statut !== "ok" && c.statut !== "approx") return false;
+  if (!(c.total > 0) || c.trouves / c.total < PART_MOTS_MIN) return false;
+  const duree = c.fin - c.debut;
+  if (duree < DUREE_REPERE_MIN || duree > DUREE_REPERE_MAX) return false;
+  const k = duree / (estimee > 0 ? estimee : 5);
+  return k >= RAPPORT_MIN && k <= RAPPORT_MAX;
+}
+
+// Rend les minutages douteux plausibles. « dureeVoix » : durée totale de la voix off. Renvoie les calages (dans l'ordre
+// des plans) et les plans dont le minutage a été estimé au lieu d'être pris dans Whisper.
+export function fiabiliserCalage(
+  plans: { id: string; duration_s: number | string }[],
+  cales: Cale[],
+  dureeVoix: number,
+): { cales: Cale[]; estimes: Set<string> } {
+  const parPlan = new Map(cales.map((c) => [c.scene_id, c]));
+  const liste = plans.flatMap((p) => {
+    const c = parPlan.get(p.id);
+    return c ? [{ c, estimee: Number(p.duration_s) || 5 }] : [];
+  });
+  const fin = dureeVoix > 0 ? dureeVoix : liste.reduce((m, x) => Math.max(m, x.c.fin), 0);
+  // Repères croissants, avec assez de place avant eux pour les plans douteux qui les précèdent
+  const reperes: number[] = [];
+  let finPrec = 0;
+  let enAttente = 0;
+  liste.forEach((x, i) => {
+    const sur = estRepere(x.c, x.estimee) && x.c.debut >= finPrec - 0.05 && x.c.debut - finPrec >= enAttente * DUREE_MIN && x.c.fin <= fin + 0.05;
+    if (sur) {
+      reperes.push(i);
+      finPrec = x.c.fin;
+      enAttente = 0;
+    } else enAttente += 1;
+  });
+  // Les derniers plans doivent aussi tenir avant la fin de la voix : sinon on lâche les derniers repères
+  while (reperes.length && fin - liste[reperes.at(-1)!].c.fin < (liste.length - 1 - reperes.at(-1)!) * DUREE_MIN) reperes.pop();
+
+  const sortie = liste.map((x) => ({ ...x.c }));
+  const estimes = new Set<string>();
+  const bornes = [-1, ...reperes, liste.length];
+  for (let b = 0; b < bornes.length - 1; b++) {
+    const de = bornes[b];
+    const a = bornes[b + 1];
+    const trou = liste.slice(de + 1, a);
+    if (trou.length === 0) {
+      // Deux repères qui se suivent : le premier va jusqu'au début du second (la pause lui revient)
+      if (de >= 0 && a < liste.length) sortie[de].fin = Math.max(sortie[de].fin, sortie[a].debut);
+      continue;
+    }
+    const t0 = de >= 0 ? sortie[de].fin : 0;
+    const t1 = a < liste.length ? sortie[a].debut : fin;
+    const total = trou.reduce((n, x) => n + x.estimee, 0);
+    let t = t0;
+    trou.forEach((x, k) => {
+      const i = de + 1 + k;
+      const d = k === trou.length - 1 ? t1 - t : ((t1 - t0) * x.estimee) / total;
+      sortie[i] = { ...sortie[i], debut: arrondi(t, 3), fin: arrondi(t + d, 3), duree: arrondi(d, 3), scission: undefined, parole_debut: null, parole_fin: null };
+      if (sortie[i].statut !== "sans_parole") sortie[i].statut = "approx";
+      estimes.add(x.c.scene_id);
+      t += d;
+    });
+  }
+  return { cales: sortie, estimes };
+}
+
 export type PlanTableau = {
   id: string;
   position: number;

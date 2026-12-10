@@ -1,33 +1,15 @@
 import { redirect } from "next/navigation";
 import { requireProfile, type Profile } from "@/lib/session";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
-import { CLE_ENDPOINT_LIPSYNC, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VACE, CLE_ENDPOINT_VOIX, CLE_VOLUME, PRIX_SECONDE_VOIX, endpointEco } from "@/lib/runpod";
-import {
-  CLE_CACHE_PHOTO,
-  CLE_CACHE_VIDEO,
-  depenseRunPodMois,
-  PRIX_VOLUME_MOIS_USD,
-  SERVEURS_CACHE,
-  SERVEUR_LIPSYNC,
-  SERVEUR_VACE,
-  TAILLE_VOLUME_GO,
-} from "@/lib/runpod-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { modeLocal, prixSecondeLocal } from "@/lib/gpu-local";
+import { prixSecondeLocal } from "@/lib/gpu-local";
 import { etatServeursLocaux } from "@/lib/surveillance";
 import { CLE_ARRET_SERVEUR, lireArretServeur } from "@/lib/file-attente";
 import { arreterServeur, redemarrerServeur } from "../projets/[id]/file-actions";
 import {
-  ajouterStockageEco,
   changerAcces,
-  creerServeursCacheAction,
-  creerServeurLipsyncAction,
-  creerServeurVaceAction,
-  passerAuCache,
   changerRole,
-  creerServeurEco,
   enregistrerAcces,
-  creerServeurVoixAction,
   fixerBudget,
   inviterMembre,
   reinitialiserConnexion,
@@ -44,9 +26,6 @@ const ERREURS: Record<string, string> = {
   invitation: "L'invitation n'a pas pu être envoyée.",
   "soi-meme": "Vous ne pouvez pas changer votre propre accès ni votre propre rôle.",
   budget: "Saisissez un montant en dollars, par exemple 25.",
-  serveur: "Le serveur RunPod n'a pas pu être créé.",
-  "serveur-voix": "Le serveur voix n'a pas pu être créé.",
-  stockage: "Le stockage du modèle n'a pas pu être ajouté.",
   membre: "Membre introuvable.",
   renvoi: "Le lien n'a pas pu être envoyé.",
   quota:
@@ -54,16 +33,12 @@ const ERREURS: Record<string, string> = {
   reinitialisation: "La connexion n'a pas pu être réinitialisée.",
   confirmer: "Cochez la case de confirmation avant de supprimer.",
   suppression: "Le compte n'a pas pu être supprimé.",
-  "confirmer-cache": "Cochez la case de confirmation.",
-  "cache-absent": "Créez d'abord les deux serveurs (étape 1).",
   secours: "Le compte de secours (super-admin) ne peut être modifié que par lui-même, depuis « Mon compte ».",
   "format-identifiant":
     "Nom d'utilisateur : 3 à 30 caractères, lettres minuscules sans accent, chiffres, point, tiret ou _.",
   "identifiant-pris": "Ce nom d'utilisateur est déjà pris.",
   "mot-de-passe-court": `Le mot de passe doit faire au moins ${LONGUEUR_MOT_DE_PASSE} caractères.`,
   acces: "Les accès n'ont pas pu être enregistrés.",
-  "suppression-disque":
-    "Le studio utilise bien les nouveaux serveurs, mais l'ancien serveur ou le disque n'a pas pu être supprimé chez RunPod. Supprimez-les dans la console RunPod (Serverless et Storage).",
 };
 
 const EVENEMENTS: Record<string, string> = {
@@ -109,8 +84,8 @@ const ACTIONS: Record<string, string> = {
   generation: "a lancé une génération",
   validation: "a validé une vidéo",
   "validation-scenario": "a validé un scénario",
-  "creation-serveur": "a créé le serveur de génération économique",
-  "creation-stockage": "a ajouté le stockage du modèle chez RunPod",
+  "creation-serveur": "a créé un serveur de génération",
+  "creation-stockage": "a ajouté le stockage du modèle",
   refus: "a refusé les clips d'un plan",
 };
 
@@ -122,33 +97,25 @@ export default async function Equipe({
     detail?: string;
     invite?: string;
     budget?: string;
-    serveur?: string;
-    stockage?: string;
     renvoye?: string;
     reinitialise?: string;
     supprime?: string;
-    cache?: string;
-    "passe-cache"?: string;
     "sans-email"?: string;
     membre?: string;
     file?: string;
-    voix?: string;
     cree?: string;
     acces?: string;
-    vace?: string;
-    lipsync?: string;
   }>;
 }) {
   const sp = await searchParams;
-  const { erreur, detail, invite, budget, serveur, stockage, renvoye, reinitialise, supprime } = sp;
+  const { erreur, detail, invite, budget, renvoye, reinitialise, supprime } = sp;
   const { supabase, profile } = await requireProfile();
   if (profile.role !== "responsable") redirect("/");
 
   const now = new Date();
   const mois = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-  const [{ data: membres }, { data: budgetMois }, { data: depense }, { data: journal }, endpoint, { data: volume }, runpod] =
-    await Promise.all([
+  const [{ data: membres }, { data: budgetMois }, { data: depense }, { data: journal }] = await Promise.all([
     supabase.from("profiles").select("id, display_name, role, active, username, telephone, super_admin").order("created_at"),
     supabase.from("monthly_budgets").select("limit_usd").eq("month", mois).maybeSingle(),
     supabase.rpc("month_spend_usd"),
@@ -157,9 +124,6 @@ export default async function Equipe({
       .select("id, action, details, created_at, actor_id")
       .order("created_at", { ascending: false })
       .limit(15),
-    endpointEco(),
-    supabase.from("reglages").select("valeur").eq("cle", CLE_VOLUME).maybeSingle(),
-    depenseRunPodMois(),
   ]);
 
   // Détails de connexion (clé secrète) : e-mail, dates, appareils connectés, dernières tentatives
@@ -172,21 +136,10 @@ export default async function Equipe({
       .order("created_at", { ascending: false })
       .limit(100),
   ]);
-  const { data: reglagesCache } = await supabase
-    .from("reglages")
-    .select("cle, valeur")
-    .in("cle", [CLE_CACHE_VIDEO, CLE_CACHE_PHOTO, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VOIX, CLE_ENDPOINT_VACE, CLE_ENDPOINT_LIPSYNC, CLE_ARRET_SERVEUR]);
-  // Mode serveur local (GPU_LOCAL_URL) : état des serveurs de la passerelle au lieu des réglages RunPod
-  const local = modeLocal();
-  const serveursLocaux = local ? await etatServeursLocaux() : null;
-  const reglage = (c: string) => reglagesCache?.find((x) => x.cle === c)?.valeur ?? null;
-  const cacheVideo = reglage(CLE_CACHE_VIDEO);
-  const cachePhoto = reglage(CLE_CACHE_PHOTO);
-  const serveurPhoto = reglage(CLE_ENDPOINT_PHOTO);
-  const serveurVoix = reglage(CLE_ENDPOINT_VOIX);
-  const serveurVace = reglage(CLE_ENDPOINT_VACE);
-  const serveurLipsync = reglage(CLE_ENDPOINT_LIPSYNC);
-  const serveurArrete = Boolean(lireArretServeur(reglage(CLE_ARRET_SERVEUR))?.arrete);
+  const { data: arret } = await supabase.from("reglages").select("valeur").eq("cle", CLE_ARRET_SERVEUR).maybeSingle();
+  // Serveur local (PC du studio, passerelle) : état de ses serveurs
+  const serveursLocaux = await etatServeursLocaux();
+  const serveurArrete = Boolean(lireArretServeur(arret?.valeur ?? null)?.arrete);
 
   const compte = new Map(comptes.map((u) => [u.id, u]));
   const session = new Map(
@@ -242,28 +195,10 @@ export default async function Equipe({
         <p className="message-ok">Connexion réinitialisée : le membre est déconnecté de tous ses appareils.</p>
       )}
       {supprime && <p className="message-ok">Compte {supprime} supprimé. Ses projets restent dans le studio.</p>}
-      {serveur && (
-        <p className="message-ok">
-          Serveur économique créé. Le premier clip prendra quelques minutes de plus, le temps que le serveur télécharge le
-          modèle.
-        </p>
-      )}
-      {stockage && (
-        <p className="message-ok">
-          Stockage du modèle ajouté. Le prochain clip remplit ce disque (un peu plus long), ensuite les démarrages sont
-          plus rapides.
-        </p>
-      )}
       {sp["sans-email"] && (
         <p className="message-ok">
           Limite des e-mails gratuits atteinte : le compte de {sp["sans-email"]} est créé sans e-mail. Dans sa fiche
           ci-dessous, cliquez sur « Créer un lien de connexion à copier » et envoyez-lui ce lien (WhatsApp, Messenger…).
-        </p>
-      )}
-      {sp["passe-cache"] && (
-        <p className="message-ok">
-          Le studio utilise maintenant les deux serveurs avec cache gratuit. L'ancien serveur et le disque payant sont
-          supprimés.
         </p>
       )}
       {erreur && ERREURS[erreur] && (
@@ -289,14 +224,6 @@ export default async function Equipe({
               />
             </div>
           )}
-          {runpod && (
-            <p className="mt-2 text-sm">
-              Facturé réellement par RunPod ce mois : <b>{runpod.total.toFixed(2)} $</b>{" "}
-              <span className="text-sourdine">
-                (serveur {runpod.serveur.toFixed(2)} $, stockage {runpod.disque.toFixed(2)} $, avec une heure de retard)
-              </span>
-            </p>
-          )}
           <p className="mt-2 text-sm text-sourdine">
             Quand la limite est atteinte, plus aucune vidéo ne peut être générée ce mois-ci, jusqu'à ce que vous l'augmentiez.
           </p>
@@ -318,7 +245,6 @@ export default async function Equipe({
         </form>
       </section>
 
-      {local ? (
         <section id="serveur-local" className="carte flex flex-col gap-3">
           <h2 className="text-lg font-bold">🖥 Serveur local (PC du studio)</h2>
           {sp.file === "serveur-arrete" && <p className="message-ok">Serveur local arrêté : la file du PC est vidée, les calculs sont coupés.</p>}
@@ -326,9 +252,8 @@ export default async function Equipe({
           {sp.file === "serveur-erreur" && <p className="message-erreur">Le serveur local n&apos;a pas accepté la demande. {sp.detail ?? ""}</p>}
           <p className="text-sm">
             Toutes les photos, vidéos, lip-sync et voix sont calculées sur la carte graphique du PC (passerelle{" "}
-            <code>passerelle/</code>, voir <code>docs/SERVEUR-LOCAL.md</code>). Rien n&apos;est payé à RunPod : le coût
+            <code>passerelle/</code>, voir <code>docs/SERVEUR-LOCAL.md</code>). Le coût
             compté est l&apos;électricité, environ {(PRIX_SECONDE_GPU_AFFICHE * 3600).toFixed(3)} $ par heure de calcul.
-            « Qualité max 720p » (service de RunPod) n&apos;est pas proposé dans ce mode.
           </p>
           <p className="text-sm">
             Jeton du serveur local reçu par le site :{" "}
@@ -372,281 +297,7 @@ export default async function Equipe({
               </form>
             )}
           </div>
-          <p className="text-sm text-sourdine">
-            Pour revenir à RunPod : retirez la variable GPU_LOCAL_URL dans Cloudflare. Les serveurs RunPod déjà créés sont
-            gardés tels quels.
-          </p>
         </section>
-      ) : (
-      <>
-      <section className="carte flex flex-col gap-3">
-        <h2 className="text-lg font-bold">Serveur de génération économique</h2>
-        {endpoint ? (
-          <>
-            {sp.file === "serveur-arrete" && <p className="message-ok">Serveur arrêté : plus rien n'est facturé.</p>}
-            {sp.file === "serveur-redemarre" && <p className="message-ok">Serveur redémarré : les files repartent.</p>}
-            {sp.file === "serveur-erreur" && <p className="message-erreur">RunPod n'a pas accepté la demande. {sp.detail ?? ""}</p>}
-            <p className="text-sm">
-              {serveurArrete ? (
-                <span className="pastille bg-alerte-doux text-alerte">Arrêté</span>
-              ) : (
-                <span className="pastille bg-succes-doux text-succes">Actif</span>
-              )}{" "}
-              Identifiant RunPod <code>{endpoint}</code>.
-              Les choix « Économique 480p » et « Économique 720p » sont proposés dans l'onglet Plans de chaque projet.
-            </p>
-            {/* Interrupteur pour être sûr de ne plus rien payer : photos et vidéos en attente repartent au redémarrage */}
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="flex-1 text-sourdine">
-                {serveurArrete
-                  ? "Aucune machine ne peut s'allumer, rien n'est facturé. Les photos et vidéos en attente repartiront au redémarrage."
-                  : "Le serveur ne coûte rien quand il ne calcule pas. Pour tout couper tout de suite (calculs en cours compris) :"}
-              </span>
-              {serveurArrete ? (
-                <form action={redemarrerServeur.bind(null, "/equipe")}>
-                  <BoutonEnvoi enCours="Redémarrage…">Redémarrer le serveur</BoutonEnvoi>
-                </form>
-              ) : (
-                <form action={arreterServeur.bind(null, "/equipe")}>
-                  <BoutonEnvoi
-                    className="bouton-danger"
-                    enCours="Arrêt chez RunPod…"
-                    confirmer="Arrêter le serveur RunPod pour toute l'équipe ? Les calculs en cours sont coupés et remis dans la file, plus rien n'est facturé."
-                  >
-                    Arrêter le serveur
-                  </BoutonEnvoi>
-                </form>
-              )}
-            </div>
-            {serveurPhoto ? (
-              <p className="text-sm">
-                <span className="pastille bg-succes-doux text-succes">Cache gratuit</span> Vidéo et photos sur deux
-                serveurs, modèles gardés par RunPod sans frais de stockage. Serveur photo <code>{serveurPhoto}</code>.
-              </p>
-            ) : volume ? (
-              <p className="text-sm">
-                <span className="pastille bg-succes-doux text-succes">Modèles stockés</span> Disque RunPod{" "}
-                <code>{volume.valeur}</code> de {TAILLE_VOLUME_GO} Go (vidéo Wan 2.2 et photos Qwen-Image-Edit), environ{" "}
-                {PRIX_VOLUME_MOIS_USD.toFixed(2)} $ par mois.
-              </p>
-            ) : (
-              <>
-                <p className="text-sm text-sourdine">
-                  Sans stockage, le serveur retélécharge le modèle après chaque pause (plusieurs minutes et environ 0,30 $
-                  de plus sur le premier clip). Garder le modèle chez RunPod coûte environ {PRIX_VOLUME_MOIS_USD.toFixed(2)}{" "}
-                  $ par mois.
-                </p>
-                <form action={ajouterStockageEco}>
-                  <BoutonEnvoi enCours="Création du disque chez RunPod…">Garder le modèle chez RunPod</BoutonEnvoi>
-                </form>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="text-sm">
-              Clé RunPod reçue par le site :{" "}
-              {process.env.RUNPOD_API_KEY ? (
-                <span className="pastille bg-succes-doux text-succes">Oui</span>
-              ) : (
-                <span className="pastille bg-alerte-doux text-alerte">
-                  Non, ajoutez le secret RUNPOD_API_KEY dans Cloudflare
-                </span>
-              )}
-            </p>
-            <p className="text-sm text-sourdine">
-              Notre propre serveur RunPod génère les clips environ 6 fois moins cher (≈ 0,05 $ le clip de 5 s en 480p) que le
-              service tout prêt (0,30 $). Il ne coûte rien quand il ne tourne pas. Un clic le crée avec la clé RunPod déjà
-              enregistrée.
-            </p>
-            <form action={creerServeurEco}>
-              <BoutonEnvoi enCours="Création chez RunPod…">Créer le serveur économique</BoutonEnvoi>
-            </form>
-          </>
-        )}
-      </section>
-
-      <section id="voix" className="carte flex scroll-mt-24 flex-col gap-3">
-        <h2 className="text-lg font-bold">🎙 Serveur voix</h2>
-        {sp.voix && (
-          <p className="message-ok">
-            Serveur voix créé. La toute première voix peut prendre 2 à 5 minutes (RunPod télécharge le serveur), les suivantes
-            quelques secondes.
-          </p>
-        )}
-        {serveurVoix ? (
-          <p className="text-sm text-sourdine">
-            Le studio voix utilise le serveur <code>{serveurVoix}</code>, sur une petite carte graphique (environ{" "}
-            {(PRIX_SECONDE_VOIX * 60).toFixed(3)} $ par minute de calcul, rien quand il ne tourne pas). Il s&apos;arrête aussi avec
-            « Arrêter le serveur ».
-          </p>
-        ) : (
-          <>
-            <p className="text-sm text-sourdine">
-              Le studio voix (texte → voix en malgache et dans 25 autres langues, voix d&apos;une personne, transformation
-              d&apos;un enregistrement) a son propre serveur RunPod, sur une petite carte graphique bien moins chère que celle des
-              vidéos. Il ne coûte rien quand il ne tourne pas : une minute de voix revient à moins d&apos;un centime. La table de
-              mixage, elle, est calculée par le navigateur et ne coûte rien.
-            </p>
-            {process.env.RUNPOD_API_KEY ? (
-              <form action={creerServeurVoixAction}>
-                <BoutonEnvoi enCours="Création chez RunPod…">Créer le serveur voix</BoutonEnvoi>
-              </form>
-            ) : (
-              <p className="message-erreur">Ajoutez d&apos;abord la clé RUNPOD_API_KEY dans Cloudflare.</p>
-            )}
-          </>
-        )}
-      </section>
-
-      {endpoint && (
-        <section id="vace" className="carte flex flex-col gap-3">
-          <h2 className="text-lg font-bold">Serveur « Visage fidèle » (Wan 2.2 VACE)</h2>
-          <p className="text-sm text-sourdine">
-            Un moteur de plus pour les clips : il part, comme les autres, de la dernière image du clip précédent, et regarde
-            en plus la photo du personnage pendant tout le clip, pour que son visage ne change pas au fil du film. Il ne coûte
-            rien quand il ne tourne pas (environ 0,08 $ le clip de 5 s en 480p).
-          </p>
-          {sp.vace && <p className="message-ok">Serveur créé. Indiquez maintenant son modèle dans la console RunPod.</p>}
-          <ol className="flex list-decimal flex-col gap-3 pl-5 text-sm">
-            <li>
-              {serveurVace ? (
-                <span>
-                  Serveur créé : <code>{serveurVace}</code>. Le moteur « Visage fidèle 480p » est proposé dans les onglets
-                  Plans et Clips.
-                </span>
-              ) : (
-                <form action={creerServeurVaceAction}>
-                  <BoutonEnvoi enCours="Création chez RunPod…">Créer le serveur « Visage fidèle »</BoutonEnvoi>
-                </form>
-              )}
-            </li>
-            <li>
-              Dans la console RunPod, ouvrez{" "}
-              {serveurVace ? (
-                <a
-                  className="lien"
-                  href={`https://console.runpod.io/serverless/user/endpoint/${serveurVace}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {SERVEUR_VACE.nom}
-                </a>
-              ) : (
-                SERVEUR_VACE.nom
-              )}
-              , « Manage » puis « Edit Endpoint », champ <b>Model</b> : <code className="select-all">{SERVEUR_VACE.modele}</code>,
-              puis « Save ». Sans cela, le premier clip télécharge le modèle (long et facturé).
-            </li>
-          </ol>
-        </section>
-      )}
-
-      <section id="lipsync" className="carte flex flex-col gap-3">
-        <h2 className="text-lg font-bold">Serveur lip-sync (InfiniteTalk)</h2>
-        <p className="text-sm text-sourdine">
-          La bouche suit la voix off, comme « image → vidéo + voix » d&apos;ElevenLabs : chaque plan part de sa photo (ou de la
-          dernière image du clip précédent) et de son morceau de voix off. La vidéo sort muette ; au montage, la voix off
-          d&apos;origine reste sur sa propre piste. Rien n&apos;est facturé quand il ne tourne pas (environ 0,12 $ le plan de 5 s en
-          480p).
-        </p>
-        {sp.lipsync && <p className="message-ok">Serveur lip-sync enregistré. Indiquez son modèle dans la console RunPod.</p>}
-        <ol className="flex list-decimal flex-col gap-3 pl-5 text-sm">
-          <li>
-            {serveurLipsync ? (
-              <span>
-                Serveur enregistré : <code>{serveurLipsync}</code>. Le moteur « Lip-sync (voix off) » est proposé dans les
-                onglets Plans et Clips.
-              </span>
-            ) : (
-              <form action={creerServeurLipsyncAction} className="flex flex-wrap items-end gap-2">
-                <BoutonEnvoi enCours="Création chez RunPod…">Créer le serveur lip-sync</BoutonEnvoi>
-                <span className="text-xs text-sourdine">ou collez l&apos;identifiant d&apos;un serveur déjà créé :</span>
-                <input name="endpoint" placeholder="ex. abc123xyz" className="champ w-40 py-1 text-sm" aria-label="Identifiant du serveur RunPod" />
-              </form>
-            )}
-          </li>
-          <li>
-            Dans la console RunPod, ouvrez{" "}
-            {serveurLipsync ? (
-              <a className="lien" href={`https://console.runpod.io/serverless/user/endpoint/${serveurLipsync}`} target="_blank" rel="noreferrer">
-                {SERVEUR_LIPSYNC.nom}
-              </a>
-            ) : (
-              SERVEUR_LIPSYNC.nom
-            )}
-            , « Manage » puis « Edit Endpoint », champ <b>Model</b> : <code className="select-all">{SERVEUR_LIPSYNC.modele}</code>,
-            puis « Save ». Sans cela, le premier clip télécharge Wan 2.1 (long et facturé).
-          </li>
-        </ol>
-      </section>
-
-      {endpoint && !serveurPhoto && (
-        <section id="cache" className="carte flex flex-col gap-3">
-          <h2 className="text-lg font-bold">Passer au cache gratuit de RunPod</h2>
-          <p className="text-sm text-sourdine">
-            Au lieu du disque payant (≈ {PRIX_VOLUME_MOIS_USD.toFixed(2)} $ par mois), RunPod garde lui-même chaque modèle sur
-            ses machines, sans frais de stockage. Il faut un serveur par modèle : un pour la vidéo, un pour les photos. Ils
-            ne coûtent rien quand ils ne tournent pas.
-          </p>
-          {sp.cache && <p className="message-ok">Les deux serveurs sont créés. Passez à l'étape 2.</p>}
-          <ol className="flex list-decimal flex-col gap-3 pl-5 text-sm">
-            <li>
-              {cacheVideo && cachePhoto ? (
-                <span>
-                  Serveurs créés : vidéo <code>{cacheVideo}</code>, photo <code>{cachePhoto}</code>.
-                </span>
-              ) : (
-                <form action={creerServeursCacheAction}>
-                  <BoutonEnvoi enCours="Création chez RunPod…">Créer les deux serveurs</BoutonEnvoi>
-                </form>
-              )}
-            </li>
-            <li>
-              Dans la console RunPod, indiquez le modèle de chaque serveur : ouvrez le serveur, « Manage » puis « Edit
-              Endpoint », champ <b>Model</b>, puis « Save ».
-              <ul className="mt-1 list-disc pl-5">
-                {(["video", "photo"] as const).map((k) => {
-                  const id = k === "video" ? cacheVideo : cachePhoto;
-                  return (
-                    <li key={k}>
-                      {id ? (
-                        <a
-                          className="lien"
-                          href={`https://console.runpod.io/serverless/user/endpoint/${id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {SERVEURS_CACHE[k].nom}
-                        </a>
-                      ) : (
-                        SERVEURS_CACHE[k].nom
-                      )}{" "}
-                      → Model : <code className="select-all">{SERVEURS_CACHE[k].modele}</code>
-                    </li>
-                  );
-                })}
-              </ul>
-            </li>
-            <li>
-              <form action={passerAuCache} className="flex flex-col gap-2">
-                <label className="flex items-start gap-2">
-                  <input type="checkbox" name="confirmer" value="oui" className="mt-1" />
-                  J'ai rempli le champ Model des deux serveurs. Le studio peut utiliser les nouveaux serveurs et supprimer
-                  l'ancien serveur et le disque payant (définitif).
-                </label>
-                <div>
-                  <BoutonEnvoi className="bouton" enCours="Passage en cours…">
-                    Utiliser les nouveaux serveurs
-                  </BoutonEnvoi>
-                </div>
-              </form>
-            </li>
-          </ol>
-        </section>
-      )}
-      </>
-      )}
 
       <section className="carte flex flex-col gap-4">
         <h2 className="text-lg font-bold">Membres</h2>

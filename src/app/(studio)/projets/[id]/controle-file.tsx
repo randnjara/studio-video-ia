@@ -6,9 +6,9 @@ const MESSAGES: Record<string, string> = {
     "Pause : plus rien ne part au serveur. Ce qui est déjà en calcul se termine, vous pouvez le regarder et le tester. Cliquez sur « Reprendre » pour continuer.",
   reprise: "C'est reparti : la suite du lot part au serveur.",
   "serveur-arrete":
-    "Serveur RunPod arrêté : aucune machine ne peut plus s'allumer, rien n'est facturé. Ce qui attendait reste dans la file et repartira au redémarrage.",
-  "serveur-redemarre": "Serveur RunPod redémarré : la file repart toute seule.",
-  "sans-serveur": "Il n'y a pas encore de serveur RunPod à arrêter.",
+    "Serveur local arrêté : plus rien ne part vers le PC. Ce qui attendait reste dans la file et repartira au redémarrage.",
+  "serveur-redemarre": "Serveur local redémarré : la file repart toute seule.",
+  "sans-serveur": "Il n'y a pas encore de serveur local à arrêter.",
 };
 
 // Boutons du bandeau de génération : pause / reprise et arrêt du lot pour le projet,
@@ -55,7 +55,7 @@ export function ControleFile({
     <>
       {message && <p className="message-ok">{message}</p>}
       {sp.file === "serveur-erreur" && (
-        <p className="message-erreur">RunPod n'a pas accepté la demande. {sp.detail ?? ""}</p>
+        <p className="message-erreur">Le serveur local n'a pas accepté la demande. {sp.detail ?? ""}</p>
       )}
       {aReprendre && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ligne px-4 py-3 text-sm">
@@ -76,7 +76,7 @@ export function ControleFile({
             {serveurArrete && arretAuto
               ? `${arretAuto} Rien n'est plus facturé. Ce qui attendait reste dans la file : redémarrez le serveur pour réessayer.`
               : serveurArrete
-              ? "Serveur RunPod arrêté : rien ne part (sauf « Qualité max »), rien n'est facturé."
+              ? "Serveur local arrêté : rien ne part vers le PC."
               : enPause
                 ? "En pause : la suite du lot attend, sans rien coûter."
                 : "Envie de tester ce qui est fait avant de continuer ? Mettez en pause."}
@@ -119,8 +119,8 @@ export function ControleFile({
               <form action={arreterServeur.bind(null, chemin)}>
                 <BoutonEnvoi
                   className="bouton-danger px-3 py-1.5"
-                  enCours="Arrêt chez RunPod…"
-                  confirmer="Arrêter le serveur RunPod pour toute l'équipe ? Les calculs en cours sont coupés et remis dans la file, plus rien n'est facturé. Tout repartira quand vous le redémarrerez."
+                  enCours="Arrêt du serveur local…"
+                  confirmer="Arrêter le serveur local pour toute l'équipe ? Les calculs en cours sont coupés et remis dans la file. Tout repartira quand vous le redémarrerez."
                 >
                   Arrêter le serveur
                 </BoutonEnvoi>

@@ -1,23 +1,10 @@
 "use server";
 
-import { noterEvenementServeur } from "@/lib/travaux";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { FORMAT_NOM_UTILISATEUR, LONGUEUR_MOT_DE_PASSE } from "@/lib/identifiant";
 import { journaliser } from "@/lib/journal";
 import { noterConnexion } from "@/lib/journal-connexion";
-import { CLE_ENDPOINT, CLE_ENDPOINT_LIPSYNC, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VACE, CLE_ENDPOINT_VOIX, CLE_VOLUME, endpointEco } from "@/lib/runpod";
-import {
-  CLE_CACHE_PHOTO,
-  CLE_CACHE_VIDEO,
-  ajouterStockage,
-  creerServeur,
-  creerServeursCache,
-  creerServeurLipsync,
-  creerServeurVace,
-  creerServeurVoix,
-  supprimerAncienServeurEtDisque,
-} from "@/lib/runpod-admin";
 import { requireProfile } from "@/lib/session";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -128,61 +115,6 @@ export async function changerRole(userId: string, role: "responsable" | "membre"
   revalidatePath("/equipe");
 }
 
-// Crée le serveur du studio voix (petite carte, sa propre image) et garde son identifiant dans les réglages
-export async function creerServeurVoixAction() {
-  const { supabase, profile } = await requireResponsable();
-  let id: string;
-  try {
-    id = await creerServeurVoix();
-  } catch (e) {
-    redirect(`/equipe?erreur=serveur-voix&detail=${encodeURIComponent(e instanceof Error ? e.message : String(e))}#voix`);
-  }
-  const { error } = await supabase
-    .from("reglages")
-    .upsert({ cle: CLE_ENDPOINT_VOIX, valeur: id, updated_at: new Date().toISOString() });
-  if (error) redirect(`/equipe?erreur=serveur-voix&detail=${encodeURIComponent(error.message)}#voix`);
-  await journaliser(supabase, profile.id, "creation-serveur-voix", "reglage", null, { endpoint_id: id });
-  revalidatePath("/", "layout");
-  redirect("/equipe?voix=1#voix");
-}
-
-// Crée notre serveur de génération économique chez RunPod et garde son identifiant dans les réglages
-export async function creerServeurEco() {
-  const { supabase, profile } = await requireResponsable();
-  let id: string;
-  try {
-    id = await creerServeur();
-  } catch (e) {
-    redirect(`/equipe?erreur=serveur&detail=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`);
-  }
-  const { error } = await supabase
-    .from("reglages")
-    .upsert({ cle: CLE_ENDPOINT, valeur: id, updated_at: new Date().toISOString() });
-  if (error) redirect(`/equipe?erreur=serveur&detail=${encodeURIComponent(error.message)}`);
-  await journaliser(supabase, profile.id, "creation-serveur", "reglage", null, { endpoint_id: id });
-  revalidatePath("/", "layout");
-  redirect("/equipe?serveur=1");
-}
-
-export async function ajouterStockageEco() {
-  const { supabase, profile } = await requireResponsable();
-  const endpoint = await endpointEco();
-  if (!endpoint) redirect("/equipe?erreur=stockage&detail=" + encodeURIComponent("Créez d'abord le serveur économique."));
-  let volume: { id: string; centre: string };
-  try {
-    volume = await ajouterStockage(endpoint);
-  } catch (e) {
-    redirect(`/equipe?erreur=stockage&detail=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`);
-  }
-  const { error } = await supabase
-    .from("reglages")
-    .upsert({ cle: CLE_VOLUME, valeur: `${volume.id} (${volume.centre})`, updated_at: new Date().toISOString() });
-  if (error) redirect(`/equipe?erreur=stockage&detail=${encodeURIComponent(error.message)}`);
-  await journaliser(supabase, profile.id, "creation-stockage", "reglage", null, volume);
-  revalidatePath("/equipe");
-  redirect("/equipe?stockage=1");
-}
-
 async function emailDe(userId: string) {
   const { data, error } = await createAdminClient().auth.admin.getUserById(userId);
   if (error || !data.user?.email) redirect(`/equipe?erreur=membre&detail=${encodeURIComponent(error?.message ?? "")}`);
@@ -280,85 +212,3 @@ export async function supprimerMembre(userId: string, formData: FormData) {
   redirect(`/equipe?supprime=${encodeURIComponent(user.email ?? "")}`);
 }
 
-// Cache gratuit de RunPod, étape 1 : deux nouveaux serveurs (vidéo, photo), sans disque payant
-export async function creerServeursCacheAction() {
-  const { supabase, profile } = await requireResponsable();
-  let ids: { video: string; photo: string };
-  try {
-    ids = await creerServeursCache();
-  } catch (e) {
-    redirect(`/equipe?erreur=serveur&detail=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`);
-  }
-  const maintenant = new Date().toISOString();
-  await supabase.from("reglages").upsert([
-    { cle: CLE_CACHE_VIDEO, valeur: ids.video, updated_at: maintenant },
-    { cle: CLE_CACHE_PHOTO, valeur: ids.photo, updated_at: maintenant },
-  ]);
-  await journaliser(supabase, profile.id, "creation-serveurs-cache", "reglage", null, ids);
-  redirect("/equipe?cache=1#cache");
-}
-
-// Serveur « Visage fidèle » (Wan 2.2 VACE) : le moteur apparaît dans les choix dès qu'il est créé
-export async function creerServeurVaceAction() {
-  const { supabase, profile } = await requireResponsable();
-  let id: string;
-  try {
-    id = await creerServeurVace();
-  } catch (e) {
-    redirect(`/equipe?erreur=serveur&detail=${encodeURIComponent(e instanceof Error ? e.message : String(e))}#vace`);
-  }
-  await supabase.from("reglages").upsert({ cle: CLE_ENDPOINT_VACE, valeur: id, updated_at: new Date().toISOString() });
-  await noterEvenementServeur(supabase, "serveur-creation", "Serveur « Visage fidèle » enregistré", { id }, id);
-  await journaliser(supabase, profile.id, "creation-serveur-vace", "reglage", null, { id });
-  revalidatePath("/", "layout");
-  redirect("/equipe?vace=1#vace");
-}
-
-// Serveur lip-sync (InfiniteTalk) : le moteur « Lip-sync (voix off) » apparaît dans les choix dès qu'il est créé.
-// Son identifiant peut aussi être collé à la main (serveur créé dans la console RunPod).
-export async function creerServeurLipsyncAction(formData: FormData) {
-  const { supabase, profile } = await requireResponsable();
-  const colle = String(formData.get("endpoint") ?? "").trim();
-  if (colle && !/^[a-z0-9]{6,40}$/i.test(colle)) redirect("/equipe?erreur=serveur&detail=Identifiant%20RunPod%20invalide#lipsync");
-  let id = colle;
-  if (!id) {
-    try {
-      id = await creerServeurLipsync();
-    } catch (e) {
-      redirect(`/equipe?erreur=serveur&detail=${encodeURIComponent(e instanceof Error ? e.message : String(e))}#lipsync`);
-    }
-  }
-  await supabase.from("reglages").upsert({ cle: CLE_ENDPOINT_LIPSYNC, valeur: id, updated_at: new Date().toISOString() });
-  await noterEvenementServeur(supabase, "serveur-creation", "Serveur lip-sync enregistré", { id }, id);
-  await journaliser(supabase, profile.id, "creation-serveur-lipsync", "reglage", null, { id, colle: Boolean(colle) });
-  revalidatePath("/", "layout");
-  redirect("/equipe?lipsync=1#lipsync");
-}
-
-// Étape 3 : le studio utilise les nouveaux serveurs ; l'ancien serveur et le disque payant sont supprimés
-export async function passerAuCache(formData: FormData) {
-  const { supabase, profile } = await requireResponsable();
-  if (formData.get("confirmer") !== "oui") redirect("/equipe?erreur=confirmer-cache#cache");
-  const { data } = await supabase.from("reglages").select("cle, valeur").in("cle", [CLE_CACHE_VIDEO, CLE_CACHE_PHOTO]);
-  const video = data?.find((r) => r.cle === CLE_CACHE_VIDEO)?.valeur;
-  const photo = data?.find((r) => r.cle === CLE_CACHE_PHOTO)?.valeur;
-  if (!video || !photo) redirect("/equipe?erreur=cache-absent#cache");
-  const ancien = await endpointEco();
-
-  const maintenant = new Date().toISOString();
-  await supabase.from("reglages").upsert([
-    { cle: CLE_ENDPOINT, valeur: video, updated_at: maintenant },
-    { cle: CLE_ENDPOINT_PHOTO, valeur: photo, updated_at: maintenant },
-  ]);
-  await supabase.from("reglages").delete().in("cle", [CLE_CACHE_VIDEO, CLE_CACHE_PHOTO]);
-  await journaliser(supabase, profile.id, "passage-cache", "reglage", null, { video, photo, ancien });
-  revalidatePath("/", "layout");
-
-  try {
-    await supprimerAncienServeurEtDisque(ancien && ancien !== video ? ancien : null);
-  } catch (e) {
-    redirect(`/equipe?erreur=suppression-disque&detail=${encodeURIComponent(e instanceof Error ? e.message : String(e))}#cache`);
-  }
-  await supabase.from("reglages").delete().eq("cle", CLE_VOLUME);
-  redirect("/equipe?passe-cache=1");
-}
