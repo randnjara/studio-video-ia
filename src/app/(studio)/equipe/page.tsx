@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { requireProfile, type Profile } from "@/lib/session";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { prixSecondeLocal } from "@/lib/gpu-local";
 import { etatServeursLocaux } from "@/lib/surveillance";
 import { CLE_ARRET_SERVEUR, lireArretServeur } from "@/lib/file-attente";
 import { arreterServeur, redemarrerServeur } from "../projets/[id]/file-actions";
@@ -10,7 +9,7 @@ import {
   changerAcces,
   changerRole,
   enregistrerAcces,
-  fixerBudget,
+  retirerLimite,
   inviterMembre,
   reinitialiserConnexion,
   renvoyerLien,
@@ -19,13 +18,10 @@ import {
 import { LONGUEUR_MOT_DE_PASSE } from "@/lib/identifiant";
 import { LienConnexion } from "./lien-connexion";
 
-const PRIX_SECONDE_GPU_AFFICHE = prixSecondeLocal();
-
 const ERREURS: Record<string, string> = {
   "email-vide": "Saisissez l'adresse e-mail de la personne à inviter.",
   invitation: "L'invitation n'a pas pu être envoyée.",
   "soi-meme": "Vous ne pouvez pas changer votre propre accès ni votre propre rôle.",
-  budget: "Saisissez un montant en dollars, par exemple 25.",
   membre: "Membre introuvable.",
   renvoi: "Le lien n'a pas pu être envoyé.",
   quota:
@@ -71,7 +67,7 @@ const ACTIONS: Record<string, string> = {
   invitation: "a invité",
   desactivation: "a désactivé un compte",
   reactivation: "a réactivé un compte",
-  budget: "a fixé le budget du mois",
+  budget: "a changé la limite de calcul du mois",
   role: "a changé le rôle d'un membre",
   "lien-connexion": "a créé un lien de connexion pour",
   "renvoi-lien": "a renvoyé un lien à",
@@ -115,10 +111,9 @@ export default async function Equipe({
   const now = new Date();
   const mois = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-  const [{ data: membres }, { data: budgetMois }, { data: depense }, { data: journal }] = await Promise.all([
+  const [{ data: membres }, { data: budgetMois }, { data: journal }] = await Promise.all([
     supabase.from("profiles").select("id, display_name, role, active, username, telephone, super_admin").order("created_at"),
     supabase.from("monthly_budgets").select("limit_usd").eq("month", mois).maybeSingle(),
-    supabase.rpc("month_spend_usd"),
     supabase
       .from("activity_log")
       .select("id, action, details, created_at, actor_id")
@@ -154,12 +149,10 @@ export default async function Equipe({
 
   const noms = new Map((membres ?? []).map((m) => [m.id, m.display_name]));
   const limite = budgetMois ? Number(budgetMois.limit_usd) : null;
-  const depenseMois = Number(depense ?? 0);
-  const part = limite ? Math.min(100, Math.round((depenseMois / limite) * 100)) : 0;
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="text-2xl font-bold tracking-tight">Équipe et budget</h1>
+      <h1 className="text-2xl font-bold tracking-tight">Équipe</h1>
 
       {invite && <p className="message-ok">Invitation envoyée à {invite}.</p>}
       {sp.cree && (
@@ -189,7 +182,7 @@ export default async function Equipe({
           </p>
         </div>
       )}
-      {budget && <p className="message-ok">Budget du mois enregistré.</p>}
+      {budget && <p className="message-ok">Limite de calcul retirée.</p>}
       {renvoye && <p className="message-ok">Lien envoyé par e-mail à {renvoye}.</p>}
       {reinitialise && (
         <p className="message-ok">Connexion réinitialisée : le membre est déconnecté de tous ses appareils.</p>
@@ -207,43 +200,16 @@ export default async function Equipe({
         </p>
       )}
 
-      <section className="carte flex flex-col gap-4">
-        <h2 className="text-lg font-bold">Budget GPU du mois</h2>
-        <div>
-          <div className="flex justify-between text-sm">
-            <span>
-              Dépensé : <b>{depenseMois.toFixed(2)} $</b>
-            </span>
-            <span className="text-sourdine">{limite === null ? "Aucune limite fixée" : `Limite : ${limite.toFixed(2)} $`}</span>
-          </div>
-          {limite !== null && (
-            <div className="mt-2 h-2 rounded-full bg-fond">
-              <div
-                className={`h-2 rounded-full ${part >= 80 ? "bg-alerte" : "bg-accent"}`}
-                style={{ width: `${part}%` }}
-              />
-            </div>
-          )}
-          <p className="mt-2 text-sm text-sourdine">
-            Quand la limite est atteinte, plus aucune vidéo ne peut être générée ce mois-ci, jusqu'à ce que vous l'augmentiez.
+      {limite !== null && (
+        <section className="carte flex flex-wrap items-center gap-3">
+          <p className="text-sm">
+            Une ancienne limite de calcul est encore enregistrée pour ce mois : elle peut bloquer les générations.
           </p>
-        </div>
-        <form action={fixerBudget} className="flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="limit_usd" className="etiquette">
-              Limite du mois ($)
-            </label>
-            <input
-              id="limit_usd"
-              name="limit_usd"
-              inputMode="decimal"
-              defaultValue={limite ?? 25}
-              className="champ w-32"
-            />
-          </div>
-          <BoutonEnvoi enCours="Enregistrement…">Enregistrer la limite</BoutonEnvoi>
-        </form>
-      </section>
+          <form action={retirerLimite}>
+            <BoutonEnvoi enCours="Retrait…">Retirer la limite</BoutonEnvoi>
+          </form>
+        </section>
+      )}
 
         <section id="serveur-local" className="carte flex flex-col gap-3">
           <h2 className="text-lg font-bold">🖥 Serveur local (PC du studio)</h2>
@@ -252,8 +218,7 @@ export default async function Equipe({
           {sp.file === "serveur-erreur" && <p className="message-erreur">Le serveur local n&apos;a pas accepté la demande. {sp.detail ?? ""}</p>}
           <p className="text-sm">
             Toutes les photos, vidéos, lip-sync et voix sont calculées sur la carte graphique du PC (passerelle{" "}
-            <code>passerelle/</code>, voir <code>docs/SERVEUR-LOCAL.md</code>). Le coût
-            compté est l&apos;électricité, environ {(PRIX_SECONDE_GPU_AFFICHE * 3600).toFixed(3)} $ par heure de calcul.
+            <code>passerelle/</code>, voir <code>docs/SERVEUR-LOCAL.md</code>).
           </p>
           <p className="text-sm">
             Jeton du serveur local reçu par le site :{" "}

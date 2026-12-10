@@ -83,7 +83,6 @@ export function FriseTravail({
     <div className="flex flex-col gap-1 text-xs" aria-live="polite">
       <p className="font-semibold">
         {LIBELLES_TYPES[travail.type] ?? travail.type} · {dureeLisible(f.total)}
-        {travail.cout_usd !== null ? ` · ${Number(travail.cout_usd).toFixed(3)} $` : ""}
       </p>
       <ol className="flex flex-col gap-0.5">
         {etapes.map((e) => (

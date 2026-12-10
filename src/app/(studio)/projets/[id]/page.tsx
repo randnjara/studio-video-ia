@@ -74,7 +74,6 @@ export default async function PageProjet({
   const aValider = plans.filter((p) => p.status === "a_valider").length;
   const sansPhoto = plans.filter((p) => !p.image_path).length;
   const duree = plans.reduce((n, p) => n + Number(p.duration_s || 5), 0);
-  const cout = (essais ?? []).reduce((n, t) => n + Number(t.cost_usd ?? 0), 0);
   const espacesVisibles = (espaces ?? []).filter((e) => e.kind === "equipe" || e.owner_id === profile.id);
   const refs = refsLues ?? [];
   const liens = await signerLiens(supabase, refs.map((r) => r.image_path));
@@ -136,12 +135,11 @@ export default async function PageProjet({
           </Link>
         </section>
 
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {[
             { valeur: plans.length, libelle: "plans" },
             { valeur: dureeLisible(duree), libelle: "de vidéo prévue" },
             { valeur: `${valides} / ${plans.length}`, libelle: "clips validés" },
-            { valeur: `${cout.toFixed(2)} $`, libelle: "dépensés en GPU" },
           ].map((c) => (
             <div key={c.libelle} className="carte p-4">
               <p className="text-xl font-bold">{c.valeur}</p>

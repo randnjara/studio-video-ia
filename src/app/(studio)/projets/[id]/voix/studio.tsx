@@ -152,7 +152,7 @@ export function Studio({
         <p className="message-erreur">
           Le serveur voix n&apos;est pas encore créé. Le responsable le crée en un clic dans{" "}
           <Link href="/equipe#voix" className="lien">
-            Équipe et budget
+            Équipe
           </Link>
           . En attendant, vous pouvez importer un enregistrement et le passer dans la table de mixage.
         </p>
@@ -324,7 +324,6 @@ export function Studio({
                   {c.transformee && <span className="pastille bg-surface-2 text-sourdine">Enregistrement</span>}
                   <span className="text-xs text-sourdine">
                     {c.duree ? `${c.duree.toFixed(1)} s` : ""}
-                    {c.cout ? ` · ${c.cout.toFixed(3)} $` : ""}
                   </span>
                   <div className="ml-auto flex flex-wrap gap-2">
                     {c.status === "terminee" && (

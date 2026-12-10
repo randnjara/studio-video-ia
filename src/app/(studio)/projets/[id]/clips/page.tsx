@@ -40,10 +40,10 @@ const ERREURS: Record<string, string> = {
   "sans-prompt": "Ce plan n'a pas de mouvement : complétez-le dans « Plans ».",
   "sans-accord": "L'accord des personnes photographiées n'est pas coché : voyez « Plans ».",
   "sans-voix": "Ce plan n'a pas encore son morceau de voix off : cliquez « Découper la voix off » dans « Plans ».",
-  budget: "Le plafond GPU du mois est atteint. Le responsable peut l'augmenter dans « Équipe et budget ».",
+  budget: "Une limite de calcul du mois bloque la génération. Le responsable peut la retirer dans « Équipe ».",
   essai: "La génération n'a pas pu démarrer. Réessayez.",
   "serveur-arrete":
-    "Le serveur vidéo est arrêté : rien n'est parti. Cliquez d'abord sur « Redémarrer le serveur » (en haut de cette page ou dans « Équipe et budget »), puis regénérez.",
+    "Le serveur vidéo est arrêté : rien n'est parti. Cliquez d'abord sur « Redémarrer le serveur » (en haut de cette page ou dans « Équipe »), puis regénérez.",
 };
 
 const FILTRES = [
@@ -109,7 +109,6 @@ export default async function PageClips({
   const enCours = plans.reduce((n, p) => n + p.takes.filter((t) => t.status === "en_cours").length, 0);
   // Plans arrêtés par « Arrêter le lot » et pas relancés (essais du plus récent au plus ancien)
   const arretes = plans.filter((p) => p.takes[0]?.status === "annulee" && p.takes[0].error === ARRETE_A_LA_DEMANDE).length;
-  const cout = plans.reduce((n, p) => n + p.takes.reduce((m, t) => m + Number(t.cost_usd ?? 0), 0), 0);
   const compte = {
     a_valider: avecClips.filter((p) => p.status === "a_valider").length,
     en_cours: avecClips.filter((p) => p.takes.some((t) => t.status === "en_cours")).length,
@@ -166,7 +165,6 @@ export default async function PageClips({
             {f.libelle} ({compte[f.cle]})
           </Link>
         ))}
-        <span className="ml-auto text-sm text-sourdine">Dépensé sur ce projet : {cout.toFixed(2)} $</span>
       </div>
 
       {sansClip > 0 && (
@@ -211,7 +209,7 @@ export default async function PageClips({
                       className="bouton-discret px-3 py-1.5 text-sm"
                       enCours="Lancement…"
                       disabled={tourne}
-                      confirmer={`Générer un nouveau clip (${MOTEURS[prochainMoteur].libelle}) pour environ ${MOTEURS[prochainMoteur].prix5s.toFixed(2)} $ ?`}
+                      confirmer={`Générer un nouveau clip (${MOTEURS[prochainMoteur].libelle}) ?`}
                     >
                       ↻ Regénérer{prochainMoteur === "lipsync" ? " (lip-sync)" : ""}
                     </BoutonEnvoi>
@@ -225,7 +223,7 @@ export default async function PageClips({
                           className="bouton-discret px-3 py-1.5 text-sm"
                           enCours="Lancement…"
                           disabled={tourne}
-                          confirmer={`Générer ce plan en lip-sync (la bouche suit la voix off) pour environ ${MOTEURS.lipsync.prix5s.toFixed(2)} $ ?`}
+                          confirmer={`Générer ce plan en lip-sync (la bouche suit la voix off) ?`}
                         >
                           🗣 Lip-sync
                         </BoutonEnvoi>

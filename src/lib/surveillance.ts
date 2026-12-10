@@ -105,7 +105,7 @@ function decrireLocal(s: Sante | null): Pick<EtatServeur, "texte" | "ton"> {
   return { texte: "Connecté au serveur local, rien en cours.", ton: "ok" };
 }
 
-// Page « Équipe et budget » en mode local : état de chaque serveur de la passerelle
+// Page « Équipe » en mode local : état de chaque serveur de la passerelle
 export async function etatServeursLocaux(): Promise<{ id: string; nom: string; texte: string; ton: EtatServeur["ton"] }[]> {
   const noms: [string, string][] = [
     [SERVEURS_LOCAUX.video, "Vidéo (Wan 2.2)"],

@@ -66,7 +66,7 @@ export async function lancerLotDecoupage(
   // La version mixée est celle posée au montage : le lip-sync suit donc exactement ce que l'on entendra
   const source = (creation.mixage_path ?? creation.audio_path) as string | null;
   if (!source) return { erreur: "Cette voix n'a pas de fichier." };
-  if (!serveur) return { erreur: "Le serveur voix n'est pas encore créé : le responsable le crée dans « Équipe et budget »." };
+  if (!serveur) return { erreur: "Le serveur voix n'est pas encore créé : le responsable le crée dans « Équipe »." };
   if (arrete) return { erreur: "Les serveurs sont arrêtés par le responsable. Redémarrez-les pour découper la voix off." };
   if (minutage.length === 0) return { erreur: "Aucun plan : importez d'abord le tableau." };
 
