@@ -4,7 +4,7 @@ import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
 import { modeLocal } from "@/lib/gpu-local";
-import { ordreDuFilm } from "@/lib/ordre-file";
+import { aRegarder } from "@/lib/ordre-file";
 import { type EssaiDuPlan, clipADoubler } from "@/lib/source-lipsync";
 import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
@@ -490,7 +490,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
   // entre lots différents, et on regarde un peu plus loin dans la file (pas plus loin que le double : Cloudflare limite
   // le nombre d'appels par requête).
   const place = (e: EssaiEnCours) => scenes?.find((s) => s.id === e.scene_id)?.position ?? 0;
-  const regardes = ordreDuFilm(enAttente, place).slice(0, ENVOIS_PAR_APPEL * 2);
+  const regardes = aRegarder(enAttente, place, vaceEnCours ?? 0, ENVOIS_PAR_APPEL * 2);
   let envoyes = 0;
   for (const essai of regardes) {
     if (envoyes >= ENVOIS_PAR_APPEL) break;
