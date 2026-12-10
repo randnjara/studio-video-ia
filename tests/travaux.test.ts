@@ -15,7 +15,7 @@ const fini = lireEtatRunPod({ status: "COMPLETED", output: { video_path: "x" }, 
 vrai(fini.etape === "termine" && fini.secondes === 61.23, "terminé avec le temps de calcul");
 const rate = lireEtatRunPod({ status: "COMPLETED", output: { error: "OutOfMemoryError : CUDA out of memory. Tried to allocate 2.00 GiB" } });
 vrai(rate.etape === "echoue" && rate.erreur!.startsWith("La mémoire de la carte graphique") && rate.erreurDetail!.includes("2.00 GiB"), "erreur lisible + détail");
-vrai(lireEtatRunPod({ status: "TIMED_OUT" }).erreur === "Le calcul a dépassé le temps permis par RunPod.", "délai dépassé");
+vrai(lireEtatRunPod({ status: "TIMED_OUT" }).erreur === "Le calcul a dépassé le temps permis.", "délai dépassé");
 vrai(lireEtatRunPod({ status: "CANCELLED" }).etape === "annule", "annulé");
 // Progressions écrites autrement par un worker
 vrai(JSON.stringify(lireProgression("calcul|60|image 60/125")) === JSON.stringify({ etape: "calcul", message: "image 60/125", progression: 60 }), "format texte");

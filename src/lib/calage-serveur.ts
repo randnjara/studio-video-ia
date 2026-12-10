@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { type Cale, type PlanTableau, appliquerCalage } from "@/lib/calage";
+import { type Cale, type PlanTableau, appliquerCalage, fiabiliserCalage } from "@/lib/calage";
 import { BUCKET } from "@/lib/production";
 import { PRIX_SECONDE_VOIX, lancerVoixWhisper, lireTravailVoix } from "@/lib/runpod";
 import { mettreAJourServeurVoix } from "@/lib/runpod-admin";
@@ -75,8 +75,8 @@ async function compterCout(supabase: SupabaseClient, creationId: string, seconde
 
 export type ResultatCalage = {
   etat: "terminee";
-  resume: ReturnType<typeof appliquerCalage>["resume"];
-  plans: { numero: number; avant: number; apres: number; statut: string; manquants: string[]; scinde: boolean; aRefaire: boolean }[];
+  resume: ReturnType<typeof appliquerCalage>["resume"] & { estimes: number };
+  plans: { numero: number; avant: number; apres: number; statut: string; manquants: string[]; scinde: boolean; aRefaire: boolean; estime: boolean }[];
 };
 
 // Suit le calage ; quand il est fini, réécrit le tableau d'après l'audio
@@ -113,7 +113,10 @@ export async function finirCalage(
   const connus = new Set(cales.map((c) => c.scene_id));
   if (lignes.some((l) => !connus.has(l.id))) return { erreur: "Les plans ont changé pendant le calage : relancez-le." };
 
-  const { plans, resume } = appliquerCalage(lignes, cales, () => crypto.randomUUID());
+  // Whisper comprend mal le malgache : les plans mal alignés reprennent un minutage estimé (voir fiabiliserCalage)
+  const sur = fiabiliserCalage(lignes, cales, Number(creation?.duree_s) || 0);
+  const { plans, resume } = appliquerCalage(lignes, sur.cales, () => crypto.randomUUID());
+  const estimes = plans.filter((p) => sur.estimes.has(p.origine)).length;
   const parId = new Map(lignes.map((l) => [l.id, l]));
 
   // 1. L'ancien tableau, pour pouvoir y revenir (le script du projet reste le même)
@@ -189,7 +192,7 @@ export async function finirCalage(
 
   return {
     etat: "terminee",
-    resume,
+    resume: { ...resume, estimes },
     plans: plans.map((p, i) => ({
       numero: i + 1,
       avant: p.nouveau ? 0 : p.ancienneDuree,
@@ -198,6 +201,7 @@ export async function finirCalage(
       manquants: p.manquants.slice(0, 8),
       scinde: p.nouveau || plans.some((q) => q.nouveau && q.origine === p.id),
       aRefaire: p.aRefaire,
+      estime: sur.estimes.has(p.origine),
     })),
   };
 }

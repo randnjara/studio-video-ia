@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { avertissementsDuree } from "@/lib/voix-off-import";
 import { FriseTravail } from "@/components/frise-travail";
-import { VACE_PUIS_LIPSYNC } from "@/lib/source-lipsync";
 import { ImportVoixOff } from "./import-voix-off";
 
 // Durée d'un plan calé qui trahit un calage raté (cette nuit : un plan de 76 s, puis des plans de 0,5 s)
@@ -32,6 +31,7 @@ export function VoixOffLipsync({
   lipsync,
   auto,
   generer,
+  revenir,
 }: {
   projectId: string;
   creations: Creation[];
@@ -45,6 +45,8 @@ export function VoixOffLipsync({
   lipsync: boolean; // le serveur lip-sync existe
   auto: boolean; // tableau tout juste importé : la découpe part toute seule
   generer: (formData: FormData) => Promise<void>;
+  // Dernier tableau gardé avant un calage : un clic y revient (durées et prompts d'avant)
+  revenir?: { action: () => Promise<void>; nom: string };
 }) {
   const router = useRouter();
   const [creation, setCreation] = useState(calePour ?? creations[0]?.id ?? "");
@@ -239,6 +241,17 @@ export function VoixOffLipsync({
               ? "🎧 Plans calés sur cette voix off : chaque plan dure exactement sa réplique prononcée (avec la pause qui suit), la durée du film est celle de l'audio."
               : "La voix off audio est la seule source de minutage : choisir ou importer une voix cale automatiquement les plans dessus (les durées du tableau ne sont que des estimations)."}
           </p>
+          {revenir && (
+            <form action={revenir.action} className="text-xs">
+              <BoutonEnvoi
+                className="lien"
+                enCours="Retour au tableau…"
+                confirmer={`Revenir au tableau d'avant le calage sur « ${revenir.nom} » (durées et prompts d'avant) ? Le minutage calé est retiré ; refaites ensuite le calage ou la découpe.`}
+              >
+                ↩ Revenir au tableau d&apos;avant le calage
+              </BoutonEnvoi>
+            </form>
+          )}
           {resultat && suspects.length > 0 && (
             <p className="message-erreur" role="alert">
               ⚠ Calage douteux pour {suspects.length > 1 ? `les plans ${suspects.map((p) => p.numero).join(", ")}` : `le plan ${suspects[0].numero}`} :
@@ -254,7 +267,15 @@ export function VoixOffLipsync({
                 {resultat.resume.nonTrouves ? ` · ${resultat.resume.nonTrouves} plan(s) non trouvé(s)` : " · 0 plan sans voix"}
                 {resultat.resume.manquants ? ` · ${resultat.resume.manquants} mot(s) non trouvé(s)` : ""}
                 {resultat.resume.aRefaire ? ` · ${resultat.resume.aRefaire} prompt(s) à refaire` : ""}
+                {resultat.resume.estimes ? ` · ${resultat.resume.estimes} plan(s) au minutage estimé` : ""}
               </summary>
+              {resultat.resume.estimes > 0 && (
+                <p className="mt-2 text-xs">
+                  ℹ La reconnaissance de la voix a mal compris {resultat.resume.estimes} plan(s) (fréquent en malgache) : au lieu de
+                  durées absurdes, leur minutage est estimé d&apos;après le tableau, entre les plans bien reconnus. Écoutez un ou deux
+                  morceaux avant de lancer tout le film.
+                </p>
+              )}
               <ol className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
                 {resultat.plans.map((p) => (
                   <li key={p.numero} className={p.statut === "non_trouve" || p.statut === "hors_voix" || estSuspect(p) ? "text-alerte" : ""}>
@@ -262,6 +283,7 @@ export function VoixOffLipsync({
                     {p.apres.toFixed(2)} s{p.scinde ? " · scindé" : ""}
                     {p.aRefaire ? " · ✏ prompt à refaire" : ""}
                     {p.statut === "non_trouve" ? " · réplique non trouvée dans l'audio" : p.statut === "sans_parole" ? " · plan muet" : ""}
+                    {p.estime ? " · minutage estimé" : ""}
                     {estSuspect(p) ? " · ⚠ durée douteuse" : ""}
                     {p.manquants.length ? ` · mots non trouvés : ${p.manquants.join(", ")}` : ""}
                   </li>
@@ -293,24 +315,6 @@ export function VoixOffLipsync({
           </form>
         )
       ) : null}
-      {lipsync && nbDecoupes > 0 && (
-        <form action={generer} className="flex flex-wrap items-center gap-3">
-          <input type="hidden" name="tous" value="1" />
-          <input type="hidden" name="moteur" value={VACE_PUIS_LIPSYNC} />
-          <BoutonEnvoi
-            className="bouton-discret"
-            enCours="Envoi…"
-            confirmer={`Générer d'abord chaque plan en « Visage fidèle » (VACE), puis le doubler en lip-sync ? ${nbDecoupes} plan(s), environ deux fois plus long qu'un lip-sync seul : tous les clips VACE d'abord, puis tous les lip-sync.`}
-          >
-            🎬 Visage fidèle puis lip-sync
-          </BoutonEnvoi>
-          <span className="text-xs text-sourdine">
-            Le visage, la tenue, le décor et les gestes viennent du clip VACE (fidèle aux photos des personnages) ; le lip-sync ne
-            fait que la bouche, la tête et le corps sur la voix. Un plan qui a déjà un clip Visage fidèle réussi est doublé
-            directement avec « Générer toutes les scènes en lip-sync ».
-          </span>
-        </form>
-      )}
       {lipsync ? null : (
         <p className="text-xs text-sourdine">Le serveur lip-sync n&apos;est pas encore créé : le responsable le crée dans « Équipe et budget ».</p>
       )}

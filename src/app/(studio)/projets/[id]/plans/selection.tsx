@@ -18,18 +18,23 @@ export function BarreSelection({
   moteurs: ChoixMoteur[];
   prets: number;
   supprimer: (formData: FormData) => void | Promise<void>;
-  // Absent tant que notre serveur RunPod n'existe pas
+  // Absent tant que le serveur photo n'existe pas
   creerPhotos?: (formData: FormData) => void | Promise<void>;
   prixPhoto: number;
-  // Des plans ont leur morceau de voix off : le lip-sync devient le choix par défaut (les autres moteurs n'entendent pas
-  // la voix, la bouche ne suit pas les paroles, et « Visage fidèle » recopie la tenue de la photo de référence)
+  // Des plans ont leur morceau de voix off : « Visage fidèle puis lip-sync » devient le choix par défaut (visage, tenue,
+  // décor et gestes du clip VACE, bouche du lip-sync), sinon le lip-sync seul. Les autres moteurs n'entendent pas la voix.
   voixDecoupee?: boolean;
 }) {
   const [coches, setCoches] = useState(0);
   const [pretsCoches, setPretsCoches] = useState(0);
   const [decrits, setDecrits] = useState(0);
-  const [moteur, setMoteur] = useState((voixDecoupee && moteurs.find((m) => m.id === "lipsync")) || moteurs[0]);
-  const lipsyncPossible = voixDecoupee && moteurs.some((m) => m.id === "lipsync");
+  const surLaVoix = (id: string) => id === "lipsync" || id === "vace-lipsync";
+  const [moteur, setMoteur] = useState(
+    (voixDecoupee && (moteurs.find((m) => m.id === "vace-lipsync") ?? moteurs.find((m) => m.id === "lipsync"))) ||
+      moteurs.find((m) => m.id !== "vace-lipsync") ||
+      moteurs[0],
+  );
+  const lipsyncPossible = voixDecoupee && moteurs.some((m) => surLaVoix(m.id));
   const prixParPlan = moteur.prix5s;
   const { pending } = useFormStatus();
 
@@ -58,15 +63,17 @@ export function BarreSelection({
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-semibold">Envoyer à la génération vidéo</p>
         <p className="text-sourdine">
-          {moteur.id === "lipsync"
-            ? "Lip-sync : seuls les plans cochés qui ont leur morceau de voix off partent (bouton « Découper la voix off » plus haut)."
-            : "Cochez les plans à transformer en clips, ou envoyez d'un coup tous ceux qui n'ont pas encore de vidéo."}
+          {moteur.id === "vace-lipsync"
+            ? "Visage fidèle puis lip-sync : chaque plan coché est d'abord fait en « Visage fidèle » (visage, tenue, décor et gestes fidèles aux photos), puis le lip-sync fait bouger la bouche sur sa voix off. Seuls les plans qui ont leur morceau de voix off partent. Environ deux fois plus long."
+            : moteur.id === "lipsync"
+              ? "Lip-sync : seuls les plans cochés qui ont leur morceau de voix off partent (bouton « Découper la voix off » plus haut)."
+              : "Cochez les plans à transformer en clips, ou envoyez d'un coup tous ceux qui n'ont pas encore de vidéo."}
         </p>
-        {lipsyncPossible && moteur.id !== "lipsync" && (
+        {lipsyncPossible && !surLaVoix(moteur.id) && (
           <p className="mt-1 font-semibold text-amber-700">
             ⚠ Ce moteur n&apos;entend pas la voix off : la bouche ne suivra pas les paroles
             {moteur.id === "fidele-480" ? ", et la tenue est recopiée de la photo de référence du personnage" : ""}. Pour un
-            personnage qui parle, choisissez « Lip-sync (voix off) ».
+            personnage qui parle, choisissez « Visage fidèle puis lip-sync ».
           </p>
         )}
       </div>

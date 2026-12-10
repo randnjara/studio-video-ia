@@ -24,6 +24,7 @@ import { garderDecor,
 import { FormulairePlan } from "./formulaire-plan";
 import { ImportPhotos } from "./import-photos";
 import { ImportGroupe } from "./import-groupe";
+import { VACE_PUIS_LIPSYNC } from "@/lib/source-lipsync";
 import { BarreSelection } from "./selection";
 import { CopierLots } from "./copier-lots";
 import { ImportCorrection } from "./import-correction";
@@ -104,10 +105,10 @@ const ERREURS: Record<string, string> = {
   "selection-vide": "Aucun plan à envoyer : cochez des plans qui ne sont pas déjà en génération.",
   "sans-reference":
     "Aucune photo lancée : chaque description doit citer le nom d'au moins une référence du film (ex. : « Rova marche sur la Plage »).",
-  "sans-serveur": "Créez d'abord notre serveur RunPod dans « Équipe et budget ».",
+  "sans-serveur": "Le serveur local n'est pas prêt : vérifiez la passerelle du PC (« Équipe et budget »).",
   photo: "La création des photos n'a pas pu démarrer. Réessayez.",
   "serveur-arrete":
-    "Notre serveur RunPod est arrêté : redémarrez-le (bouton du bandeau ou « Équipe et budget »), ou choisissez « Qualité max » pour les vidéos.",
+    "Le serveur local est arrêté : redémarrez-le (bouton du bandeau ou « Équipe et budget »).",
   decor: "Ce plan n'a pas de lieu ou pas de photo : impossible de garder son décor.",
   "photos-importees": "Les photos n'ont pas pu être rattachées aux plans. Réessayez.",
   restauration: "Le tableau d'avant n'a pas pu être remis. Réessayez.",
@@ -392,7 +393,7 @@ export default async function PagePlans({
           </p>
         )}
         <details className="rounded-lg border border-ligne p-4">
-          <summary className="cursor-pointer font-semibold">🖼 A. Créées par notre serveur RunPod (≈ {PRIX_PHOTO_ESTIME_USD} $ la photo)</summary>
+          <summary className="cursor-pointer font-semibold">🖼 A. Créées par le serveur local (≈ {PRIX_PHOTO_ESTIME_USD} $ la photo)</summary>
           <div className="mt-3 flex flex-col gap-2 text-sm text-sourdine">
             {serveur ? (
               <p>
@@ -400,7 +401,7 @@ export default async function PagePlans({
                 description du plan et des photos de référence qu'elle cite.
               </p>
             ) : (
-              <p>Créez d'abord notre serveur RunPod dans « Équipe et budget ».</p>
+              <p>Le serveur local n'est pas prêt : vérifiez la passerelle du PC (« Équipe et budget »).</p>
             )}
             {decrits === 0 && plans.length > 0 && (
               <p>Aucun plan n'a de description de photo : importez le tableau ChatGPT (étape 2) ou modifiez les plans.</p>
@@ -461,6 +462,10 @@ export default async function PagePlans({
           lipsync={Boolean(serveurLipsync)}
           auto={Boolean(sp.importe)}
           generer={envoyerALaGeneration.bind(null, id)}
+          revenir={(() => {
+            const v = listeVersions.find((x) => x.data.tableau);
+            return v ? { action: revenirAuTableau.bind(null, id, v.id), nom: v.data.calage?.nom || "la voix off" } : undefined;
+          })()}
         />
       )}
 
@@ -566,7 +571,13 @@ export default async function PagePlans({
           <>
             <form id="selection" action={envoyerALaGeneration.bind(null, id)} className="carte sticky top-2 z-[5]">
               <BarreSelection
-                moteurs={moteurs.map((m) => ({ id: m, ...MOTEURS[m] }))}
+                moteurs={[
+                  // « Visage fidèle puis lip-sync » : un clip VACE (visage, tenue, décor, gestes), puis le lip-sync le double
+                  ...(moteurs.includes("fidele-480") && moteurs.includes("lipsync")
+                    ? [{ id: VACE_PUIS_LIPSYNC, libelle: "Visage fidèle puis lip-sync", prix5s: MOTEURS["fidele-480"].prix5s + MOTEURS.lipsync.prix5s }]
+                    : []),
+                  ...moteurs.map((m) => ({ id: m, ...MOTEURS[m] })),
+                ]}
                 prets={nouveaux}
                 supprimer={supprimerPlans.bind(null, id)}
                 creerPhotos={serveur ? creerPhotos.bind(null, id) : undefined}
