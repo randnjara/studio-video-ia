@@ -6,7 +6,7 @@ import { envoyerPhoto } from "@/lib/envoi-photo";
 import { createClient } from "@/lib/supabase/client";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { promptRapide } from "@/lib/risques";
-import { creerProjetRapide, lancerClipRapide } from "./actions";
+import { type RepliqueRapide, creerProjetRapide, lancerClipRapide } from "./actions";
 
 // Boutons qui complètent la phrase en anglais (le modèle vidéo comprend surtout l'anglais). « Action / combat » et
 // « Danse » font partir le clip en mouvement fort (voir risques.ts : mouvementFort).
@@ -90,6 +90,15 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
   const [parole, setParole] = useState("");
   const [genre, setGenre] = useState<"homme" | "femme">("homme");
   const [voixChoisie, setVoixChoisie] = useState("");
+  // Dialogue à deux dans le même plan : répliques d'un homme et d'une femme, chacun à son côté de l'image
+  const [adeux, setADeux] = useState(false);
+  const [lignes, setLignes] = useState<{ qui: "homme" | "femme"; texte: string }[]>([
+    { qui: "homme", texte: "" },
+    { qui: "femme", texte: "" },
+  ]);
+  const [hommeA, setHommeA] = useState<"gauche" | "droite">("gauche");
+  const [voixHomme, setVoixHomme] = useState("");
+  const [voixFemme, setVoixFemme] = useState("");
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -115,8 +124,28 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
   const voixAuto = memeLangue.find((v) => v.genre === genre) ?? memeLangue[0] ?? voix[0];
   const voixId = voixChoisie || voixAuto?.id || "";
   const secondes = parole.trim() ? parole.trim().split(/\s+/).length / MOTS_PAR_SECONDE : 0;
-  const avecParole = parler && Boolean(parole.trim());
-  const pret = Boolean(fichier && texte.trim() && accord && !etape && (!parler || (parole.trim() && voixId)));
+  // Dialogue : voix proposée pour chacun, même langue que l'ensemble des répliques
+  const texteDialogue = lignes.map((l) => l.texte.trim()).filter(Boolean).join("\n");
+  const langueDialogue = langueDuTexte(texteDialogue);
+  const voixDe = (g: "homme" | "femme") => {
+    const meme = voix.filter((v) => v.langue === langueDialogue || v.langue.startsWith(`${langueDialogue}-`));
+    return (meme.find((v) => v.genre === g) ?? meme[0] ?? voix[0])?.id ?? "";
+  };
+  const idHomme = voixHomme || voixDe("homme");
+  const idFemme = voixFemme || voixDe("femme");
+  const repliques: RepliqueRapide[] = lignes
+    .filter((l) => l.texte.trim())
+    .map((l) => ({
+      texte: l.texte.trim(),
+      voixId: l.qui === "homme" ? idHomme : idFemme,
+      personne: (l.qui === "homme") === (hommeA === "gauche") ? "gauche" : "droite",
+    }));
+  const secondesDialogue = texteDialogue ? texteDialogue.split(/\s+/).length / MOTS_PAR_SECONDE + 0.6 * (repliques.length - 1) : 0;
+  const avecDialogue = parler && adeux && repliques.length > 0;
+  const avecParole = (parler && !adeux && Boolean(parole.trim())) || avecDialogue;
+  const pret = Boolean(
+    fichier && texte.trim() && accord && !etape && (!parler || (adeux ? repliques.length > 0 && idHomme && idFemme : parole.trim() && voixId)),
+  );
 
   async function creer() {
     if (!fichier || !pret) return;
@@ -141,7 +170,11 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
         qualite,
         nombre: Number(nombre),
         modele: Boolean(modele),
-        parole: avecParole ? { texte: parole.trim(), voixId } : undefined,
+        parole: avecDialogue
+          ? { texte: texteDialogue, voixId: repliques[0].voixId, repliques }
+          : avecParole
+            ? { texte: parole.trim(), voixId }
+            : undefined,
       });
       if ("erreur" in r) throw new Error(r.erreur);
       router.push(`/projets/${projet.id}/clips?lances=${nombre}`);
@@ -217,7 +250,91 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
           />
         </div>
         {parler && (
-          <div className="flex flex-col gap-2 border-t border-ligne pt-3">
+          <div className="flex border-t border-ligne pt-3">
+            <Puces
+              titre="Paroles"
+              options={[
+                { id: "un", libelle: "Une personne" },
+                { id: "deux", libelle: "Deux personnes (dialogue)" },
+              ]}
+              valeur={adeux ? "deux" : "un"}
+              choisir={(v) => setADeux(v === "deux")}
+            />
+          </div>
+        )}
+        {parler && adeux && (
+          <div className="flex flex-col gap-2">
+            {lignes.map((l, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLignes(lignes.map((x, j) => (j === i ? { ...x, qui: x.qui === "homme" ? "femme" : "homme" } : x)))}
+                  className="w-24 shrink-0 rounded-full border border-accent px-2 py-1 text-sm"
+                  title="Changer la personne qui dit cette réplique"
+                >
+                  {l.qui === "homme" ? "👨 Homme" : "👩 Femme"}
+                </button>
+                <input
+                  value={l.texte}
+                  onChange={(e) => setLignes(lignes.map((x, j) => (j === i ? { ...x, texte: e.target.value } : x)))}
+                  maxLength={200}
+                  placeholder={l.qui === "homme" ? "Ce que dit l'homme…" : "Ce que dit la femme…"}
+                  className="champ flex-1 py-1 text-sm"
+                />
+                {lignes.length > 1 && (
+                  <button type="button" onClick={() => setLignes(lignes.filter((_, j) => j !== i))} className="text-sourdine" title="Retirer">
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+            {lignes.length < 8 && (
+              <button
+                type="button"
+                onClick={() => setLignes([...lignes, { qui: lignes[lignes.length - 1]?.qui === "homme" ? "femme" : "homme", texte: "" }])}
+                className="self-start text-sm text-accent"
+              >
+                + Ajouter une réplique
+              </button>
+            )}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <Puces
+                titre="Sur la photo, l'homme est à"
+                options={[
+                  { id: "gauche", libelle: "gauche" },
+                  { id: "droite", libelle: "droite" },
+                ]}
+                valeur={hommeA}
+                choisir={setHommeA}
+              />
+              {(["homme", "femme"] as const).map((g) => (
+                <label key={g} className="flex items-center gap-2 text-sm">
+                  <span className="text-xs font-semibold text-sourdine">{g === "homme" ? "Voix de l'homme" : "Voix de la femme"}</span>
+                  <select
+                    value={g === "homme" ? idHomme : idFemme}
+                    onChange={(e) => (g === "homme" ? setVoixHomme : setVoixFemme)(e.target.value)}
+                    className="champ max-w-56 py-1 text-sm"
+                  >
+                    {voix.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.nom}
+                        {v.genre === "femme" ? " · femme" : v.genre === "homme" ? " · homme" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            {secondesDialogue > 5.5 && (
+              <p className="text-xs text-alerte">
+                Environ {Math.round(secondesDialogue)} secondes de dialogue pour une vidéo de 5 secondes : raccourcissez, sinon les
+                gestes seront ralentis pour suivre les voix.
+              </p>
+            )}
+          </div>
+        )}
+        {parler && !adeux && (
+          <div className="flex flex-col gap-2">
             <textarea
               value={parole}
               onChange={(e) => setParole(e.target.value)}
@@ -312,7 +429,14 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
           combat, deux personnes qui miment l&apos;échange lentement et clairement suffisent.
         </p>
       )}
-      {avecParole && (
+      {avecDialogue && (
+        <p className="text-xs text-sourdine">
+          Dialogue : chaque réplique est dite avec la voix de sa personne, puis la bouche de l&apos;homme bouge quand il parle
+          et celle de la femme quand elle parle (deux passages de lip-sync, les gestes ne changent pas). Les deux visages
+          doivent être bien visibles sur la photo.
+        </p>
+      )}
+      {avecParole && !avecDialogue && (
         <p className="text-xs text-sourdine">
           Paroles : la vidéo d&apos;action est faite d&apos;abord, puis la voix, puis seule la bouche est redessinée pour
           suivre la voix (les gestes ne changent pas). La vidéo finale sort avec le son. Comptez quelques minutes de plus.

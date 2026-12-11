@@ -298,6 +298,8 @@ export async function lancerGeneration(p: {
   // « Création rapide » avec paroles : la bouche est posée sur le clip d'action, qui garde sa durée, et la vidéo sort
   // avec la voix (au lieu d'une vidéo muette pour le montage)
   avecSon?: boolean;
+  // Dialogue à deux dans le même plan : la bouche de chaque personne (côté de l'image) sur ses répliques (secondes)
+  parties?: { visage: "gauche" | "droite" | null; segments: [number, number][] }[];
   serveur?: string;
 }): Promise<string> {
   const input =
@@ -311,6 +313,7 @@ export async function lancerGeneration(p: {
           ...(p.visage ? { visage: p.visage } : {}),
           ...(p.departUrl ? { depart_url: p.departUrl } : {}),
           ...(p.avecSon ? { avec_son: true, garder_duree_source: true } : {}),
+          ...(p.parties?.length ? { parties: p.parties } : {}),
           negative_prompt: PROMPT_NEGATIF,
           resolution: "480p",
           format: p.format,
@@ -399,7 +402,8 @@ export async function lancerVoixRunPod(input: {
   audioPath: string;
   uploadUrl: string;
   // Dialogue : chaque réplique avec la voix de sa personne (le reste des champs moteur/modèle/texte est alors ignoré)
-  repliques?: { texte: string; moteur: string; modele: string; reference_url?: string; reglages?: Record<string, unknown> }[];
+  // « personne » : côté de l'image de celle qui parle (dialogue à deux de « Création rapide »), renvoyé avec ses moments
+  repliques?: { texte: string; moteur: string; modele: string; reference_url?: string; reglages?: Record<string, unknown>; personne?: string | null }[];
 }): Promise<string> {
   const data = await appel("voix", "/run", {
     method: "POST",
@@ -518,11 +522,15 @@ export type StatutRunPod =
       imagePath?: string;
       audioPath?: string;
       duree?: number;
+      // Voix d'un dialogue : le moment de chaque réplique et le côté de la personne qui la dit
+      segments?: MomentReplique[];
       coutUsd: number | null;
       secondes: number | null;
     }
   // « annulee » : arrêtée chez RunPod (bouton Pause, arrêt du serveur, ou annulation depuis la console)
   | { etat: "echouee"; erreur: string; annulee?: boolean };
+
+export type MomentReplique = { debut: number; fin: number; personne: string | null };
 
 export async function lireStatut(moteur: Cible, jobId: string, serveur?: string): Promise<StatutRunPod> {
   // Travail lancé chez RunPod avant le passage au serveur local : la passerelle ne le connaît pas et ne donnera jamais
@@ -537,7 +545,14 @@ export async function lireStatut(moteur: Cible, jobId: string, serveur?: string)
         const prix = moteur === "voix" ? PRIX_SECONDE_VOIX : PRIX_SECONDE_GPU;
         const coutUsd = secondes !== null ? Math.round(secondes * prix * 10000) / 10000 : null;
         if (data.output?.audio_path)
-          return { etat: "terminee", audioPath: String(data.output.audio_path), duree: Number(data.output.duree) || undefined, secondes, coutUsd };
+          return {
+            etat: "terminee",
+            audioPath: String(data.output.audio_path),
+            duree: Number(data.output.duree) || undefined,
+            ...(Array.isArray(data.output.segments) ? { segments: data.output.segments as MomentReplique[] } : {}),
+            secondes,
+            coutUsd,
+          };
         if (data.output?.image_path) return { etat: "terminee", imagePath: String(data.output.image_path), secondes, coutUsd };
         if (!data.output?.video_path) return { etat: "echouee", erreur: "Le serveur n'a pas renvoyé de vidéo." };
         return {

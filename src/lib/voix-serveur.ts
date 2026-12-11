@@ -47,7 +47,7 @@ export async function lancerCreation(
   auteurId: string,
   projectId: string,
   // « repliques » : dialogue, chaque réplique dite par sa voix (voixId : la première, gardée sur la création)
-  p: { voixId: string; texte: string; emotion: number; nom: string; sourcePath?: string; repliques?: { voixId: string; texte: string }[] },
+  p: { voixId: string; texte: string; emotion: number; nom: string; sourcePath?: string; repliques?: { voixId: string; texte: string; personne?: string | null }[] },
 ): Promise<{ erreur: string | null; id?: string }> {
   const [{ data: voix }, { serveur, arrete }] = await Promise.all([
     supabase.from("voix").select(CHAMPS_VOIX).eq("id", p.voixId).maybeSingle<Voix>(),
@@ -116,7 +116,7 @@ export async function lancerCreation(
       repliques: p.repliques?.map((r) => {
         const v = autres.find((a) => a.id === r.voixId)!;
         // Effet de la voix (« homme grave », « femme »…) appliqué par le serveur à cette réplique seulement
-        return { texte: r.texte, ...pourServeur(v), reference_url: lien(v.reference_path), reglages: v.reglages ?? {} };
+        return { texte: r.texte, ...pourServeur(v), reference_url: lien(v.reference_path), reglages: v.reglages ?? {}, ...(r.personne ? { personne: r.personne } : {}) };
       }),
     });
     await supabase.from("voix_creations").update({ runpod_job_id: jobId }).eq("id", creation.id);
@@ -178,6 +178,9 @@ export async function suivreCreations(supabase: SupabaseClient, projectId: strin
           duree_s: statut.duree ?? null,
           gpu_seconds: statut.secondes,
           finished_at: fin,
+          // Dialogue à deux (« Création rapide ») : les moments de chaque personne, pour poser sa bouche au bon moment.
+          // Gardés dans « reglages » (vide pour un dialogue) : les réglages de mixage ignorent cette clé.
+          ...(statut.segments?.some((m) => m.personne) ? { reglages: { segments: statut.segments } } : {}),
           ...(statut.coutUsd !== null ? { cost_usd: statut.coutUsd } : {}),
         })
         .eq("id", c.id);

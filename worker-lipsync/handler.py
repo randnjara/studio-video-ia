@@ -47,7 +47,7 @@ def carte_refusee(job):
     commencer(job)
     signaler("demarrage", None, CARTE, forcer=True)
     return {"error": CARTE}
-from raccord import doubler_sur_source, poser_depart  # noqa: E402
+from raccord import bouche_seule, doubler_sur_source, poser_depart  # noqa: E402
 from video import duree_video, echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images, poser_son, source_a_25  # noqa: E402
 
 # Suivi du calcul : InfiniteTalk avance par fenêtres de 81 images, chacune en ETAPES étapes (barre tqdm) ; chaque étape
@@ -447,6 +447,99 @@ def recadrer_sur_personne(chemin, cote, dossier):
     return (x, y, l, h), sortie
 
 
+def animer(cond, voix, nombre, entree, seed, resolution, dossier, nom="voix"):
+    """Un passage InfiniteTalk : « cond » (clip à 25 images/s) animé par « voix » (16 kHz). Images uint8."""
+    empreinte = os.path.join(dossier, f"{nom}.pt")
+    torch.save(empreinte_voix(voix), empreinte)
+    options = SimpleNamespace(
+        use_teacache=False, teacache_thresh=0.2, size=resolution, use_apg=False, apg_momentum=-0.75, apg_norm_threshold=55
+    )
+    video = ETAT["pipe"].generate_infinitetalk(
+        {"prompt": entree.get("prompt") or "A person talking.", "cond_video": cond, "cond_audio": {"person1": empreinte}},
+        size_buckget=resolution,
+        motion_frame=IMAGES_MOUVEMENT,
+        frame_num=81,
+        shift=DECALAGE,
+        sampling_steps=ETAPES,
+        text_guide_scale=GUIDAGE_TEXTE,
+        audio_guide_scale=GUIDAGE_VOIX,
+        n_prompt=entree.get("negative_prompt") or "",
+        seed=seed,
+        offload_model=False,
+        max_frames_num=images_max(nombre),
+        color_correction_strength=COULEURS,
+        extra_args=options,
+    )
+    return ((video.float().clamp(-1, 1) + 1) * 127.5).round().to(torch.uint8).permute(1, 2, 3, 0).cpu().numpy()
+
+
+def voix_de_la_partie(voix, segments, frequence=16000, marge=0.08):
+    """La voix entière, réduite au silence hors des répliques de cette personne : sa bouche ne bouge que quand elle
+    parle."""
+    masque = np.zeros(len(voix), dtype=voix.dtype)
+    for debut, fin in segments:
+        a = max(0, int((float(debut) - marge) * frequence))
+        b = min(len(voix), int((float(fin) + marge) * frequence))
+        masque[a:b] = 1
+    return voix * masque
+
+
+def dialogue_sur_action(source, voix, nombre, parties, entree, seed, resolution, dossier):
+    """« Création rapide », dialogue à deux dans le même plan : un passage de lip-sync par personne (recadrée sur son
+    côté, voix réduite à ses répliques), et seule sa bouche est posée sur le clip d'action. Les passages s'enchaînent :
+    la bouche de la 2e personne est posée sur le clip qui a déjà celle de la 1re. Les gestes ne changent jamais."""
+    courant = source
+    images = None
+    for k, partie in enumerate(parties):
+        cote = partie.get("visage") if partie.get("visage") in ("gauche", "droite") else None
+        segments = partie.get("segments") or []
+        if not segments:
+            continue
+        sous_dossier = os.path.join(dossier, f"partie-{k}")
+        os.makedirs(sous_dossier, exist_ok=True)
+        cadre, cond = recadrer_sur_personne(courant, cote, sous_dossier) if cote else (None, None)
+        if cote and not cadre:
+            cote = None
+        signaler("calcul", None, f"bouche {k + 1}/{len(parties)} ({cote or 'visage principal'})", forcer=True)
+        lip = animer(cond if cadre else courant, voix_de_la_partie(voix, segments), nombre, entree, seed + k, resolution, sous_dossier, "voix")
+        images = bouche_seule(list(lip), courant, nombre, cote, cadre)
+        hauteur, largeur = images[0].shape[:2]
+        courant = os.path.join(sous_dossier, "avec-bouche.mp4")
+        ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, courant, qualite=12)
+    return images
+
+
+def finir(entree, images, nombre, fichier_voix, duree_voix, debut, dossier):
+    """Fin d'un clip « dialogue » : MP4 avec la voix, déposé, avec sa dernière image."""
+    hauteur, largeur = images[0].shape[:2]
+    chemin = os.path.join(dossier, "clip.mp4")
+    derniere = ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, chemin)
+    if entree.get("avec_son"):
+        chemin = poser_son(chemin, fichier_voix, os.path.join(dossier, "clip-son.mp4"))
+    calcul = time.time() - debut
+    signaler("envoi", None, f"dépôt du clip ({nombre} images)", forcer=True)
+    with open(chemin, "rb") as f:
+        deposer(entree["upload_url"], f, "video/mp4")
+    resultat = {
+        "video_path": entree["video_path"],
+        "images": nombre,
+        "duree": round(nombre / 25, 3),
+        "duree_voix": round(duree_voix, 3),
+        "taille": f"{largeur}x{hauteur}",
+        "secondes": round(calcul, 1),
+        "audio": bool(entree.get("avec_son")),
+    }
+    if entree.get("last_frame_upload_url") and entree.get("last_frame_path"):
+        tampon = BytesIO()
+        Image.fromarray(derniere).save(tampon, format="JPEG", quality=95)
+        try:
+            deposer(entree["last_frame_upload_url"], tampon.getvalue(), "image/jpeg", 120)
+            resultat["last_frame_path"] = entree["last_frame_path"]
+        except RuntimeError as e:
+            print(f"Dernière image refusée : {e}")
+    return resultat
+
+
 def generer(entree):
     for champ in ("audio_url", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -496,6 +589,14 @@ def generer(entree):
         nombre = nombre_images(duree)
         SUIVI.update(fait=0, total=fenetres(nombre, IMAGES_MOUVEMENT) * ETAPES, images=nombre)
         signaler("calcul", 0, f"voix de {duree:.2f} s → {nombre} images", forcer=True)
+        # Dialogue à deux (« Création rapide ») : une bouche par personne, chacune sur ses répliques
+        parties = [p for p in (entree.get("parties") or []) if isinstance(p, dict) and p.get("segments")]
+        if parties and entree.get("source_video_url"):
+            SUIVI.update(fait=0, total=fenetres(nombre, IMAGES_MOUVEMENT) * ETAPES * len(parties), images=nombre)
+            images = dialogue_sur_action(image, voix, nombre, parties, entree, seed, resolution, dossier)
+            if images is None:
+                return {"error": "Aucune réplique à poser sur le clip."}
+            return finir(entree, images, nombre, fichier_voix, duree_voix, debut, dossier)
         empreinte = os.path.join(dossier, "voix.pt")
         torch.save(empreinte_voix(voix), empreinte)
         options = SimpleNamespace(

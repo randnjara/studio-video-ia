@@ -34,3 +34,23 @@ console.log("lip-sync sur clip Visage fidèle · OK");
   assert.equal(clipAParler([e("a", "eco-720", "echouee", null, "1")], null), null, "clip d'action raté");
   console.log("paroles de la création rapide · OK");
 }
+
+// Dialogue à deux dans le même plan : répliques regroupées par côté de l'image
+{
+  const { partiesDuDialogue } = await import("../src/lib/source-lipsync.ts");
+  assert.equal(partiesDuDialogue(undefined), undefined, "voix simple : pas de parties");
+  assert.equal(partiesDuDialogue([{ debut: 0, fin: 1, personne: null }]), undefined, "aucun côté connu : comme avant");
+  assert.deepEqual(
+    partiesDuDialogue([
+      { debut: 0, fin: 1.2, personne: "gauche" },
+      { debut: 1.8, fin: 3, personne: "droite" },
+      { debut: 3.6, fin: 4.4, personne: "gauche" },
+      { debut: 5, fin: 4, personne: "droite" },
+    ]),
+    [
+      { visage: "gauche", segments: [[0, 1.2], [3.6, 4.4]] },
+      { visage: "droite", segments: [[1.8, 3]] },
+    ],
+  );
+  console.log("dialogue à deux : une bouche par personne · OK");
+}
