@@ -576,13 +576,22 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         sourceVideoUrl: lienSource?.data?.signedUrl,
         serveur,
       });
-      const { data: gardee, error } = await supabase
-        .from("takes")
-        .update({ runpod_job_id: jobId })
-        .eq("id", essai.id)
-        .eq("status", "en_cours")
-        .select("id");
-      if (error) throw new Error(error.message);
+      // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait
+      // l'essai « en envoi », compté en échec 3 min plus tard, alors que le PC calculait sa vidéo (plan 6 perdu)
+      let gardee: { id: string }[] | null = null;
+      let erreurNote: string | null = null;
+      for (let reprise = 0; reprise < 4; reprise++) {
+        const r = await supabase.from("takes").update({ runpod_job_id: jobId }).eq("id", essai.id).eq("status", "en_cours").select("id");
+        if (!r.error) {
+          gardee = r.data;
+          erreurNote = null;
+          break;
+        }
+        erreurNote = r.error.message;
+        await new Promise((ok) => setTimeout(ok, 1500 * (reprise + 1)));
+      }
+      // Toujours pas noté : l'essai reste « en envoi » ; le suivi le retrouvera par le chemin de sa vidéo
+      if (erreurNote) continue;
       // Lot arrêté pendant l'envoi : la vidéo ne doit pas tourner (et être facturée) sans personne pour la suivre
       if (gardee?.length === 0) await annulerJob(essai.moteur, jobId, serveur);
     } catch (e) {
@@ -598,6 +607,28 @@ export function aSuivre<T extends { created_at: string }>(parties: T[], nombre: 
   const tries = [...parties].sort((a, b) => a.created_at.localeCompare(b.created_at));
   if (!pause) return tries.slice(0, nombre);
   return [...new Set([...tries.slice(0, nombre), ...tries.slice(-nombre)])];
+}
+
+// Essai resté « en envoi » : le travail est peut-être parti quand même (le numéro n'a pas pu être noté). Le journal des
+// travaux le retrouve par le chemin de la vidéo ; l'essai reprend alors son numéro et sera suivi normalement.
+async function retrouverEnvoi(supabase: SupabaseClient, projectId: string, essai: EssaiEnCours) {
+  const { data } = await supabase
+    .from("travaux_serveur")
+    .select("runpod_job_id")
+    .eq("details->>video", `${projectId}/essais/${essai.id}.mp4`)
+    .not("runpod_job_id", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data?.runpod_job_id) return false;
+  const { data: repris } = await supabase
+    .from("takes")
+    .update({ runpod_job_id: data.runpod_job_id })
+    .eq("id", essai.id)
+    .eq("runpod_job_id", ENVOI)
+    .eq("status", "en_cours")
+    .select("id");
+  return Boolean(repris?.length);
 }
 
 // Envoie les essais en attente, demande à RunPod où en sont les autres et range les vidéos terminées.
@@ -624,9 +655,11 @@ export async function suivreEssais(
       (e.runpod_job_id === ENVOI && age(e) > ENVOI_MAX_MS) ||
       (!e.runpod_job_id && !bloque(e) && age(e) > ATTENTE_MAX_MS),
   );
-  for (const e of perdus)
+  for (const e of perdus) {
+    if (e.runpod_job_id === ENVOI && (await retrouverEnvoi(supabase, projectId, e))) continue;
     await echecEssai(supabase, e, e.runpod_job_id ? "Le lancement a été interrompu. Relancez ce plan." : "Vidéo jamais envoyée (page fermée). Relancez ce plan.");
-  finis += perdus.length;
+    finis++;
+  }
   if (envoyer)
     await envoyerEssais(
       supabase,
