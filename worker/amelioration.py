@@ -98,7 +98,8 @@ def plus_net(images, facteur=2, par_lot=8):
         modele = ModelLoader().load_from_file(POIDS_NETTETE).eval()
         EN_MEMOIRE["nettete"] = modele.to(APPAREIL)
     modele = EN_MEMOIRE["nettete"]
-    h, w = images.shape[2] * facteur, images.shape[3] * facteur
+    # Facteur entier (×2) ou non (×1,5 : 720p → 1080p) ; tailles paires pour le MP4
+    h, w = int(round(images.shape[2] * facteur / 2)) * 2, int(round(images.shape[3] * facteur / 2)) * 2
     sortie = []
     with torch.inference_mode():
         for i in range(0, len(images), par_lot):
@@ -124,9 +125,9 @@ def finitions(images, reglages):
             tenseur = fluidifier(tenseur)
         except Exception as e:
             print(f"Images intermédiaires non calculées : {e}")
-    if int(reglages.get("nettete") or 0) > 1:
+    if float(reglages.get("nettete") or 0) > 1:
         try:
-            tenseur = plus_net(tenseur, int(reglages["nettete"]))
+            tenseur = plus_net(tenseur, float(reglages["nettete"]))
         except Exception as e:
             print(f"Netteté non améliorée : {e}")
     return en_images(tenseur), derniere

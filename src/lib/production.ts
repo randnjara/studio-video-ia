@@ -394,6 +394,7 @@ export async function demanderEssais(
   projectId: string,
   plans: Plan[],
   moteur: Moteur,
+  choix?: ChoixRapide,
 ): Promise<{ inscrits: number; erreur: string | null }> {
   // Morceaux de voix off : la durée exacte de chaque réplique (tous les moteurs) et le son du lip-sync
   const morceaux = await morceauxVoix(supabase, plans.map((p) => p.id));
@@ -415,6 +416,7 @@ export async function demanderEssais(
         moteur,
         resolution: resolutionDe(moteur),
         created_by: auteurId,
+        ...(choix && Object.keys(choix).length ? { controle: choix } : {}),
       };
     }),
   ).select("id");
@@ -466,6 +468,17 @@ async function echecEssai(supabase: SupabaseClient, essai: EssaiEnCours, erreur:
       .update({ status: count ? "a_valider" : "brouillon" })
       .eq("id", essai.scene_id);
   }
+}
+
+// « Création rapide » : choix de l'utilisateur noté dans takes.controle à l'inscription (sans migration ; la
+// validation du clip remplace ensuite cette valeur). mouvement : « normal » (rapide, 4 étapes) ou « fort » (lent).
+export type ChoixRapide = { mouvement?: "fort" | "normal"; finale?: "1080p" };
+function choixRapide(controle: unknown): ChoixRapide {
+  const c = (controle && typeof controle === "object" ? controle : {}) as Record<string, unknown>;
+  return {
+    ...(c.mouvement === "fort" || c.mouvement === "normal" ? { mouvement: c.mouvement } : {}),
+    ...(c.finale === "1080p" ? { finale: "1080p" as const } : {}),
+  };
 }
 
 // Son d'un clip lip-sync, lu à l'envoi. video_muette = false : « Création rapide » avec paroles.
@@ -541,7 +554,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
   if (enAttente.length === 0) return;
   const lipsync = enAttente.filter((e) => e.moteur === "lipsync").map((e) => e.id);
   const scenesIds = [...new Set(enAttente.map((e) => e.scene_id))];
-  const [{ data: projet }, { data: scenes }, fiches, { data: sons }, morceaux] = await Promise.all([
+  const [{ data: projet }, { data: scenes }, fiches, { data: sons }, morceaux, { data: choix }] = await Promise.all([
     supabase.from("projects").select("aspect_ratio").eq("id", projectId).single(),
     supabase
       .from("scenes")
@@ -555,6 +568,8 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       : Promise.resolve({ data: [] as SonLipsync[] }),
     // Autres moteurs : la réplique audio de chaque plan (durée exacte, et la personne parle à l'image)
     morceauxVoix(supabase, scenesIds),
+    // Choix de « Création rapide » notés sur l'essai (vitesse, 1080p) : voir ChoixRapide
+    supabase.from("takes").select("id, controle").in("id", enAttente.map((e) => e.id)),
   ]);
   // Lip-sync : les clips « Visage fidèle » des plans, à doubler (voir source-lipsync.ts). Tant qu'un clip VACE du projet
   // est en calcul, les lip-sync attendent : le PC charge un seul modèle à la fois (5 à 7 min pour en changer), on fait
@@ -693,6 +708,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         poseUrl,
         avecSon: parle,
         parties,
+        ...choixRapide((choix ?? []).find((c) => c.id === essai.id)?.controle),
         serveur,
       });
       // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait

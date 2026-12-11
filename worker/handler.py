@@ -51,6 +51,7 @@ from huggingface_hub import hf_hub_download, list_repo_files
 from PIL import Image, ImageOps
 
 from amelioration import finitions
+from attention import activer as activer_sage
 from gpu import verifier_carte
 from progression import commencer, signaler
 
@@ -430,6 +431,10 @@ def nombre_images(duree):
     """
     duree = min(max(float(duree or 5), 1.0), 10.0)
     return 4 * math.ceil(duree * IMAGES_PAR_SECONDE / 4 - 1e-6) + 1
+
+
+# Attention plus rapide (voir attention.py) : 10 à 25 % de calcul en moins sur la vidéo, images identiques
+activer_sage()
 
 
 def reglages(pipe, rapide=True):

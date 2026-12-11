@@ -269,7 +269,12 @@ async function rallumer(id: string) {
 // Finitions faites par notre serveur sur la même carte, juste après le clip (worker/amelioration.py) : couleurs gardées
 // sur celles de la première image (la dérive ne passe plus au clip suivant), RIFE 16 → 32 images/s, Real-ESRGAN.
 // En 720p, pas d'agrandissement (le clip passerait en 1440p, lourd et lent) ; en 480p, le clip sort en 960p.
-const finitionsDe = (moteur: Moteur) => ({ couleurs: 0.5, fluidite: true, nettete: moteur === "eco-720" ? 0 : 2 });
+// « 1080p » (Création rapide) : le clip 720p est agrandi ×1,5 par Real-ESRGAN.
+const finitionsDe = (moteur: Moteur, finale?: "1080p") => ({
+  couleurs: 0.5,
+  fluidite: true,
+  nettete: moteur === "eco-720" ? (finale === "1080p" ? 1.5 : 0) : 2,
+});
 
 export async function lancerGeneration(p: {
   moteur: Moteur;
@@ -300,6 +305,9 @@ export async function lancerGeneration(p: {
   avecSon?: boolean;
   // Dialogue à deux dans le même plan : la bouche de chaque personne (côté de l'image) sur ses répliques (secondes)
   parties?: { visage: "gauche" | "droite" | null; segments: [number, number][] }[];
+  // Choix fait dans « Création rapide » : mouvement fort ou non (sinon deviné sur le prompt), et sortie en 1080p
+  mouvement?: "fort" | "normal";
+  finale?: "1080p";
   serveur?: string;
 }): Promise<string> {
   const input =
@@ -351,8 +359,8 @@ export async function lancerGeneration(p: {
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
           ...(p.moteur === "fidele-480" && p.poseUrl ? { pose_url: p.poseUrl } : {}),
           // Combat, course, danse… : le serveur fait le mouvement sans LoRA rapide (plus long, mouvement bien plus vivant)
-          ...(mouvementFort(p.prompt) ? { mouvement: "fort" } : {}),
-          finitions: finitionsDe(p.moteur),
+          ...((p.mouvement ? p.mouvement === "fort" : mouvementFort(p.prompt)) ? { mouvement: "fort" } : {}),
+          finitions: finitionsDe(p.moteur, p.finale),
         };
   // Notre serveur : RunPod coupe lui-même un calcul bloqué, même page fermée (le service tout prêt a ses propres limites)
   const policy = p.moteur === "qualite" ? undefined : modeLocal() ? POLICE_VIDEO_LOCAL : POLICE_VIDEO;
