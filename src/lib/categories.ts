@@ -31,7 +31,7 @@ export const CATEGORIES: Record<Categorie, Regles> = {
 - Changements de cadrage : uniquement de lents rapprochements (slow push-in), jamais de recul ni de cadrage plus large en cours de film (l'IA devrait inventer le décor et le corps hors champ). Pas de changement d'angle : la personne reste face ou 3/4, du même côté.
 - Commence assez large (plan taille ou plan américain) pour pouvoir te rapprocher ensuite (plan poitrine, plan rapproché, gros plan).
 - Un seul lieu ; la personne reste assise ou debout à la même place pendant tout le film.
-- Gestes : petits et naturels (hochement de tête, main qui se lève un peu puis revient, sourire, regard qui part puis revient vers la caméra). Pas de grand geste de bras, pas de salut de la main.`,
+- Gestes : petits et naturels, posés sur les mots importants (hochement de tête, main qui se lève un peu à hauteur de poitrine sur le mot fort, sourire, regard qui part puis revient vers la caméra). Pas de grand geste de bras, pas de salut de la main.`,
   },
   documentaire: {
     libelle: "Documentaire",
@@ -49,6 +49,7 @@ export const CATEGORIES: Record<Categorie, Regles> = {
     planMin: 4,
     planMax: 15,
     consigne: `CATÉGORIE : FILM / DRAMA. Une histoire avec des personnages, comme les séries courtes.
+- Les gestes des personnages viennent de ce qu'ils disent ou ressentent, au moment où ils le disent.
 - Pas de coupe : quand l'attention passe d'un personnage à l'autre (celui qui parle, puis celui qui écoute), la caméra y va par un lent panoramique ou un léger déplacement au milieu d'un clip, et seulement si la réplique le demande. Un personnage qui entre doit être déjà dans le lieu (visible ou juste hors champ) dès la photo de départ.
 - Dans une scène, le lieu, l'heure, la lumière, les tenues et le côté où chacun regarde ne changent jamais (règle des 180°).
 - Une scène commence en général assez large, puis la caméra se rapproche lentement de l'émotion.`,
@@ -60,7 +61,7 @@ export const CATEGORIES: Record<Categorie, Regles> = {
     planMax: 10,
     consigne: `CATÉGORIE : PROMOTION / PUBLICITÉ. Le produit est la vedette.
 - Un plan continu dure de 4 à 10 s. La caméra se rapproche du produit quand on en parle (au moins un rapprochement jusqu'au produit en gros plan) et le garde dans le cadre jusqu'à la fin.
-- Si une personne témoigne sur le produit, elle le tient ou il est posé près d'elle dès la photo de départ.`,
+- Si une personne témoigne sur le produit, elle le tient ou il est posé près d'elle dès la photo de départ. Au moment où elle nomme le produit ou un de ses atouts (prix, facilité, rapidité), son geste le montre : main ouverte vers lui, elle le soulève un peu ou le touche.`,
   },
   tutoriel: {
     libelle: "Tutoriel / démonstration",
@@ -69,7 +70,7 @@ export const CATEGORIES: Record<Categorie, Regles> = {
     planMax: 30,
     consigne: `CATÉGORIE : TUTORIEL / DÉMONSTRATION. On montre comment faire, étape par étape.
 - Un plan continu par étape (5 à 30 s) : même cadrage tant que l'étape dure.
-- Pour un geste précis, la caméra se rapproche lentement des mains et de l'objet, au milieu d'un clip ; elle garde ensuite ce cadrage (jamais de recul).`,
+- Pour un geste précis, la caméra se rapproche lentement des mains et de l'objet, au milieu d'un clip ; elle garde ensuite ce cadrage (jamais de recul). Chaque geste de démonstration arrive quand la voix le décrit.`,
   },
   clip: {
     libelle: "Clip musical",
@@ -78,7 +79,7 @@ export const CATEGORIES: Record<Categorie, Regles> = {
     planMax: 10,
     consigne: `CATÉGORIE : CLIP MUSICAL. Les images suivent le rythme de la musique.
 - Un plan continu dure de 3 à 10 s : c'est la catégorie où la caméra bouge le plus (rapprochements et lents panoramiques de 15° au plus, sur le temps fort de la musique ; jamais de recul), mais toujours au milieu d'un clip et jamais deux mouvements dans le même clip.
-- Le lieu et la tenue restent les mêmes dans une même séquence.`,
+- Le lieu et la tenue restent les mêmes dans une même séquence. Les gestes et les mouvements tombent sur les temps forts de la musique et sur les mots chantés importants.`,
   },
 };
 
