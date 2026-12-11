@@ -32,3 +32,14 @@ export function departDuLipsync(
   if (lipsync.some((e) => e.status === "en_cours")) return "attendre";
   return reussis[0] ? { chemin: reussis[0].last_frame_path! } : null;
 }
+
+// « Création rapide » avec paroles : la bouche est posée sur le clip d'action du plan, quel que soit son moteur (rapide
+// ou Visage fidèle). Celui validé, sinon le plus récent réussi. « attendre » : un clip du plan est encore en calcul.
+// null : aucun clip réussi (le clip d'action a échoué), il n'y a rien sur quoi poser la parole.
+export function clipAParler(essais: EssaiDuPlan[], valide: string | null | undefined): { chemin: string } | "attendre" | null {
+  const clips = essais.filter((e) => e.moteur !== "lipsync" && e.moteur !== "qualite");
+  if (clips.some((e) => e.status === "en_cours")) return "attendre";
+  const reussis = clips.filter((e) => e.status === "terminee" && e.video_path).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const choisi = reussis.find((e) => e.id === valide) ?? reussis[0];
+  return choisi ? { chemin: choisi.video_path! } : null;
+}

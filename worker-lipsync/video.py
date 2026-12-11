@@ -80,3 +80,28 @@ def source_a_25(entree, sortie):
         raise RuntimeError(f"Clip source illisible : {r.stderr.strip()[:200]}")
     return sortie
 
+
+
+def duree_video(chemin):
+    """Durée d'une vidéo en secondes (lue par ffprobe), 0 si illisible."""
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", chemin],
+        capture_output=True, text=True,
+    )
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def poser_son(video, son, sortie):
+    """Ajoute la voix comme piste audio du MP4 muet (« Création rapide » : la vidéo sort avec sa parole). La voix est
+    complétée par du silence jusqu'à la fin de la vidéo ; l'image n'est pas réencodée."""
+    r = subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", video, "-i", son, "-map", "0:v", "-map", "1:a",
+         "-c:v", "copy", "-af", "apad", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", sortie],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"Voix non ajoutée à la vidéo : {r.stderr.strip()[:200]}")
+    return sortie

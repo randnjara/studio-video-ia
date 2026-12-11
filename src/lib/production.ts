@@ -6,7 +6,8 @@ import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
 import { modeLocal } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
-import { type EssaiDuPlan, clipADoubler, departDuLipsync } from "@/lib/source-lipsync";
+import { type EssaiDuPlan, clipADoubler, clipAParler, departDuLipsync } from "@/lib/source-lipsync";
+import { suivreCreations } from "@/lib/voix-serveur";
 import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
 // Outils côté serveur partagés par les pages Plans, Clips et Montage.
@@ -171,7 +172,9 @@ export async function photoDeDepart(
     .limit(1)
     .maybeSingle();
   if (!prec) return seule;
-  type Essai = { id: string; status: string; created_at: string; last_frame_path?: string | null };
+  // Variantes de « Création rapide » (même photo, même consigne) : chacune part de la photo, sans attendre l'autre
+  if (prec.image_path === photoDuPlan && prec.motion_prompt === plan.motion_prompt) return seule;
+  type Essai ={ id: string; status: string; created_at: string; last_frame_path?: string | null };
   const essais = ((prec.takes ?? []) as Essai[]).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const avecImage = essais.filter((t) => t.status === "terminee" && t.last_frame_path);
   const choisi = avecImage.find((t) => t.id === prec.validated_take_id) ?? avecImage[0];
@@ -465,6 +468,71 @@ async function echecEssai(supabase: SupabaseClient, essai: EssaiEnCours, erreur:
   }
 }
 
+// Son d'un clip lip-sync, lu à l'envoi. video_muette = false : « Création rapide » avec paroles.
+type SonLipsync = {
+  id: string;
+  audio_path: string | null;
+  audio_debut_s: number | null;
+  audio_fin_s: number | null;
+  video_muette?: boolean | null;
+  voice_clip_id?: string | null;
+};
+
+// Voix d'une parole de « Création rapide » : créée en même temps que le clip d'action. Prête : elle est notée sur le
+// morceau de voix du plan et sur le clip lip-sync (« son » est complété). Sinon « attendre », ou l'erreur de la voix.
+async function voixDeLaParole(
+  supabase: SupabaseClient,
+  projectId: string,
+  son: SonLipsync,
+  suivi: { voixSuivies: boolean },
+): Promise<"attendre" | { erreur: string } | { ok: true }> {
+  if (!son.voice_clip_id) return { erreur: "Ce clip n'a pas de voix." };
+  const { data: morceau } = await supabase.from("voice_clips").select("voix_creation_id").eq("id", son.voice_clip_id).maybeSingle();
+  if (!morceau?.voix_creation_id) return { erreur: "La voix de ce clip a été supprimée." };
+  const lire = () =>
+    supabase.from("voix_creations").select("status, audio_path, duree_s, error").eq("id", morceau.voix_creation_id).maybeSingle();
+  let { data: voix } = await lire();
+  // Une seule fois par actualisation : demander au serveur voix où en sont les voix du projet
+  if (voix?.status === "en_cours" && !suivi.voixSuivies) {
+    suivi.voixSuivies = true;
+    await suivreCreations(supabase, projectId).catch(() => undefined);
+    voix = (await lire()).data;
+  }
+  if (!voix) return { erreur: "La voix de ce clip a été supprimée." };
+  if (voix.status === "en_cours") return "attendre";
+  if (voix.status !== "terminee" || !voix.audio_path) return { erreur: `La voix n'a pas pu être créée${voix.error ? ` : ${voix.error}` : "."}` };
+  const duree = Math.max(0.5, Number(voix.duree_s) || 5);
+  await Promise.all([
+    supabase.from("voice_clips").update({ audio_path: voix.audio_path, debut_s: 0, fin_s: duree, duration_s: duree }).eq("id", son.voice_clip_id),
+    supabase.from("takes").update({ audio_path: voix.audio_path, audio_debut_s: 0, audio_fin_s: duree }).eq("id", son.id),
+  ]);
+  Object.assign(son, { audio_path: voix.audio_path, audio_debut_s: 0, audio_fin_s: duree });
+  return { ok: true };
+}
+
+// « Création rapide » avec paroles : un clip lip-sync par plan, inscrit tout de suite avec le clip d'action. Il part
+// quand le clip d'action et la voix sont prêts ; la bouche est posée sur le clip d'action et la vidéo sort avec la voix.
+export async function demanderParoles(
+  supabase: SupabaseClient,
+  auteurId: string,
+  morceaux: { sceneId: string; voiceClipId: string }[],
+): Promise<string | null> {
+  const { error } = await supabase.from("takes").insert(
+    morceaux.map((m) => ({
+      scene_id: m.sceneId,
+      status: "en_cours",
+      seed: Math.floor(Math.random() * 2_000_000_000),
+      cost_usd: MOTEURS.lipsync.prix5s,
+      moteur: "lipsync",
+      resolution: resolutionDe("lipsync"),
+      created_by: auteurId,
+      voice_clip_id: m.voiceClipId,
+      video_muette: false,
+    })),
+  );
+  return error ? (error.code === "P0001" ? "budget" : "essai") : null;
+}
+
 // Envoie à RunPod quelques essais en attente
 async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAttente: EssaiEnCours[], etat: EtatFile) {
   if (enAttente.length === 0) return;
@@ -480,8 +548,8 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     fichesPersonnages(supabase, projectId),
     // Lip-sync : le morceau de voix off inscrit avec chaque clip
     lipsync.length
-      ? supabase.from("takes").select("id, audio_path, audio_debut_s, audio_fin_s").in("id", lipsync)
-      : Promise.resolve({ data: [] as { id: string; audio_path: string | null; audio_debut_s: number | null; audio_fin_s: number | null }[] }),
+      ? supabase.from("takes").select("id, audio_path, audio_debut_s, audio_fin_s, video_muette, voice_clip_id").in("id", lipsync)
+      : Promise.resolve({ data: [] as SonLipsync[] }),
     // Autres moteurs : la réplique audio de chaque plan (durée exacte, et la personne parle à l'image)
     morceauxVoix(supabase, scenesIds),
   ]);
@@ -490,7 +558,8 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
   // donc tous les clips VACE, puis tous les lip-sync.
   const [{ data: clipsVace }, { count: vaceEnCours }] = lipsync.length
     ? await Promise.all([
-        supabase.from("takes").select("id, scene_id, moteur, status, video_path, created_at").eq("moteur", "fidele-480").in("scene_id", scenesIds),
+        // Tous les clips des plans : « Création rapide » pose la parole sur un clip rapide (voir clipAParler)
+        supabase.from("takes").select("id, scene_id, moteur, status, video_path, created_at").in("scene_id", scenesIds),
         supabase
           .from("takes")
           .select("id, scenes!takes_scene_id_fkey!inner(project_id)", { count: "exact", head: true })
@@ -505,6 +574,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
   const place = (e: EssaiEnCours) => scenes?.find((s) => s.id === e.scene_id)?.position ?? 0;
   const regardes = aRegarder(enAttente, place, vaceEnCours ?? 0, ENVOIS_PAR_APPEL * 2);
   let envoyes = 0;
+  const suivi = { voixSuivies: false };
   for (const essai of regardes) {
     if (envoyes >= ENVOIS_PAR_APPEL) break;
     const plan = scenes?.find((s) => s.id === essai.scene_id);
@@ -512,15 +582,35 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       ? await photoDeDepart(supabase, plan.id, plan.image_path, plan, essai.created_at, essai.moteur)
       : null;
     if (depart === "attendre") continue; // reste dans la file, sans numéro RunPod
+    // « Création rapide » avec paroles : clip qui sort avec sa voix (video_muette = false), bouche posée sur le clip d'action
+    const sonEssai = essai.moteur === "lipsync" ? (sons as SonLipsync[] | null)?.find((s) => s.id === essai.id) : undefined;
+    const parle = sonEssai?.video_muette === false;
+    const clipsDuPlan = ((clipsVace ?? []) as (EssaiDuPlan & { scene_id: string })[]).filter((c) => c.scene_id === plan?.id);
     const source =
       essai.moteur === "lipsync" && plan
         ? (vaceEnCours ?? 0) > 0
           ? "attendre"
-          : clipADoubler(((clipsVace ?? []) as (EssaiDuPlan & { scene_id: string })[]).filter((c) => c.scene_id === plan.id), plan.validated_take_id)
+          : parle
+            ? clipAParler(clipsDuPlan, plan.validated_take_id)
+            : clipADoubler(clipsDuPlan, plan.validated_take_id)
         : null;
     if (source === "attendre") continue;
-    // Lip-sync doublé sur VACE : il part de la dernière image du lip-sync du plan précédent (raccord exact)
-    const departLipsync = source && plan ? await departDuPlanPrecedent(supabase, plan as LignePlan) : null;
+    if (parle && !source) {
+      await echecEssai(supabase, essai, "Le clip d'action a échoué : la parole n'a rien sur quoi se poser. Relancez la vidéo.");
+      continue;
+    }
+    // Paroles : la voix est créée en même temps que le clip d'action ; on attend qu'elle soit prête
+    if (parle && sonEssai && !sonEssai.audio_path) {
+      const voix = await voixDeLaParole(supabase, projectId, sonEssai, suivi);
+      if (voix === "attendre") continue;
+      if ("erreur" in voix) {
+        await echecEssai(supabase, essai, voix.erreur);
+        continue;
+      }
+    }
+    // Lip-sync doublé sur VACE : il part de la dernière image du lip-sync du plan précédent (raccord exact). Pas pour
+    // les paroles de « Création rapide » : chaque variante est indépendante.
+    const departLipsync = source && plan && !parle ? await departDuPlanPrecedent(supabase, plan as LignePlan) : null;
     if (departLipsync === "attendre") continue;
     if (depart === "rate") {
       await echecEssai(supabase, essai, "Le clip précédent a échoué : celui-ci n'est pas parti, pour garder le raccord. Relancez le précédent, puis celui-ci.");
@@ -539,7 +629,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       if (!plan?.image_path || !depart) throw new Error("Photo introuvable dans le stockage.");
       const serveur = serveurDuMoteur(essai.moteur, etat);
       if (essai.moteur !== "qualite" && !serveur) throw new Error(serveurManquant(essai.moteur));
-      const son = essai.moteur === "lipsync" ? sons?.find((s) => s.id === essai.id) : undefined;
+      const son = sonEssai;
       if (essai.moteur === "lipsync" && !son?.audio_path) throw new Error("Ce plan n'a pas de morceau de voix off : découpez la voix off.");
       // Lip-sync : la vidéo dure exactement le morceau de voix (le serveur la recale à l'image près)
       const morceau = plan ? morceaux.get(plan.id) : undefined;
@@ -595,6 +685,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         visage: quiParle((plan as { qui_parle?: string | null }).qui_parle),
         departUrl: lienDepart?.data?.signedUrl,
         poseUrl,
+        avecSon: parle,
         serveur,
       });
       // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait
