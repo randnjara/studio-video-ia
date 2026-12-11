@@ -94,28 +94,36 @@ export async function suivreTranscription(projectId: string, creationId: string,
   return r;
 }
 
-// Pas de voix off audio, seulement le script : la voix est créée par le serveur voix avec le texte de tous les plans,
-// dans l'ordre (une ligne par plan, d'où une petite pause entre deux plans). Ensuite, la page la choisit : les plans
-// sont calés dessus puis la voix est découpée, comme une voix off importée.
-export async function creerVoixDuScript(projectId: string, voixId: string, emotion = 0.5) {
+// Pas de voix off audio : la personne dit le texte écrit dans la page, une ligne par plan (ligne vide = plan muet).
+// Une ligne changée remplace la réplique de son plan (le calage compare la voix au texte des plans). La voix est dite
+// par le serveur voix (une ligne par plan, d'où une petite pause entre deux plans), puis la page la choisit : les plans
+// sont calés dessus et la voix est découpée, comme une voix off importée.
+export async function creerVoixDuScript(projectId: string, voixId: string, lignes: string[], emotion = 0.5) {
   const { supabase, profile } = await requireProfile();
   const [{ data: plans }, { data: voix }] = await Promise.all([
-    supabase.from("scenes").select("voiceover_text").eq("project_id", projectId).order("position"),
+    supabase.from("scenes").select("id, voiceover_text").eq("project_id", projectId).order("position"),
     supabase.from("voix").select("nom").eq("id", voixId).maybeSingle(),
   ]);
-  const texte = (plans ?? [])
-    .map((p) => String(p.voiceover_text ?? "").trim())
-    .filter(Boolean)
-    .join("\n");
-  if (!texte) return { erreur: "Aucun plan n'a de texte de voix off : remplissez d'abord la colonne « voix » du tableau." };
-  if (texte.length > 20000) return { erreur: "Le script dépasse 20 000 caractères : créez la voix en plusieurs parties dans le studio voix." };
+  const liste = plans ?? [];
+  if (lignes.length !== liste.length) return { erreur: `Il faut une ligne par plan : ${liste.length} plans, ${lignes.length} ligne(s).` };
+  const propres = lignes.map((l) => String(l ?? "").replace(/\s+/g, " ").trim().slice(0, 2000));
+  const texte = propres.filter(Boolean).join("\n");
+  if (!texte) return { erreur: "Écrivez d'abord le texte à dire." };
+  if (texte.length > 20000) return { erreur: "Le texte dépasse 20 000 caractères : créez la voix en plusieurs parties dans le studio voix." };
+  // Répliques changées : enregistrées dans les plans avant la voix
+  const changes = liste.filter((p, i) => String(p.voiceover_text ?? "").replace(/\s+/g, " ").trim() !== propres[i]);
+  for (const p of changes) {
+    const { error } = await supabase.from("scenes").update({ voiceover_text: propres[liste.indexOf(p)] }).eq("id", p.id).eq("project_id", projectId);
+    if (error) return { erreur: `Texte du plan non enregistré : ${error.message}` };
+  }
   const r = await lancerCreation(supabase, profile.id, projectId, {
     voixId,
     texte,
     emotion: Math.min(Math.max(Number(emotion) || 0.5, 0.25), 2),
-    nom: `Voix off du script${voix?.nom ? ` · ${voix.nom}` : ""}`,
+    nom: `Voix off du texte${voix?.nom ? ` · ${voix.nom}` : ""}`,
   });
-  if (!r.erreur) await journaliser(supabase, profile.id, "creation-voix", "projet", projectId, { source: "script" });
+  if (!r.erreur) await journaliser(supabase, profile.id, "creation-voix", "projet", projectId, { source: "texte", plans_modifies: changes.length });
+  if (changes.length) revalidatePath(`/projets/${projectId}`, "layout");
   return r;
 }
 
