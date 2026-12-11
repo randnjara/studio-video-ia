@@ -100,7 +100,7 @@ const ERREURS: Record<string, string> = {
   "sans-accord": "Cochez la case d'accord des personnes photographiées avant de générer.",
   "sans-voix": "Lip-sync : aucun plan choisi n'a son morceau de voix off. Cliquez d'abord « Découper la voix off ».",
   "sans-voix-off":
-    "« Visage fidèle puis lip-sync » : aucun plan choisi n'a encore sa voix off, rien n'est parti. Dans « Voix off et lip-sync », importez la voix off ou cliquez « Créer la voix off depuis le script », puis relancez.",
+    "« Visage fidèle puis lip-sync » : aucun plan choisi n'a encore sa voix off, rien n'est parti. Dans « Voix off et lip-sync », importez la voix off ou écrivez le texte et cliquez « Faire dire ce texte », puis relancez.",
   budget: "Une limite de calcul du mois bloque la génération. Le responsable peut la retirer dans « Équipe ».",
   essai: "La génération n'a pas pu démarrer. Réessayez.",
   import: "Les plans n'ont pas pu être créés. Réessayez.",
@@ -463,7 +463,7 @@ export default async function PagePlans({
           dejaCales={[...new Set(listeVersions.flatMap((v) => (v.data.calage ? [v.data.calage.voix_creation_id] : [])))]}
           langueParDefaut={langueScript}
           voixScript={voixScript}
-          texteScript={texteDuScript.trim().length > 0}
+          texteScript={plans.map((p) => (p.voiceover_text ?? "").replace(/\s*\n\s*/g, " ").trim())}
           minutage={minuter(
             plans.map((p) => {
               const m = p.voice_clips?.find((v) => v.debut_s !== null);

@@ -35,7 +35,7 @@ export function VoixOffLipsync({
   generer,
   revenir,
   voixScript = [],
-  texteScript = false,
+  texteScript = [],
 }: {
   projectId: string;
   creations: Creation[];
@@ -51,9 +51,9 @@ export function VoixOffLipsync({
   generer: (formData: FormData) => Promise<void>;
   // Dernier tableau gardé avant un calage : un clic y revient (durées et prompts d'avant)
   revenir?: { action: () => Promise<void>; nom: string };
-  // Catalogue de voix (celles de la langue du script d'abord) et présence d'un texte de voix off dans les plans
+  // Catalogue de voix (celles de la langue du script d'abord) et texte de voix off de chaque plan, dans l'ordre
   voixScript?: VoixScript[];
-  texteScript?: boolean;
+  texteScript?: string[];
 }) {
   const router = useRouter();
   const [creation, setCreation] = useState(calePour ?? creations[0]?.id ?? "");
@@ -72,13 +72,19 @@ export function VoixOffLipsync({
   const arret = useRef(false);
   const lance = useRef(false);
   const [voixChoisie, setVoixChoisie] = useState(voixScript[0]?.id ?? "");
+  // Texte à faire dire : une ligne par plan, modifiable (la ligne remplace la réplique du plan)
+  const [texte, setTexte] = useState(texteScript.join("\n"));
+  const lignes = texte.replace(/\r/g, "").split("\n");
+  const nbLignes = texte.trim() ? lignes.length : 0;
 
   // Script seulement : le serveur voix dit le texte des plans, puis la voix est choisie ici (calage et découpe suivent)
   async function creerDepuisScript() {
     if (!voixChoisie || etat.enCours) return;
     arret.current = false;
     setEtat({ enCours: true, message: "🗣 Création de la voix off à partir du script (le serveur voix peut mettre une minute à démarrer)…" });
-    const r = await creerVoixDuScript(projectId, voixChoisie).catch(() => ({ erreur: "Connexion perdue.", id: undefined }));
+    if (lignes.length !== nbPlans)
+      return setEtat({ enCours: false, message: `Il faut une ligne par plan : ${nbPlans} plans, ${lignes.length} ligne(s). Laissez une ligne vide pour un plan muet.`, erreur: true });
+    const r = await creerVoixDuScript(projectId, voixChoisie, lignes).catch(() => ({ erreur: "Connexion perdue.", id: undefined }));
     if (r.erreur || !r.id) return setEtat({ enCours: false, message: r.erreur ?? "La voix n'a pas pu partir.", erreur: true });
     for (;;) {
       await new Promise((ok) => setTimeout(ok, 4000));
@@ -198,12 +204,25 @@ export function VoixOffLipsync({
         </p>
       </div>
       {/* Pas d'audio, seulement le script : la voix off est créée à partir du texte des plans, puis calée et découpée */}
-      {texteScript && voixScript.length > 0 && (
+      {voixScript.length > 0 && (
         <div className="flex flex-col gap-2 rounded-lg border border-ligne p-3">
-          <p className="text-sm font-semibold">📝 Pas de voix off audio ? Créez-la à partir du script</p>
+          <p className="text-sm font-semibold">📝 Pas de voix off audio ? Écrivez le texte, la voix le dit</p>
           <p className="text-xs text-sourdine">
-            Le texte de voix off de tous les plans est dit par la voix choisie, puis les plans sont calés dessus et la voix est découpée
-            (un morceau par plan) : le lip-sync et « Visage fidèle puis lip-sync » peuvent ensuite partir.
+            Écrivez ou collez ce que la personne doit dire : <strong>une ligne par plan</strong>, dans l&apos;ordre (ligne vide = plan
+            muet). Le texte des plans est déjà mis ; ce que vous changez remplace la réplique du plan. La voix choisie dit le texte, puis
+            les plans sont calés dessus et la voix est découpée : le lip-sync fait parler la personne avec ces mots.
+          </p>
+          <textarea
+            className="champ min-h-40 font-mono text-sm"
+            value={texte}
+            onChange={(e) => setTexte(e.target.value)}
+            disabled={etat.enCours}
+            placeholder={"Ligne du plan 1\nLigne du plan 2\n…"}
+            spellCheck
+          />
+          <p className={`text-xs ${nbLignes === nbPlans ? "text-sourdine" : "text-alerte"}`}>
+            {nbLignes} ligne{nbLignes > 1 ? "s" : ""} pour {nbPlans} plan{nbPlans > 1 ? "s" : ""}
+            {nbLignes === nbPlans ? " ✓" : " : il faut exactement une ligne par plan"}
           </p>
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-48 flex-1 flex-col gap-1">
@@ -217,8 +236,8 @@ export function VoixOffLipsync({
                 ))}
               </select>
             </label>
-            <button type="button" className={creations.length === 0 ? "bouton" : "bouton-discret"} disabled={etat.enCours || !voixChoisie} onClick={() => void creerDepuisScript()}>
-              🗣 Créer la voix off depuis le script
+            <button type="button" className={creations.length === 0 ? "bouton" : "bouton-discret"} disabled={etat.enCours || !voixChoisie || !texte.trim() || nbLignes !== nbPlans} onClick={() => void creerDepuisScript()}>
+              🗣 Faire dire ce texte
             </button>
           </div>
           {!voixScript.find((v) => v.id === voixChoisie)?.commercial && (
