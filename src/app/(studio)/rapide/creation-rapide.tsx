@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
+import { createClient } from "@/lib/supabase/client";
+import { promptRapide } from "@/lib/risques";
 import { creerProjetRapide, lancerClipRapide } from "./actions";
 
 // Boutons qui complètent la phrase en anglais (le modèle vidéo comprend surtout l'anglais). « Action / combat » et
@@ -65,6 +67,9 @@ function Puces<T extends string>({
 export function CreationRapide() {
   const router = useRouter();
   const entree = useRef<HTMLInputElement>(null);
+  const entreeModele = useRef<HTMLInputElement>(null);
+  const [modele, setModele] = useState<File | null>(null);
+  const [apercuModele, setApercuModele] = useState<string | null>(null);
   const [fichier, setFichier] = useState<File | null>(null);
   const [apercu, setApercu] = useState<string | null>(null);
   const [texte, setTexte] = useState("");
@@ -90,7 +95,7 @@ export function CreationRapide() {
     img.src = URL.createObjectURL(f);
   };
 
-  const prompt = [texte.trim(), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
+  const prompt = [promptRapide(texte), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
     .filter(Boolean)
     .join(", ");
   const pret = Boolean(fichier && texte.trim() && accord && !etape);
@@ -104,8 +109,15 @@ export function CreationRapide() {
       if ("erreur" in projet) throw new Error(projet.erreur);
       setEtape("Envoi de la photo…");
       const photo = await envoyerPhoto(projet.id, fichier);
+      if (modele) {
+        setEtape("Envoi de la vidéo modèle…");
+        const { error } = await createClient()
+          .storage.from("medias")
+          .upload(`${projet.id}/mouvements/projet.mp4`, modele, { contentType: modele.type || "video/mp4", upsert: true });
+        if (error) throw new Error(`Envoi de la vidéo modèle impossible : ${error.message}`);
+      }
       setEtape("Lancement de la vidéo…");
-      const r = await lancerClipRapide(projet.id, { photo, prompt, qualite, nombre: Number(nombre) });
+      const r = await lancerClipRapide(projet.id, { photo, prompt, qualite, nombre: Number(nombre), modele: Boolean(modele) });
       if ("erreur" in r) throw new Error(r.erreur);
       router.push(`/projets/${projet.id}/clips?lances=${nombre}`);
     } catch (e) {
@@ -133,6 +145,36 @@ export function CreationRapide() {
           >
             {apercu ? <img src={apercu} alt="Photo de départ" className="size-full object-cover" /> : "+"}
           </button>
+          <button
+            type="button"
+            onClick={() => (modele ? (setModele(null), setApercuModele(null)) : entreeModele.current?.click())}
+            className={`flex size-24 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border-2 border-dashed text-center text-xs ${
+              modele ? "border-accent" : "border-ligne text-sourdine hover:border-accent"
+            }`}
+            title={modele ? "Retirer la vidéo modèle" : "Facultatif : une vidéo dont les gestes seront recopiés"}
+          >
+            {apercuModele ? (
+              <video src={apercuModele} muted autoPlay loop playsInline className="size-full object-cover" />
+            ) : (
+              <>
+                <span className="text-2xl">🎬</span>
+                Gestes d&apos;une vidéo
+              </>
+            )}
+          </button>
+          <input
+            ref={entreeModele}
+            type="file"
+            accept="video/mp4,video/quicktime,video/webm"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f || !f.type.startsWith("video/")) return;
+              if (f.size > 50 * 1024 * 1024) return setErreur("Vidéo modèle trop lourde (50 Mo au plus) : coupez-la à quelques secondes.");
+              setModele(f);
+              setApercuModele(URL.createObjectURL(f));
+            }}
+          />
           <input
             ref={entree}
             type="file"
@@ -145,7 +187,7 @@ export function CreationRapide() {
             onChange={(e) => setTexte(e.target.value)}
             rows={4}
             maxLength={1500}
-            placeholder="Décrivez ce qui se passe, de préférence en anglais ou en français. Ex. : A young woman in a red kimono fights a tall man in a temple courtyard, she dodges his punch and strikes back with a spinning kick."
+            placeholder="Une vidéo = 5 secondes, une seule prise : décrivez 1 ou 2 actions, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges."
             className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
           />
         </div>
@@ -186,6 +228,13 @@ export function CreationRapide() {
         </div>
       </div>
       {erreur && <p className="text-sm text-alerte">{erreur}</p>}
+      {modele && (
+        <p className="text-xs text-sourdine">
+          Contrôle du mouvement : les personnes de la photo refont les gestes des 5 premières secondes de la vidéo modèle
+          (moteur Visage fidèle, 480p). Filmez-la au téléphone, cadrée comme la photo, corps entiers visibles ; pour un
+          combat, deux personnes qui miment l&apos;échange lentement et clairement suffisent.
+        </p>
+      )}
       {(mouvement === "action" || mouvement === "danse" || mouvement === "course") && (
         <p className="text-xs text-sourdine">
           Mouvement fort : calcul 3 à 4 fois plus long, pour des gestes vifs sans bras ni jambes qui disparaissent. Pour un

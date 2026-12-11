@@ -12,3 +12,5 @@ imageio-ffmpeg==0.6.0
 requests==2.34.2
 runpod==1.10.1
 spandrel==0.4.2
+# Contrôle du mouvement (pose.py) : DWPose lu par OpenCV (licence Apache 2.0)
+opencv-python-headless==4.11.0.86

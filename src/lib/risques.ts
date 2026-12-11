@@ -258,3 +258,22 @@ export function risquesPlans(plans: PlanRisque[], lipsync: boolean): Risque[] {
     .filter((r) => r.score > 0)
     .sort((a, b) => b.score - a.score || a.numero - b.numero);
 }
+
+// Création rapide : un clip = UN plan de 5 s, une seule prise, sans montage. Les demandes de film entier (gros plans,
+// ralentis, plusieurs mouvements de caméra, « 4K ») font partir le modèle dans tous les sens : couleurs qui
+// éclatent, personne qui disparaît. On retire ces phrases et on garde l'action.
+const HORS_PLAN =
+  /\b(close-?ups?|gros plans?|slow[- ]?motion|ralentis?|\d+\s?k\b|\d{1,2}:\d{1,2}\b|camera movements|mouvements de caméra|cuts? (to|between)|transitions?|montage|scenes?|sc[èe]nes?|multiple shots|several shots|plans? (larges?|serrés?) et)\b/i;
+export function promptRapide(prompt: string): string {
+  const phrases = prompt
+    .replace(/\r/g, "")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const gardees = phrases.filter((p) => !HORS_PLAN.test(p));
+  return (gardees.length ? gardees : phrases)
+    .join(" ")
+    .replace(/\b(causing (him|her|them) to )?(lose (his|her|their) balance and )?falls? (down )?(to|on) the (ground|floor)\b/gi, "stumbles back")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
