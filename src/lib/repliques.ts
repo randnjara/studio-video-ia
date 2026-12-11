@@ -37,20 +37,46 @@ function horsTexte(brute: string, propre: string) {
   return false;
 }
 
+// Étiquettes de script qui ne sont pas des personnes : « Style : … », « Scène 2 : … », « Action : … » (jamais dites)
+const ETIQUETTES =
+  /^(style|r[ée]sum[ée]|but|synopsis|titre|th[èe]me|le[çc]on|message|morale|sc[èe]ne|s[ée]quence|plan|partie|acte|chapitre|action|description|d[ée]cor|lieu|ambiance|musique|son|bruitage|effets?|cam[ée]ra|cadrage|lumi[èe]re|personnages?|costumes?|dur[ée]e|format|note|remarque|transition|fin|g[ée]n[ée]rique|intro(duction)?|conclusion)\b/i;
+
+// Un script « tout en un » mêle titres, descriptions d'action et répliques. S'il contient au moins une réplique avec un
+// nom (« Rova : … »), seules les répliques sont dites : une ligne sans nom n'est dite que si elle suit directement une
+// réplique (suite de la même phrase) ; après un titre ou une ligne vide, c'est une description (« La femme révèle
+// sa maîtrise du Kung Fu… »), qui guide les images mais n'est jamais lue. Sans aucun nom : tout est voix off.
 export function lireRepliques(texte: string): Replique[] {
   const repliques: Replique[] = [];
-  let courant: string | null = null;
-  for (const brute of String(texte ?? "").replace(/\r/g, "").split("\n")) {
-    const propre = sansMarkdown(brute);
-    if (horsTexte(brute, propre)) continue;
-    let dit = propre;
+  const lignes = String(texte ?? "").replace(/\r/g, "").split("\n");
+  const nomDe = (propre: string) => {
     const m = NOM.exec(propre);
-    if (m && estUnNom(m[1])) {
+    return m && estUnNom(m[1]) && !ETIQUETTES.test(m[1].trim()) ? m : null;
+  };
+  const avecNoms = lignes.some((l) => nomDe(sansMarkdown(l)));
+  let courant: string | null = null;
+  let suite = false; // la ligne précédente était une réplique dite
+  for (const brute of lignes) {
+    const propre = sansMarkdown(brute);
+    if (horsTexte(brute, propre)) {
+      suite = false;
+      continue;
+    }
+    const etiquette = NOM.exec(propre);
+    if (etiquette && ETIQUETTES.test(etiquette[1].trim())) {
+      suite = false;
+      continue;
+    }
+    let dit = propre;
+    const m = nomDe(propre);
+    if (m) {
       courant = m[1].trim();
       dit = m[2].trim();
+    } else if (avecNoms && !suite) {
+      continue; // description d'action entre deux répliques
     }
     // Indications de jeu au milieu d'une réplique : « (en riant) », « [pause] »
     dit = dit.replace(/\s*[([][^)\]]{0,60}[)\]]\s*/g, " ").replace(/\s+/g, " ").trim();
+    suite = Boolean(dit);
     if (!dit) continue;
     const derniere = repliques[repliques.length - 1];
     if (derniere && derniere.locuteur === courant) derniere.texte += `\n${dit}`;

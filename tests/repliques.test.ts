@@ -24,3 +24,20 @@ assert.equal(genreDuNom("Narratrice"), "femme");
 assert.equal(genreDuNom("Lehilahy"), "homme");
 assert.equal(genreDuNom("Rova"), null);
 console.log("répliques et personnes qui parlent · OK");
+
+// Script tout en un : descriptions et étiquettes jamais dites, seulement les répliques
+{
+  const script = `Style : Court-métrage d'action Kung Fu ultra-photoréaliste.
+**01:00 – 01:20 | LE DUEL**
+La femme révèle progressivement sa maîtrise du Kung Fu. Les deux adversaires enchaînent des esquives rapides.
+
+Lehilahy : Hay mahay miady ianao!
+
+Vehivavy : Tsy izay hitan'ny masonao ihany no tokony hinoanao.
+**01:20 – 01:40 | LE COMBAT S'INTENSIFIE**
+Il attaque plus fort.`;
+  const r = lireRepliques(script);
+  assert.deepEqual(r.map((x) => x.locuteur), ["Lehilahy", "Vehivavy"]);
+  assert.equal(texteDit(r), "Hay mahay miady ianao!\nTsy izay hitan'ny masonao ihany no tokony hinoanao.");
+  console.log("script tout en un : seules les répliques sont dites · OK");
+}

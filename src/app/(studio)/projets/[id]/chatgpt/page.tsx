@@ -1,3 +1,4 @@
+import { lireRepliques, texteDit } from "@/lib/repliques";
 import Link from "next/link";
 import { CATEGORIES, lireCategorie } from "@/lib/categories";
 import { suivreCreations } from "@/lib/voix-serveur";
@@ -85,7 +86,7 @@ export default async function PageChatGPT({
         <p className="px-3 pt-2 text-sm font-bold text-accent">À partir de la voix off (audio ou texte) — recommandé</p>
         <TranscriptionAudio
           projectId={id}
-          voixScript={await voixPourLangue(supabase, langueDuTexte(projet.scenario_text))}
+          voixScript={await voixPourLangue(supabase, langueDuTexte(texteDit(lireRepliques(projet.scenario_text ?? "")) || projet.scenario_text))}
           texteInitial={projet.scenario_text}
           creations={(voixOff ?? []).map((v) => ({ id: v.id, nom: v.nom, duree: v.duree_s !== null ? Number(v.duree_s) : null }))}
           transcrite={transcription ? { nom: transcription.nom ?? "", repliques: transcription.repliques.length } : null}
