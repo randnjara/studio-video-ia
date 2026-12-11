@@ -91,6 +91,12 @@ VACE_MODELE = os.environ.get("VACE_MODEL", "linoyts/Wan2.2-VACE-Fun-14B-diffuser
 # Force de la photo de départ et de la photo du personnage (1 = valeur conseillée)
 VACE_FORCE = float(os.environ.get("VACE_SCALE", "1.0"))
 VACE_ETAPES_NORMALES = int(os.environ.get("VACE_STEPS", "20"))
+# « Mouvement fort » (combat, course, danse…) : le LoRA rapide 4 étapes fige le mouvement, surtout dans le premier
+# expert (bruit fort), celui qui décide des gestes et de la place des corps. En mode fort, ce premier expert travaille
+# sans LoRA, avec un vrai guidage (CFG) et plus d'étapes ; le second (détails, netteté) garde son LoRA rapide.
+# Environ 3 à 4 fois plus long, toujours sur le PC.
+MOUVEMENT_ETAPES = int(os.environ.get("MOUVEMENT_STEPS", "10"))
+MOUVEMENT_CFG = float(os.environ.get("MOUVEMENT_CFG", "3.5"))
 
 QWEN_MODELE = os.environ.get("QWEN_MODEL", "Qwen/Qwen-Image-Edit-2511")
 QWEN_LORA_REPO = os.environ.get("QWEN_LORA_REPO", "lightx2v/Qwen-Image-Edit-2511-Lightning")
@@ -237,16 +243,18 @@ def args_texte(pipe, prompt, negatif, guidage):
     return args
 
 
-def charger_wan_local():
-    """Wan 2.2 sur une carte de 48 Go : les deux experts en fp8 (≈ 14 Go chacun) restent sur la carte ensemble."""
+def charger_wan_local(fort=False):
+    """Wan 2.2 sur une carte de 48 Go : les deux experts en fp8 (≈ 14 Go chacun) restent sur la carte ensemble.
+    « fort » : le premier expert sans LoRA rapide (mouvement fort)."""
     debut = time.time()
     source = dans_cache(MODELE) or MODELE
     fichiers = fichiers_depot(LORA_REPO)
     haut, bas = fichier_lora(fichiers, "high"), fichier_lora(fichiers, "low")
     print(f"Wan 2.2 (mode PC local) depuis {source}, LoRA : {haut} / {bas}")
-    t1 = transformer_fp8(WanTransformer3DModel, source, "transformer", [(LORA_REPO, haut)], WanImageToVideoPipeline)
+    t1 = transformer_fp8(WanTransformer3DModel, source, "transformer", [] if fort else [(LORA_REPO, haut)], WanImageToVideoPipeline)
     t2 = transformer_fp8(WanTransformer3DModel, source, "transformer_2", [(LORA_REPO, bas)], WanImageToVideoPipeline)
     pipe = WanImageToVideoPipeline.from_pretrained(source, transformer=t1, transformer_2=t2, torch_dtype=torch.bfloat16)
+    pipe.fort = fort
     t5_a_part(pipe)
     pipe.to("cuda")
     pipe.vae.enable_tiling()
@@ -295,7 +303,7 @@ def econome(transformer):
         indices_en_memoire_vive(bloc)
 
 
-def charger_vace_local():
+def charger_vace_local(fort=False):
     debut = time.time()
     source = dans_cache(VACE_MODELE) or VACE_MODELE
     try:
@@ -304,7 +312,7 @@ def charger_vace_local():
     except Exception as e:
         print(f"VACE sans LoRA rapide ({e}) : {VACE_ETAPES_NORMALES} étapes")
         loras = [[], []]
-    t1 = transformer_fp8(WanVACETransformer3DModel, source, "transformer", loras[0], WanVACEPipeline)
+    t1 = transformer_fp8(WanVACETransformer3DModel, source, "transformer", [] if fort else loras[0], WanVACEPipeline)
     # Le second expert passe par la carte en bf16 (≈ 35 Go avec les blocs VACE) avant d'être réduit en fp8 : le premier
     # (≈ 18 Go en fp8) attend en mémoire vive le temps du chargement, sinon les deux ne tiennent pas en 48 Go
     t1.to("cpu")
@@ -316,6 +324,7 @@ def charger_vace_local():
     econome(t2)
     pipe = WanVACEPipeline.from_pretrained(source, transformer=t1, transformer_2=t2, torch_dtype=torch.bfloat16)
     pipe.rapide = bool(loras[0])
+    pipe.fort = fort and pipe.rapide
     t5_a_part(pipe)
     pipe.to("cuda")
     pipe.vae.enable_tiling()
@@ -335,9 +344,9 @@ def charger_qwen_local():
     return pipe
 
 
-def charger_wan():
+def charger_wan(fort=False):
     if MODE_LOCAL:
-        return charger_wan_local()
+        return charger_wan_local(fort)
     debut = time.time()
     cache = dans_cache(MODELE)
     if cache:
@@ -367,9 +376,9 @@ def charger_wan():
     return pipe
 
 
-def charger_vace():
+def charger_vace(fort=False):
     if MODE_LOCAL:
-        return charger_vace_local()
+        return charger_vace_local(fort)
     debut = time.time()
     source = dans_cache(VACE_MODELE) or VACE_MODELE
     print(f"Wan 2.2 VACE : {source}")
@@ -423,6 +432,13 @@ def nombre_images(duree):
     return 4 * math.ceil(duree * IMAGES_PAR_SECONDE / 4 - 1e-6) + 1
 
 
+def reglages(pipe, rapide=True):
+    """(étapes, guidage expert 1, guidage expert 2) : mode fort (expert 1 sans LoRA), rapide (4 étapes) ou normal."""
+    if getattr(pipe, "fort", False):
+        return MOUVEMENT_ETAPES, MOUVEMENT_CFG, 1.0
+    return (ETAPES, 1.0, 1.0) if rapide else (VACE_ETAPES_NORMALES, 5.0, 5.0)
+
+
 def generer_video(pipe, entree):
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -434,18 +450,19 @@ def generer_video(pipe, entree):
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
     photo = ImageOps.fit(photo, (largeur, hauteur), Image.LANCZOS)
 
+    etapes, g1, g2 = reglages(pipe)
     debut = time.time()
     images = pipe(
         image=photo,
-        **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), 1.0),
+        **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), max(g1, g2)),
         width=largeur,
         height=hauteur,
         num_frames=nombre_images(entree.get("duration", 5)),
-        num_inference_steps=ETAPES,
-        callback_on_step_end=suivi_etapes(ETAPES, f"{nombre_images(entree.get('duration', 5))} images"),
-        # La version rapide se passe du guidage classique : 1.0 sur les deux experts
-        guidance_scale=1.0,
-        guidance_scale_2=1.0,
+        num_inference_steps=etapes,
+        callback_on_step_end=suivi_etapes(etapes, f"{nombre_images(entree.get('duration', 5))} images"),
+        # La version rapide se passe du guidage classique (1.0) ; en mode fort, seul le premier expert est guidé
+        guidance_scale=g1,
+        guidance_scale_2=g2,
         generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
     ).frames[0]
     # Plan continu : la dernière image devient la photo de départ du clip suivant (un échec ici ne perd pas la vidéo)
@@ -507,20 +524,21 @@ def generer_vace(pipe, entree):
     gris = Image.new("RGB", (largeur, hauteur), (128, 128, 128))
     garde, cree = Image.new("L", (largeur, hauteur), 0), Image.new("L", (largeur, hauteur), 255)
 
+    etapes, g1, g2 = reglages(pipe, pipe.rapide)
     debut = time.time()
     images = pipe(
         video=[photo] + [gris] * (n - 1),
         mask=[garde] + [cree] * (n - 1),
         reference_images=references or None,
         conditioning_scale=VACE_FORCE,
-        **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), 1.0 if pipe.rapide else 5.0),
+        **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), max(g1, g2)),
         width=largeur,
         height=hauteur,
         num_frames=n,
-        num_inference_steps=ETAPES if pipe.rapide else VACE_ETAPES_NORMALES,
-        callback_on_step_end=suivi_etapes(ETAPES if pipe.rapide else VACE_ETAPES_NORMALES, f"{n} images, visage fidèle"),
-        guidance_scale=1.0 if pipe.rapide else 5.0,
-        guidance_scale_2=1.0 if pipe.rapide else 5.0,
+        num_inference_steps=etapes,
+        callback_on_step_end=suivi_etapes(etapes, f"{n} images, visage fidèle"),
+        guidance_scale=g1,
+        guidance_scale_2=g2,
         generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
     ).frames[0]
     return deposer_video(entree, images, time.time() - debut)
@@ -567,6 +585,9 @@ METIERS = {
     "video": (charger_wan, generer_video),
     "image": (charger_qwen, generer_image),
     "vace": (charger_vace, generer_vace),
+    # Mouvement fort : même modèle, premier expert sans LoRA rapide (voir MOUVEMENT_ETAPES)
+    "video-fort": (lambda: charger_wan(True), generer_video),
+    "vace-fort": (lambda: charger_vace(True), generer_vace),
 }
 EN_MEMOIRE = {"metier": None, "pipe": None}
 
@@ -579,6 +600,8 @@ def handler(job):
         entree = job["input"]
         commencer(job)
         metier = entree.get("mode", "video")
+        if entree.get("mouvement") == "fort" and MODE_LOCAL and f"{metier}-fort" in METIERS:
+            metier = f"{metier}-fort"
         if metier not in METIERS:
             return {"error": f"Métier inconnu : {metier}"}
         charger, generer = METIERS[metier]
@@ -587,9 +610,9 @@ def handler(job):
             EN_MEMOIRE["pipe"], EN_MEMOIRE["metier"] = None, None
             gc.collect()
             torch.cuda.empty_cache()
-            depot = {"video": MODELE, "vace": VACE_MODELE, "image": QWEN_MODELE}[metier]
+            depot = {"video": MODELE, "vace": VACE_MODELE, "image": QWEN_MODELE}[metier.removesuffix("-fort")]
             # Modèle absent du cache RunPod : il est téléchargé (long) ; sinon le serveur démarre en le lisant
-            if dans_cache(depot) or (metier == "video" and WAN_LOCAL and os.path.isfile(f"{WAN_LOCAL}/model_index.json")):
+            if dans_cache(depot) or (metier.startswith("video") and WAN_LOCAL and os.path.isfile(f"{WAN_LOCAL}/model_index.json")):
                 signaler("demarrage", None, f"chargement de {depot.split('/')[-1]} sur la carte graphique", forcer=True)
             else:
                 signaler("telechargement", None, f"téléchargement de {depot.split('/')[-1]}", forcer=True)
