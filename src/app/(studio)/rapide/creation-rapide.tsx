@@ -84,6 +84,9 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
   const [qualite, setQualite] = useState<"480" | "720">("720");
   const [nombre, setNombre] = useState<"1" | "2" | "4">("1");
+  // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
+  const [duree, setDuree] = useState<"5" | "8" | "10">("5");
+  const secondesClip = Number(duree);
   const [accord, setAccord] = useState(false);
   // Paroles : la personne dit ce texte pendant l'action (lip-sync posé sur le clip, vidéo avec sa voix)
   const [parler, setParler] = useState(false);
@@ -169,6 +172,7 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
         prompt,
         qualite,
         nombre: Number(nombre),
+        duree: secondesClip,
         modele: Boolean(modele),
         parole: avecDialogue
           ? { texte: texteDialogue, voixId: repliques[0].voixId, repliques }
@@ -245,7 +249,7 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
             onChange={(e) => setTexte(e.target.value)}
             rows={4}
             maxLength={1500}
-            placeholder="Une vidéo = 5 secondes, une seule prise : décrivez 1 ou 2 actions, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges."
+            placeholder={`Une vidéo = ${duree} secondes, une seule prise : décrivez ${secondesClip >= 8 ? "2 ou 3 actions, dans l'ordre" : "1 ou 2 actions"}, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges.`}
             className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
           />
         </div>
@@ -325,9 +329,9 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
                 </label>
               ))}
             </div>
-            {secondesDialogue > 5.5 && (
+            {secondesDialogue > secondesClip + 0.5 && (
               <p className="text-xs text-alerte">
-                Environ {Math.round(secondesDialogue)} secondes de dialogue pour une vidéo de 5 secondes : raccourcissez, sinon les
+                Environ {Math.round(secondesDialogue)} secondes de dialogue pour une vidéo de {secondesClip} secondes : raccourcissez, sinon les
                 gestes seront ralentis pour suivre les voix.
               </p>
             )}
@@ -340,7 +344,7 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
               onChange={(e) => setParole(e.target.value)}
               rows={2}
               maxLength={300}
-              placeholder="Ce que la personne dit pendant l'action (5 secondes ≈ 12 mots). Ex. : Tsy hiala aho raha tsy resy ianao !"
+              placeholder={`Ce que la personne dit pendant l'action (${secondesClip} secondes ≈ ${Math.round(secondesClip * MOTS_PAR_SECONDE)} mots). Ex. : Tsy hiala aho raha tsy resy ianao !`}
               className="resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
             />
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -365,9 +369,9 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
                 </select>
               </label>
             </div>
-            {secondes > 5.5 && (
+            {secondes > secondesClip + 0.5 && (
               <p className="text-xs text-alerte">
-                Environ {Math.round(secondes)} secondes de paroles pour une vidéo de 5 secondes : raccourcissez, sinon les gestes
+                Environ {Math.round(secondes)} secondes de paroles pour une vidéo de {secondesClip} secondes : raccourcissez, sinon les gestes
                 seront ralentis pour suivre la voix.
               </p>
             )}
@@ -386,6 +390,16 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
               ]}
               valeur={qualite}
               choisir={setQualite}
+            />
+            <Puces
+              titre="Durée"
+              options={[
+                { id: "5", libelle: "5 s" },
+                { id: "8", libelle: "8 s" },
+                { id: "10", libelle: "10 s" },
+              ]}
+              valeur={duree}
+              choisir={setDuree}
             />
             <Puces
               titre="Vidéos"
@@ -424,9 +438,16 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
       {erreur && <p className="text-sm text-alerte">{erreur}</p>}
       {modele && (
         <p className="text-xs text-sourdine">
-          Contrôle du mouvement : les personnes de la photo refont les gestes des 5 premières secondes de la vidéo modèle
+          Contrôle du mouvement : les personnes de la photo refont les gestes des {secondesClip} premières secondes de la vidéo modèle
           (moteur Visage fidèle, 480p). Filmez-la au téléphone, cadrée comme la photo, corps entiers visibles ; pour un
           combat, deux personnes qui miment l&apos;échange lentement et clairement suffisent.
+        </p>
+      )}
+      {secondesClip > 5 && (
+        <p className="text-xs text-sourdine">
+          Vidéo de {secondesClip} s en une seule prise : calcul environ {secondesClip === 8 ? "2" : "3"} fois plus long qu&apos;une
+          vidéo de 5 s ({qualite === "720" ? "en 720p, comptez jusqu'à une heure en mouvement fort" : "480p conseillé pour un essai"}).
+          Décrivez les actions dans l&apos;ordre où elles se passent.
         </p>
       )}
       {avecDialogue && (
