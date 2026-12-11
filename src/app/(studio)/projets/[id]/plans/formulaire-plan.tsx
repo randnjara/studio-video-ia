@@ -19,6 +19,8 @@ type PlanExistant = {
   intention: string;
   pose_debut: string;
   pose_fin: string;
+  // Absent tant que la migration 0022 n'est pas passée
+  qui_parle?: string | null;
 };
 
 // Modèle de consigne vidéo découpée seconde par seconde, en anglais (le modèle vidéo comprend surtout l'anglais)
@@ -139,6 +141,20 @@ export function FormulairePlan({
               <label className="etiquette" htmlFor={`fin-${suffixe}`}>Pose à la fin (raccord avec le plan suivant)</label>
               <input id={`fin-${suffixe}`} name="pose_fin" defaultValue={plan?.pose_fin} placeholder="Ex. : main posée sur la poitrine, regard à droite" className="champ text-sm" />
             </div>
+            {plan && "qui_parle" in plan && (
+              <div className="sm:col-span-2">
+                <label className="etiquette" htmlFor={`qui-parle-${suffixe}`}>Qui parle (photo avec plusieurs personnes)</label>
+                <select id={`qui-parle-${suffixe}`} name="qui_parle" defaultValue={plan.qui_parle ?? ""} className="champ text-sm">
+                  <option value="">Une seule personne à l&apos;image</option>
+                  <option value="gauche">La personne à gauche de l&apos;image</option>
+                  <option value="droite">La personne à droite de l&apos;image</option>
+                </select>
+                <p className="mt-1 text-xs text-sourdine">
+                  Le lip-sync ne fait bouger que la bouche de cette personne ; l&apos;autre écoute. Choisissez « Visage fidèle puis
+                  lip-sync » à l&apos;envoi.
+                </p>
+              </div>
+            )}
           </div>
           <datalist id="liste-cadrages">
             {CADRAGES.map((c) => (

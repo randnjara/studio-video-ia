@@ -574,6 +574,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         referenceUrls,
         audioUrl: lienSon?.data?.signedUrl,
         sourceVideoUrl: lienSource?.data?.signedUrl,
+        visage: quiParle((plan as { qui_parle?: string | null }).qui_parle),
         serveur,
       });
       // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait
@@ -784,3 +785,6 @@ export async function arreterEssais(supabase: SupabaseClient, projectId: string)
   }
   return { arretes: arretes.length, restants: restants.length };
 }
+
+// « gauche » / « droite » : la personne qui parle quand la photo du plan en montre plusieurs ; sinon null
+export const quiParle = (v: string | null | undefined): "gauche" | "droite" | null => (v === "gauche" || v === "droite" ? v : null);

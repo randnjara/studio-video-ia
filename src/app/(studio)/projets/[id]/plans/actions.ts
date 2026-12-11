@@ -8,7 +8,7 @@ import { journaliser } from "@/lib/journal";
 import { MOUVEMENT_PAR_DEFAUT } from "@/lib/libelles";
 import { segmentValide } from "@/lib/minutage";
 import { type RepliqueAudio, verifierLignesAudio } from "@/lib/audio-d-abord";
-import { demanderEssais, marquerEnProduction } from "@/lib/production";
+import { demanderEssais, marquerEnProduction, quiParle } from "@/lib/production";
 import { demanderPhotos, garderLieu, propagerPhoto, suivrePhotos } from "@/lib/photos";
 import { agrandirStockage, mettreAJourServeur } from "@/lib/runpod-admin";
 import { endpointDuMoteur, endpointLipsync, endpointPhoto, estMoteur, moteursDisponibles } from "@/lib/runpod";
@@ -134,6 +134,7 @@ export async function modifierPlan(projectId: string, sceneId: string, formData:
         voiceover_text: String(formData.get("voiceover_text") ?? "").trim(),
         image_description: String(formData.get("image_description") ?? "").trim(),
         ...fiche(formData),
+        ...(formData.has("qui_parle") ? { qui_parle: quiParle(String(formData.get("qui_parle"))) } : {}),
         consent_confirmed: formData.get("consent_confirmed") === "on",
         ...(photo ? { image_path: photo } : {}),
       })
@@ -458,6 +459,8 @@ export type LigneTableau = {
   pose_fin: string;
   duree: number | null;
   plan_continu?: number | null;
+  // Plusieurs personnes sur la photo : celle qui parle (migration 0022)
+  qui_parle?: "gauche" | "droite" | null;
   // Minutage du plan dans la voix off (secondes), pour la découpe du lip-sync
   debut?: number | null;
   fin?: number | null;
@@ -529,6 +532,13 @@ export async function importerTableau(projectId: string, lignesFichier: LigneTab
   // Base sans la migration 0016 : les plans sont créés sans regroupement
   if (error && avecPlan && /plan_continu/.test(error.message))
     ({ data: crees, error } = await supabase.from("scenes").insert(lignesBase).select("id, position"));
+  // Qui parle (photo à plusieurs personnes) : noté après coup, sans bloquer l'import si la migration 0022 manque
+  if (!error && lignes.some((l) => l.qui_parle))
+    await Promise.all(
+      (crees ?? [])
+        .filter((c) => lignes[c.position - debut]?.qui_parle)
+        .map((c) => supabase.from("scenes").update({ qui_parle: lignes[c.position - debut].qui_parle }).eq("id", c.id)),
+    );
   if (error) retour(projectId, "?erreur=import");
   // Minutage « debut » / « fin » du tableau : gardé dans un morceau de voix off encore à découper (fichier vide), pour que
   // « Découper la voix off » coupe exactement là où le tableau le dit

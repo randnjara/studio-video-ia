@@ -48,15 +48,48 @@ def _lisser(valeurs, a=LISSAGE):
     return retour
 
 
-def boites_visage(images):
-    """Boîte (x, y, l, h) du visage principal de chaque image, trous comblés et lissée ; None si jamais trouvé."""
+def detections(images):
+    """Visages trouvés dans chaque image : liste de boîtes (x, y, l, h)."""
     detecteur = cv2.CascadeClassifier(CASCADE)
-    brutes = []
+    sortie = []
     for image in images:
         gris = cv2.equalizeHist(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY))
-        mini = max(24, image.shape[1] // 10)
+        mini = max(24, min(image.shape[:2]) // 14)
         trouves = detecteur.detectMultiScale(gris, scaleFactor=1.1, minNeighbors=6, minSize=(mini, mini))
-        brutes.append(max(trouves, key=lambda b: b[2] * b[3]).astype(np.float64) if len(trouves) else None)
+        boites = [b.astype(np.float64) for b in trouves]
+        # Faux visages (motifs d'une casserole, d'un tissu) : bien plus petits que les vrais, écartés
+        grand = max((b[2] for b in boites), default=0)
+        sortie.append([b for b in boites if b[2] >= 0.6 * grand])
+    return sortie
+
+
+def _suivre(trouves, cote):
+    """Une boîte par image : la plus grande, ou (cote « gauche » / « droite ») le visage de ce côté, suivi d'image en
+    image (le plus proche du précédent) pour ne pas sauter sur l'autre personne."""
+    if not cote:
+        return [max(b, key=lambda x: x[2] * x[3]) if b else None for b in trouves]
+    plus = max(range(len(trouves)), key=lambda i: len(trouves[i]), default=None)
+    if plus is None or not trouves[plus]:
+        return [None] * len(trouves)
+    centre = lambda b: np.array([b[0] + b[2] / 2, b[1] + b[3] / 2])  # noqa: E731
+    depart = (min if cote == "gauche" else max)(trouves[plus], key=lambda b: centre(b)[0])
+    brutes = [None] * len(trouves)
+    brutes[plus] = depart
+    for ordre in (range(plus + 1, len(trouves)), range(plus - 1, -1, -1)):
+        ref = depart
+        for i in ordre:
+            if not trouves[i]:
+                continue
+            proche = min(trouves[i], key=lambda b: np.hypot(*(centre(b) - centre(ref))))
+            if np.hypot(*(centre(proche) - centre(ref))) < 0.6 * ref[2]:
+                brutes[i] = ref = proche
+    return brutes
+
+
+def boites_visage(images, cote=None, trouves=None):
+    """Boîte (x, y, l, h) du visage de chaque image (le principal, ou celui du côté « cote » quand plusieurs personnes
+    sont à l'image), trous comblés et lissée ; None si jamais trouvé."""
+    brutes = _suivre(trouves if trouves is not None else detections(images), cote)
     connues = [i for i, b in enumerate(brutes) if b is not None]
     if len(connues) < max(1, len(images) // 4):
         return None
@@ -128,14 +161,30 @@ def _egaliser(patch, ref, masque):
     return cv2.cvtColor(np.clip(a, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
 
 
-def incruster_bouche(lipsync, vace):
+def recadrage(boites, largeur, hauteur, rapport=0.75):
+    """Cadre fixe (x, y, l, h), portrait 3:4, autour du visage suivi sur tout le clip : la tête et le haut du buste d'une
+    seule personne, pour que le lip-sync ne voie qu'elle. Tailles paires, dans l'image."""
+    b = np.asarray(boites)
+    cx = float(np.median(b[:, 0] + b[:, 2] / 2))
+    haut = float(np.min(b[:, 1]))
+    taille = float(np.max(b[:, 3]))
+    h = min(hauteur, int(taille * 3.6)) // 2 * 2
+    l = min(largeur, int(h * rapport)) // 2 * 2
+    h = min(h, int(l / rapport) // 2 * 2)
+    x = int(np.clip(cx - l / 2, 0, largeur - l))
+    y = int(np.clip(haut - 0.35 * taille, 0, hauteur - h))
+    return x, y, l, h
+
+
+def incruster_bouche(lipsync, vace, cote=None, boites_vace=None):
     """Images du clip VACE (déjà recalées sur la voix, même nombre que lipsync, taille libre) avec le bas du visage
-    du lip-sync. Renvoie None si le visage n'est pas trouvé : l'appelant garde alors le lip-sync entier."""
+    du lip-sync (« cote » : visage de la personne qui parle quand elles sont plusieurs ; le lip-sync peut alors être
+    un recadrage sur elle, de taille différente). Renvoie None si le visage n'est pas trouvé : l'appelant garde alors le lip-sync entier."""
     n = min(len(lipsync), len(vace))
     if n == 0:
         return None
     lipsync, vace = list(lipsync[:n]), list(vace[:n])
-    bv_toutes = boites_visage(vace)
+    bv_toutes = boites_vace[:n] if boites_vace is not None else boites_visage(vace, cote)
     bl_toutes = boites_visage(lipsync)
     if bv_toutes is None or bl_toutes is None:
         return None
