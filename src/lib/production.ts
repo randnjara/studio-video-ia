@@ -372,6 +372,19 @@ export async function reprendreLotArrete(supabase: SupabaseClient, auteurId: str
 }
 
 // Inscrit un essai par plan dans la file (un seul appel). Renvoie le nombre inscrit, ou un code d'erreur.
+// Contrôle du mouvement : vidéo modèle du plan (« <projet>/mouvements/<plan>.mp4 »), sinon celle du projet
+// (« <projet>/mouvements/projet.mp4 », création rapide). Rangée dans le stockage : aucune colonne de plus.
+export const cheminVideoModele = (projectId: string, sceneId: string | null) =>
+  `${projectId}/mouvements/${sceneId ?? "projet"}.mp4`;
+async function videoModele(supabase: SupabaseClient, projectId: string, sceneId: string) {
+  const { data: fichiers } = await supabase.storage.from(BUCKET).list(`${projectId}/mouvements`, { limit: 1000 });
+  const noms = new Set((fichiers ?? []).map((f) => f.name));
+  const nom = noms.has(`${sceneId}.mp4`) ? `${sceneId}.mp4` : noms.has("projet.mp4") ? "projet.mp4" : null;
+  if (!nom) return undefined;
+  const { data } = await supabase.storage.from(BUCKET).createSignedUrl(`${projectId}/mouvements/${nom}`, 3 * 60 * 60);
+  return data?.signedUrl;
+}
+
 export async function demanderEssais(
   supabase: SupabaseClient,
   auteurId: string,
@@ -556,6 +569,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         departLipsync ? supabase.storage.from(BUCKET).createSignedUrl(departLipsync.chemin, 3 * 60 * 60) : Promise.resolve(null),
       ]);
       if (source && !lienSource?.data?.signedUrl) throw new Error("Clip Visage fidèle introuvable dans le stockage.");
+      const poseUrl = essai.moteur === "fidele-480" ? await videoModele(supabase, projectId, plan.id) : undefined;
       const referenceUrls = (liensVisages ?? []).map((l) => l.signedUrl).filter((u): u is string => Boolean(u));
       if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
       if (envoi && (envoi.error || !envoi.data)) throw new Error("Impossible de préparer l'envoi de la vidéo.");
@@ -580,6 +594,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         sourceVideoUrl: lienSource?.data?.signedUrl,
         visage: quiParle((plan as { qui_parle?: string | null }).qui_parle),
         departUrl: lienDepart?.data?.signedUrl,
+        poseUrl,
         serveur,
       });
       // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait

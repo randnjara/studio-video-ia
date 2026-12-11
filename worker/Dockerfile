@@ -20,6 +20,11 @@ RUN mkdir -p /app/modeles \
  && python3 -c "import urllib.request as u; \
 u.urlretrieve('https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth', '/app/modeles/realesr-general-x4v3.pth'); \
 u.urlretrieve('https://github.com/Fannovel16/ComfyUI-Frame-Interpolation/releases/download/models/rife47.pth', '/app/modeles/rife47.pth')"
-COPY handler.py amelioration.py rife_arch.py progression.py gpu.py ./
+# Contrôle du mouvement (voir pose.py) : DWPose, détecteur YOLOX et points du corps entier (poids yzd-v/DWPose, licence Apache 2.0)
+RUN mkdir -p /app/modeles/dwpose \
+ && python3 -c "import urllib.request as u; \
+u.urlretrieve('https://huggingface.co/yzd-v/DWPose/resolve/main/yolox_l.onnx', '/app/modeles/dwpose/yolox_l.onnx'); \
+u.urlretrieve('https://huggingface.co/yzd-v/DWPose/resolve/main/dw-ll_ucoco_384.onnx', '/app/modeles/dwpose/dw-ll_ucoco_384.onnx')"
+COPY handler.py amelioration.py rife_arch.py progression.py gpu.py pose.py ./
 
 CMD ["python3", "-u", "handler.py"]

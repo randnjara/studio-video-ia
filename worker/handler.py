@@ -523,11 +523,26 @@ def generer_vace(pipe, entree):
     ECONOMIE_VACE["active"] = n > IMAGES_ECONOMIE
     gris = Image.new("RGB", (largeur, hauteur), (128, 128, 128))
     garde, cree = Image.new("L", (largeur, hauteur), 0), Image.new("L", (largeur, hauteur), 255)
+    suite = [gris] * (n - 1)
+    # Contrôle du mouvement : les squelettes d'une vidéo modèle (DWPose) remplacent le gris ; VACE fait bouger les
+    # personnes de la photo exactement comme dans la vidéo modèle (combat, danse…)
+    if entree.get("pose_url"):
+        import pose
+
+        signaler("pose", None, "lecture des gestes de la vidéo modèle", forcer=True)
+        modele = os.path.join("/tmp", f"modele-{os.getpid()}.mp4")
+        with open(modele, "wb") as f:
+            f.write(requests.get(entree["pose_url"], timeout=300).content)
+        try:
+            squelettes = pose.poses_de_video(modele, n, (largeur, hauteur))
+        finally:
+            os.remove(modele)
+        suite = [Image.fromarray(s) for s in squelettes[1:]]
 
     etapes, g1, g2 = reglages(pipe, pipe.rapide)
     debut = time.time()
     images = pipe(
-        video=[photo] + [gris] * (n - 1),
+        video=[photo] + suite,
         mask=[garde] + [cree] * (n - 1),
         reference_images=references or None,
         conditioning_scale=VACE_FORCE,

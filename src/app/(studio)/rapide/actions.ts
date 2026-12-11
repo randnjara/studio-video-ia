@@ -39,7 +39,8 @@ export async function creerProjetRapide(titre: string, format: string): Promise<
 
 export async function lancerClipRapide(
   projectId: string,
-  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number },
+  // modele : une vidéo modèle a été déposée (« <projet>/mouvements/projet.mp4 ») ; ses gestes sont recopiés par VACE
+  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; modele?: boolean },
 ): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
@@ -47,7 +48,12 @@ export async function lancerClipRapide(
   if (!prompt) return { erreur: "Décrivez ce qui doit se passer dans la vidéo." };
   const disponibles = await moteursDisponibles();
   const voulu = p.qualite === "720" ? "eco-720" : "eco-480";
-  const moteur = disponibles.includes(voulu) ? voulu : disponibles.find((m) => m.startsWith("eco")) ?? disponibles[0];
+  if (p.modele && !disponibles.includes("fidele-480")) return { erreur: "Le serveur « Visage fidèle » (VACE) n'est pas prêt : il copie les gestes de la vidéo modèle." };
+  const moteur = p.modele
+    ? "fidele-480"
+    : disponibles.includes(voulu)
+      ? voulu
+      : (disponibles.find((m) => m.startsWith("eco")) ?? disponibles[0]);
   if (!moteur) return { erreur: "Aucun moteur vidéo disponible." };
   if ((await lireEtatFile(supabase, projectId)).serveurArrete) return { erreur: "Les générations sont en pause (page Clips)." };
   const serveur = await endpointDuMoteur(moteur);

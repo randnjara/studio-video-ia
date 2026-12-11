@@ -293,6 +293,8 @@ export async function lancerGeneration(p: {
   visage?: "gauche" | "droite" | null;
   // Lip-sync doublé sur VACE : dernière image du lip-sync du plan précédent, où ce plan doit commencer
   departUrl?: string;
+  // Contrôle du mouvement (« Visage fidèle ») : vidéo modèle dont les gestes sont recopiés (squelettes DWPose)
+  poseUrl?: string;
   serveur?: string;
 }): Promise<string> {
   const input =
@@ -340,6 +342,7 @@ export async function lancerGeneration(p: {
           upload_url: p.uploadUrl,
           ...(p.dernierePhoto ? { last_frame_path: p.dernierePhoto.chemin, last_frame_upload_url: p.dernierePhoto.uploadUrl } : {}),
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
+          ...(p.moteur === "fidele-480" && p.poseUrl ? { pose_url: p.poseUrl } : {}),
           // Combat, course, danse… : le serveur fait le mouvement sans LoRA rapide (plus long, mouvement bien plus vivant)
           ...(mouvementFort(p.prompt) ? { mouvement: "fort" } : {}),
           finitions: finitionsDe(p.moteur),
