@@ -6,6 +6,7 @@ import { finirCalage, finirTranscription, lancerWhisper, restaurerTableau } from
 import { journaliser } from "@/lib/journal";
 import { requireProfile } from "@/lib/session";
 import { finirLotDecoupage, lancerLotDecoupage } from "@/lib/voix-off";
+import { lancerCreation, suivreCreations } from "@/lib/voix-serveur";
 import { nomDuFichier, texteVoixOff } from "@/lib/voix-off-import";
 
 // Découpe de la voix off en un morceau par plan (lip-sync). Le navigateur enchaîne les lots : lancer, suivre, lancer…
@@ -91,4 +92,45 @@ export async function suivreTranscription(projectId: string, creationId: string,
   const r = await finirTranscription(supabase, profile.id, projectId, creationId, jobId);
   if ("etat" in r && r.etat === "terminee") revalidatePath(`/projets/${projectId}`, "layout");
   return r;
+}
+
+// Pas de voix off audio, seulement le script : la voix est créée par le serveur voix avec le texte de tous les plans,
+// dans l'ordre (une ligne par plan, d'où une petite pause entre deux plans). Ensuite, la page la choisit : les plans
+// sont calés dessus puis la voix est découpée, comme une voix off importée.
+export async function creerVoixDuScript(projectId: string, voixId: string, emotion = 0.5) {
+  const { supabase, profile } = await requireProfile();
+  const [{ data: plans }, { data: voix }] = await Promise.all([
+    supabase.from("scenes").select("voiceover_text").eq("project_id", projectId).order("position"),
+    supabase.from("voix").select("nom").eq("id", voixId).maybeSingle(),
+  ]);
+  const texte = (plans ?? [])
+    .map((p) => String(p.voiceover_text ?? "").trim())
+    .filter(Boolean)
+    .join("\n");
+  if (!texte) return { erreur: "Aucun plan n'a de texte de voix off : remplissez d'abord la colonne « voix » du tableau." };
+  if (texte.length > 20000) return { erreur: "Le script dépasse 20 000 caractères : créez la voix en plusieurs parties dans le studio voix." };
+  const r = await lancerCreation(supabase, profile.id, projectId, {
+    voixId,
+    texte,
+    emotion: Math.min(Math.max(Number(emotion) || 0.5, 0.25), 2),
+    nom: `Voix off du script${voix?.nom ? ` · ${voix.nom}` : ""}`,
+  });
+  if (!r.erreur) await journaliser(supabase, profile.id, "creation-voix", "projet", projectId, { source: "script" });
+  return r;
+}
+
+// Où en est la voix créée depuis le script
+export async function etatVoixDuScript(projectId: string, creationId: string) {
+  const { supabase } = await requireProfile();
+  await suivreCreations(supabase, projectId);
+  const { data } = await supabase
+    .from("voix_creations")
+    .select("status, error, duree_s")
+    .eq("id", creationId)
+    .eq("project_id", projectId)
+    .maybeSingle();
+  if (!data) return { etat: "echouee" as const, erreur: "Voix introuvable." };
+  if (data.status === "terminee") return { etat: "terminee" as const, duree: data.duree_s !== null ? Number(data.duree_s) : null };
+  if (data.status === "echouee" || data.status === "annulee") return { etat: "echouee" as const, erreur: data.error ?? "La voix n'a pas pu être créée." };
+  return { etat: "en_cours" as const };
 }

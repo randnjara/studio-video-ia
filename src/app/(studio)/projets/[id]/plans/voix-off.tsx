@@ -12,9 +12,11 @@ const DUREE_SUSPECTE_MAX = 20;
 const DUREE_SUSPECTE_MIN = 0.6;
 const estSuspect = (p: { apres: number; statut: string }) =>
   p.apres > DUREE_SUSPECTE_MAX || (p.apres < DUREE_SUSPECTE_MIN && p.statut !== "sans_parole");
-import { lancerCalage, lancerDecoupage, suivreCalage, suivreDecoupage } from "./voix-off-actions";
+import { creerVoixDuScript, etatVoixDuScript, lancerCalage, lancerDecoupage, suivreCalage, suivreDecoupage } from "./voix-off-actions";
 
 type Creation = { id: string; nom: string; duree: number | null };
+// Voix du catalogue, pour créer la voix off depuis le script
+export type VoixScript = { id: string; nom: string; langue: string; commercial: boolean };
 
 // Voix off → lip-sync : découpe la voix off du studio voix en un morceau par plan, puis envoie les plans au moteur
 // « Lip-sync (voix off) ». La bouche suit le morceau ; la vidéo sort muette et la voix d'origine va sur sa piste au montage.
@@ -32,6 +34,8 @@ export function VoixOffLipsync({
   auto,
   generer,
   revenir,
+  voixScript = [],
+  texteScript = false,
 }: {
   projectId: string;
   creations: Creation[];
@@ -47,6 +51,9 @@ export function VoixOffLipsync({
   generer: (formData: FormData) => Promise<void>;
   // Dernier tableau gardé avant un calage : un clic y revient (durées et prompts d'avant)
   revenir?: { action: () => Promise<void>; nom: string };
+  // Catalogue de voix (celles de la langue du script d'abord) et présence d'un texte de voix off dans les plans
+  voixScript?: VoixScript[];
+  texteScript?: boolean;
 }) {
   const router = useRouter();
   const [creation, setCreation] = useState(calePour ?? creations[0]?.id ?? "");
@@ -64,6 +71,27 @@ export function VoixOffLipsync({
   const [etat, setEtat] = useState<{ enCours: boolean; message: string; erreur?: boolean }>({ enCours: false, message: "" });
   const arret = useRef(false);
   const lance = useRef(false);
+  const [voixChoisie, setVoixChoisie] = useState(voixScript[0]?.id ?? "");
+
+  // Script seulement : le serveur voix dit le texte des plans, puis la voix est choisie ici (calage et découpe suivent)
+  async function creerDepuisScript() {
+    if (!voixChoisie || etat.enCours) return;
+    arret.current = false;
+    setEtat({ enCours: true, message: "🗣 Création de la voix off à partir du script (le serveur voix peut mettre une minute à démarrer)…" });
+    const r = await creerVoixDuScript(projectId, voixChoisie).catch(() => ({ erreur: "Connexion perdue.", id: undefined }));
+    if (r.erreur || !r.id) return setEtat({ enCours: false, message: r.erreur ?? "La voix n'a pas pu partir.", erreur: true });
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 4000));
+      if (arret.current) return setEtat({ enCours: false, message: "Suivi arrêté : la voix continue dans le studio voix." });
+      const s: Awaited<ReturnType<typeof etatVoixDuScript>> = await etatVoixDuScript(projectId, r.id).catch(() => ({ etat: "en_cours" as const }));
+      if (s.etat === "echouee") return setEtat({ enCours: false, message: s.erreur, erreur: true });
+      if (s.etat === "terminee") break;
+    }
+    // Voix prête : la choisir lance le calage des plans dessus, puis la découpe (voir l'effet plus bas)
+    setEtat({ enCours: false, message: "Voix off créée : calage des plans dessus…" });
+    setCreation(r.id);
+    router.refresh();
+  }
 
   // Cale les plans sur la voix off audio (Whisper), réécrit le tableau, puis découpe la voix aux temps réels
   async function caler(id: string) {
@@ -169,6 +197,35 @@ export function VoixOffLipsync({
           sans rien regénérer).
         </p>
       </div>
+      {/* Pas d'audio, seulement le script : la voix off est créée à partir du texte des plans, puis calée et découpée */}
+      {texteScript && voixScript.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border border-ligne p-3">
+          <p className="text-sm font-semibold">📝 Pas de voix off audio ? Créez-la à partir du script</p>
+          <p className="text-xs text-sourdine">
+            Le texte de voix off de tous les plans est dit par la voix choisie, puis les plans sont calés dessus et la voix est découpée
+            (un morceau par plan) : le lip-sync et « Visage fidèle puis lip-sync » peuvent ensuite partir.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex min-w-48 flex-1 flex-col gap-1">
+              <span className="etiquette mb-0">Voix</span>
+              <select className="champ" value={voixChoisie} onChange={(e) => setVoixChoisie(e.target.value)} disabled={etat.enCours}>
+                {voixScript.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.nom}
+                    {v.commercial ? "" : " (usage non commercial)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className={creations.length === 0 ? "bouton" : "bouton-discret"} disabled={etat.enCours || !voixChoisie} onClick={() => void creerDepuisScript()}>
+              🗣 Créer la voix off depuis le script
+            </button>
+          </div>
+          {!voixScript.find((v) => v.id === voixChoisie)?.commercial && (
+            <p className="text-xs text-alerte">⚠ Cette voix est sous licence non commerciale : à éviter pour une publicité ou un film vendu.</p>
+          )}
+        </div>
+      )}
       {/* Toujours visible : une voix off déjà finie (ElevenLabs, micro…) s'importe telle quelle et est choisie aussitôt */}
       <ImportVoixOff
         projectId={projectId}
@@ -177,9 +234,10 @@ export function VoixOffLipsync({
           router.refresh();
         }}
       />
-      {creations.length === 0 ? (
+      {creations.length === 0 && !creation ? (
         <p className="text-sm text-sourdine">
-          Importez la voix off ci-dessus, ou créez-la dans le{" "}
+          {etat.message && <span className={etat.erreur ? "message-erreur block" : "block"}>{etat.message}</span>}
+          Importez la voix off ci-dessus, créez-la depuis le script, ou dans le{" "}
           <a href={`/projets/${projectId}/voix`} className="lien">
             studio voix
           </a>

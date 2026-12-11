@@ -47,7 +47,7 @@ export async function lancerCreation(
   auteurId: string,
   projectId: string,
   p: { voixId: string; texte: string; emotion: number; nom: string; sourcePath?: string },
-): Promise<{ erreur: string | null }> {
+): Promise<{ erreur: string | null; id?: string }> {
   const [{ data: voix }, { serveur, arrete }] = await Promise.all([
     supabase.from("voix").select(CHAMPS_VOIX).eq("id", p.voixId).maybeSingle<Voix>(),
     lireServeurVoix(supabase),
@@ -109,7 +109,7 @@ export async function lancerCreation(
       uploadUrl: envoi.signedUrl,
     });
     await supabase.from("voix_creations").update({ runpod_job_id: jobId }).eq("id", creation.id);
-    return { erreur: null };
+    return { erreur: null, id: creation.id };
   } catch (e) {
     await supabase
       .from("voix_creations")

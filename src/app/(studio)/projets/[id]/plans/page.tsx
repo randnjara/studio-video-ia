@@ -32,7 +32,8 @@ import { CopierVerification } from "./copier-verification";
 import { SuiviPhotos } from "./suivi-photos";
 import { RemplacerPhoto } from "./remplacer-photo";
 import { ControleFile } from "../controle-file";
-import { VoixOffLipsync } from "./voix-off";
+import { VoixOffLipsync, type VoixScript } from "./voix-off";
+import { langueDuTexte } from "@/lib/langue-texte";
 import { FriseTravail } from "@/components/frise-travail";
 import { revenirAuTableau } from "./voix-off-actions";
 import { promptARefaire } from "@/lib/calage";
@@ -98,6 +99,8 @@ const ERREURS: Record<string, string> = {
   "sans-prompt": "Décrivez le mouvement voulu avant de générer.",
   "sans-accord": "Cochez la case d'accord des personnes photographiées avant de générer.",
   "sans-voix": "Lip-sync : aucun plan choisi n'a son morceau de voix off. Cliquez d'abord « Découper la voix off ».",
+  "sans-voix-off":
+    "« Visage fidèle puis lip-sync » : aucun plan choisi n'a encore sa voix off, rien n'est parti. Dans « Voix off et lip-sync », importez la voix off ou cliquez « Créer la voix off depuis le script », puis relancez.",
   budget: "Une limite de calcul du mois bloque la génération. Le responsable peut la retirer dans « Équipe ».",
   essai: "La génération n'a pas pu démarrer. Réessayez.",
   import: "Les plans n'ont pas pu être créés. Réessayez.",
@@ -160,6 +163,16 @@ export default async function PagePlans({
   ]);
   const plans = (data ?? []) as Plan[];
   const refs = (refsLues ?? []) as Ref[];
+  // Langue du script (la colonne « voice_language » n'est jamais remplie) : calage et voix proposée par défaut
+  const texteDuScript = plans.map((p) => p.voiceover_text ?? "").join(" ");
+  const langueScript = langueDuTexte(texteDuScript);
+  const { data: catalogue } = await supabase.from("voix").select("id, nom, langue, usage_commercial, par_defaut, reference_path").order("nom");
+  // Voix de la langue du script d'abord (voix des personnes, puis libres d'usage commercial), puis les autres
+  const rang = (v: { langue: string; usage_commercial: boolean; reference_path: string | null }) =>
+    (v.langue.slice(0, 2) === langueScript ? 0 : 4) + (v.reference_path ? 0 : 1) + (v.usage_commercial ? 0 : 2);
+  const voixScript: VoixScript[] = [...(catalogue ?? [])]
+    .sort((a, b) => rang(a) - rang(b) || a.nom.localeCompare(b.nom))
+    .map((v) => ({ id: v.id, nom: v.nom, langue: v.langue, commercial: Boolean(v.usage_commercial) }));
   // Dernière demande de photo de chaque plan
   const dernierePhoto = (p: Plan) =>
     [...p.photos].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] as Photo | undefined;
@@ -448,7 +461,9 @@ export default async function PagePlans({
           nbMinutes={plans.filter((p) => p.voice_clips?.some((v) => v.debut_s !== null)).length}
           calePour={calePour}
           dejaCales={[...new Set(listeVersions.flatMap((v) => (v.data.calage ? [v.data.calage.voix_creation_id] : [])))]}
-          langueParDefaut="mg"
+          langueParDefaut={langueScript}
+          voixScript={voixScript}
+          texteScript={texteDuScript.trim().length > 0}
           minutage={minuter(
             plans.map((p) => {
               const m = p.voice_clips?.find((v) => v.debut_s !== null);

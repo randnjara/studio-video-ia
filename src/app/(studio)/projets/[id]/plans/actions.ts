@@ -239,6 +239,17 @@ export async function envoyerALaGeneration(projectId: string, formData: FormData
     return tous ? enDeuxTemps || !essais.some(reussi) : choisis.has(s.id);
   });
   if (aLancer.length === 0) retour(projectId, "?erreur=selection-vide");
+  // « Visage fidèle puis lip-sync » sans aucun morceau de voix off : seuls les clips VACE partaient, sans prévenir
+  if (demande === VACE_PUIS_LIPSYNC) {
+    const { data: morceaux } = await supabase
+      .from("voice_clips")
+      .select("scene_id")
+      .in("scene_id", aLancer.map((s) => s.id))
+      .neq("audio_path", "")
+      .not("audio_path", "is", null)
+      .not("duration_s", "is", null);
+    if (!morceaux?.length) retour(projectId, "?erreur=sans-voix-off#voix-off");
+  }
 
   // Les essais sont inscrits dans la file ; la page Clips les envoie quelques-uns à la fois (limite d'appels de
   // Cloudflare) et RunPod les traite en parallèle

@@ -1,5 +1,7 @@
 "use client";
 
+import { langueDuTexte } from "@/lib/langue-texte";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -80,8 +82,10 @@ export function Studio({
   serveurPret: boolean;
 }) {
   const router = useRouter();
-  const malgache = voix.find((v) => v.langue === "mg") ?? voix[0];
-  const [voixId, setVoixId] = useState(malgache?.id ?? "");
+  // Voix proposée : une voix de la langue du script (malgache si les plans n'ont pas encore de texte)
+  const langue = langueDuTexte(plans.map((p) => p.texte).join(" "));
+  const proposee = voix.find((v) => v.langue.slice(0, 2) === langue && v.usage_commercial) ?? voix.find((v) => v.langue.slice(0, 2) === langue) ?? voix[0];
+  const [voixId, setVoixId] = useState(proposee?.id ?? "");
   const [texte, setTexte] = useState("");
   const [nom, setNom] = useState("");
   const [emotion, setEmotion] = useState(0.5);
