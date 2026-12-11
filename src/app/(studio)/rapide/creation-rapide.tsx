@@ -1,0 +1,203 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { envoyerPhoto } from "@/lib/envoi-photo";
+import { creerProjetRapide, lancerClipRapide } from "./actions";
+
+// Boutons qui complètent la phrase en anglais (le modèle vidéo comprend surtout l'anglais). « Action / combat » et
+// « Danse » font partir le clip en mouvement fort (voir risques.ts : mouvementFort).
+const MOUVEMENTS = [
+  { id: "naturel", libelle: "Naturel", texte: "" },
+  {
+    id: "action",
+    libelle: "Action / combat",
+    texte:
+      "dynamic martial arts fight choreography, fast powerful punches and kicks, quick dodges and blocks, full bodies visible, realistic weight and momentum",
+  },
+  { id: "danse", libelle: "Danse", texte: "energetic dance, full body moving to the rhythm, fluid spins and steps, full body visible" },
+  { id: "course", libelle: "Course", texte: "running fast, dynamic sprint, arms and legs pumping, hair and clothes moving with speed" },
+  { id: "doux", libelle: "Doux", texte: "slow gentle natural movement, calm breathing, subtle expressions" },
+] as const;
+const CAMERAS = [
+  { id: "auto", libelle: "Auto", texte: "" },
+  { id: "fixe", libelle: "Fixe", texte: "static camera, locked-off shot" },
+  { id: "avance", libelle: "Avance", texte: "slow camera push-in" },
+  { id: "suit", libelle: "Suit l'action", texte: "handheld tracking camera following the action" },
+  { id: "tourne", libelle: "Tourne autour", texte: "camera slowly orbits around the subject" },
+] as const;
+const FORMATS = [
+  { id: "16:9", libelle: "16:9" },
+  { id: "9:16", libelle: "9:16" },
+  { id: "1:1", libelle: "1:1" },
+] as const;
+
+function Puces<T extends string>({
+  titre,
+  options,
+  valeur,
+  choisir,
+}: {
+  titre: string;
+  options: readonly { id: T; libelle: string }[];
+  valeur: T;
+  choisir: (v: T) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-xs font-semibold text-sourdine">{titre}</span>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          onClick={() => choisir(o.id)}
+          className={`rounded-full border px-3 py-1 text-sm transition ${
+            valeur === o.id ? "border-accent bg-accent text-accent-texte" : "border-ligne hover:border-accent"
+          }`}
+        >
+          {o.libelle}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function CreationRapide() {
+  const router = useRouter();
+  const entree = useRef<HTMLInputElement>(null);
+  const [fichier, setFichier] = useState<File | null>(null);
+  const [apercu, setApercu] = useState<string | null>(null);
+  const [texte, setTexte] = useState("");
+  const [mouvement, setMouvement] = useState<(typeof MOUVEMENTS)[number]["id"]>("naturel");
+  const [camera, setCamera] = useState<(typeof CAMERAS)[number]["id"]>("auto");
+  const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
+  const [qualite, setQualite] = useState<"480" | "720">("720");
+  const [nombre, setNombre] = useState<"1" | "2" | "4">("1");
+  const [accord, setAccord] = useState(false);
+  const [etape, setEtape] = useState<string | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  const choisirPhoto = (f: File | null | undefined) => {
+    if (!f || !f.type.startsWith("image/")) return;
+    setFichier(f);
+    setApercu(URL.createObjectURL(f));
+    // Le format suit la photo : portrait → 9:16, paysage → 16:9, carrée → 1:1
+    const img = new Image();
+    img.onload = () => {
+      const r = img.width / img.height;
+      setFormat(r > 1.2 ? "16:9" : r < 0.83 ? "9:16" : "1:1");
+    };
+    img.src = URL.createObjectURL(f);
+  };
+
+  const prompt = [texte.trim(), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
+    .filter(Boolean)
+    .join(", ");
+  const pret = Boolean(fichier && texte.trim() && accord && !etape);
+
+  async function creer() {
+    if (!fichier || !pret) return;
+    setErreur(null);
+    try {
+      setEtape("Création du projet…");
+      const projet = await creerProjetRapide(texte.trim().split(/\s+/).slice(0, 6).join(" "), format);
+      if ("erreur" in projet) throw new Error(projet.erreur);
+      setEtape("Envoi de la photo…");
+      const photo = await envoyerPhoto(projet.id, fichier);
+      setEtape("Lancement de la vidéo…");
+      const r = await lancerClipRapide(projet.id, { photo, prompt, qualite, nombre: Number(nombre) });
+      if ("erreur" in r) throw new Error(r.erreur);
+      router.push(`/projets/${projet.id}/clips?lances=${nombre}`);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
+      setEtape(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div
+        className="carte flex flex-col gap-3 border-2 border-ligne focus-within:border-accent"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          choisirPhoto(e.dataTransfer.files?.[0]);
+        }}
+      >
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={() => entree.current?.click()}
+            className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-dashed border-ligne text-3xl text-sourdine hover:border-accent"
+            title="Ajouter la photo de départ"
+          >
+            {apercu ? <img src={apercu} alt="Photo de départ" className="size-full object-cover" /> : "+"}
+          </button>
+          <input
+            ref={entree}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => choisirPhoto(e.target.files?.[0])}
+          />
+          <textarea
+            value={texte}
+            onChange={(e) => setTexte(e.target.value)}
+            rows={4}
+            maxLength={1500}
+            placeholder="Décrivez ce qui se passe, de préférence en anglais ou en français. Ex. : A young woman in a red kimono fights a tall man in a temple courtyard, she dodges his punch and strikes back with a spinning kick."
+            className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
+          />
+        </div>
+        <div className="flex flex-col gap-2 border-t border-ligne pt-3">
+          <Puces titre="Mouvement" options={MOUVEMENTS} valeur={mouvement} choisir={setMouvement} />
+          <Puces titre="Caméra" options={CAMERAS} valeur={camera} choisir={setCamera} />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Puces titre="Format" options={FORMATS} valeur={format} choisir={setFormat} />
+            <Puces
+              titre="Qualité"
+              options={[
+                { id: "480", libelle: "480p rapide" },
+                { id: "720", libelle: "720p" },
+              ]}
+              valeur={qualite}
+              choisir={setQualite}
+            />
+            <Puces
+              titre="Vidéos"
+              options={[
+                { id: "1", libelle: "×1" },
+                { id: "2", libelle: "×2" },
+                { id: "4", libelle: "×4" },
+              ]}
+              valeur={nombre}
+              choisir={setNombre}
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ligne pt-3">
+          <label className="flex items-center gap-2 text-xs text-sourdine">
+            <input type="checkbox" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
+            J&apos;ai le droit d&apos;utiliser cette photo et l&apos;accord des personnes visibles.
+          </label>
+          <button type="button" onClick={creer} disabled={!pret} className="bouton px-6 py-2 text-base disabled:opacity-40">
+            {etape ?? "Créer la vidéo ▶"}
+          </button>
+        </div>
+      </div>
+      {erreur && <p className="text-sm text-alerte">{erreur}</p>}
+      {(mouvement === "action" || mouvement === "danse" || mouvement === "course") && (
+        <p className="text-xs text-sourdine">
+          Mouvement fort : calcul 3 à 4 fois plus long, pour des gestes vifs sans bras ni jambes qui disparaissent. Pour un
+          combat, une photo où les deux corps sont entiers donne le meilleur résultat.
+        </p>
+      )}
+      {prompt && (
+        <details className="text-xs text-sourdine">
+          <summary className="cursor-pointer">Texte envoyé au modèle</summary>
+          <p className="mt-1">{prompt}</p>
+        </details>
+      )}
+    </div>
+  );
+}
