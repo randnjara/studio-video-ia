@@ -8,6 +8,7 @@ export default async function StudioLayout({ children }: { children: React.React
   const { profile } = await requireProfile();
 
   const entrees: Entree[] = [
+    { href: "/rapide", libelle: "Création rapide", icone: "⚡" },
     { href: "/", libelle: "Projets", icone: "🎬" },
     { href: "/voix", libelle: "Voix", icone: "🎙" },
     { href: "/historique", libelle: "Historique", icone: "🧾" },
