@@ -1,6 +1,7 @@
 // Prévention des risques (lip-sync) : détection des plans à risque avec score et raison, et correction automatique
 // proposée de prompt_video. Lancer : npm run test:lipsync
 import { corrigerPrompt, raisonsPlan, REGLES_RISQUES, risquesPlans, type PlanRisque } from "../src/lib/risques.ts";
+import assert from "node:assert/strict";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -57,3 +58,14 @@ vrai(liste.length === 2 && liste[0].id === "p3" && liste[0].niveau === "élevé"
 vrai(liste[1].id === "p2" && liste[1].score === 5 && liste[1].raisons.some((r) => r.texte.startsWith("R7")), "p2 : rire + parole");
 vrai(REGLES_RISQUES.includes("R7") && REGLES_RISQUES.includes("15°"), "règles complètes");
 console.log(`risques : 7 règles détectées, corrections sans risque restant (p3 score ${liste[0].score}) · OK`);
+
+// Plans d'action : détectés, pas de risque « geste rapide », gestes vifs gardés par la correction
+{
+  const { mouvementFort, corrigerPrompt, raisonsPlan } = await import("../src/lib/risques.ts");
+  const combat = "Static wide shot. 0-1s: guard stance. 1-2s: he quickly throws a right punch, she dodges and kicks back.";
+  assert.ok(mouvementFort(combat) && mouvementFort("elle court sur la plage") && !mouvementFort("she smiles and nods slowly"));
+  assert.ok(!raisonsPlan({ id: "a", motion_prompt: combat }, undefined, false).some((r) => r.code === "geste-rapide"));
+  assert.ok((corrigerPrompt(combat, false) ?? combat).includes("quickly"));
+  assert.ok(raisonsPlan({ id: "b", motion_prompt: "she quickly raises her hand" }, undefined, false).some((r) => r.code === "geste-rapide"));
+  console.log("plans d'action (mouvement fort) · OK");
+}

@@ -2,6 +2,12 @@
 // règles données à l'assistant (tableau et vérification), détection des plans à risque avec un score et la raison, et
 // correction automatique proposée de « prompt_video ». Aucun appel extérieur, aucun import : testable seul.
 
+// Plan d'action (combat, course, saut, danse…) : le mouvement fort y est voulu. Le serveur vidéo passe alors en
+// « mouvement fort » (premier expert sans LoRA rapide), et les règles anti-gestes rapides ne s'y appliquent pas.
+const ACTION =
+  /\b(fight\w*|punch\w*|kick\w*|strik(e|es|ing)|blocks?|blocking|dodg\w*|duel\w*|combat|sword\w*|spar\w*|wrestl\w*|grapple\w*|tackl\w*|attack\w*|parr(y|ies|ying)|uppercut|jab\w*|run(s|ning)?|sprint\w*|chas(e|es|ing)|jump\w*|leap\w*|flip\w*|somersault\w*|cartwheel\w*|danc(e|es|ing)|spins? around|twirl\w*|falls? (to|on) the (ground|floor)|rolls? on the (ground|floor)|bagarre|se battent|combat|coup de (poing|pied)|frappe|esquive|court|cours(e|ent)|saute|danse|lutte|poursuite)\b/i;
+export const mouvementFort = (prompt: string | null | undefined) => ACTION.test(prompt ?? "");
+
 export type PlanRisque = {
   id: string;
   motion_prompt: string;
@@ -170,8 +176,10 @@ export function raisonsPlan(p: PlanRisque, precedent: PlanRisque | undefined, li
   };
   const anglais = p.motion_prompt ?? "";
   const francais = [p.pose_debut, p.pose_fin, p.intention].filter(Boolean).join(" · ");
+  const action = mouvementFort(anglais);
   for (const r of REGLES) {
     if (r.lipsyncSeulement && !lipsync) continue;
+    if (action && r.code === "geste-rapide") continue; // le mouvement fort est voulu dans un plan d'action
     if (r.motif.test(r.francais ? francais : anglais)) ajouter(r.code, r.texte, r.poids);
   }
   const arc = anglais.match(ARC_CHIFFRE);
@@ -232,7 +240,9 @@ const nettoyer = (t: string) =>
 // prompt_video corrigé, ou null si rien n'est à changer
 export function corrigerPrompt(prompt: string, lipsync: boolean): string | null {
   let t = prompt;
-  for (const [motif, remplace] of [...REECRITURES, ...(lipsync ? REECRITURES_LIPSYNC : [])]) t = t.replace(motif, remplace);
+  // Plan d'action : les gestes rapides et amples y sont voulus, ils ne sont pas calmés
+  const calmes = mouvementFort(prompt) ? REECRITURES.filter(([m]) => !/quickly|sweeping\) gesture/.test(m.source)) : REECRITURES;
+  for (const [motif, remplace] of [...calmes, ...(lipsync ? REECRITURES_LIPSYNC : [])]) t = t.replace(motif, remplace);
   t = nettoyer(t);
   return t !== prompt.trim() ? t : null;
 }

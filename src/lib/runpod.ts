@@ -1,3 +1,4 @@
+import { mouvementFort } from "@/lib/risques";
 import "server-only";
 import { cache } from "react";
 import { getClient } from "@/lib/session";
@@ -130,6 +131,10 @@ const TAILLES: Record<string, string> = {
 };
 
 // Le modèle comprend surtout l'anglais
+// Plans d'action : le mouvement vif est voulu ; ce qui rate, ce sont les membres qui disparaissent ou se mélangent
+export const PROMPT_NEGATIF_ACTION =
+  "blurry, distorted, text, watermark, deformed face, deformed hands, extra fingers, extra limbs, missing limbs, disappearing arms, disappearing legs, merged bodies, fused bodies, limbs passing through bodies, floating, frozen pose, static frame, slow motion, morphing face, changing clothes, flickering, low quality";
+
 export const PROMPT_NEGATIF =
   "blurry, distorted, text, watermark, deformed face, deformed hands, extra fingers, static frame, oversaturated, low quality, morphing face, shifting facial features, changing hair colour, younger face, flickering, jitter, sudden movements, fast hand movements, motion blur, blurry hands";
 
@@ -326,7 +331,7 @@ export async function lancerGeneration(p: {
       : {
           prompt: p.prompt,
           image_url: p.imageUrl,
-          negative_prompt: PROMPT_NEGATIF,
+          negative_prompt: mouvementFort(p.prompt) ? PROMPT_NEGATIF_ACTION : PROMPT_NEGATIF,
           resolution: p.moteur === "eco-720" ? "720p" : "480p",
           format: p.format,
           duration: p.duree,
@@ -335,6 +340,8 @@ export async function lancerGeneration(p: {
           upload_url: p.uploadUrl,
           ...(p.dernierePhoto ? { last_frame_path: p.dernierePhoto.chemin, last_frame_upload_url: p.dernierePhoto.uploadUrl } : {}),
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
+          // Combat, course, danse… : le serveur fait le mouvement sans LoRA rapide (plus long, mouvement bien plus vivant)
+          ...(mouvementFort(p.prompt) ? { mouvement: "fort" } : {}),
           finitions: finitionsDe(p.moteur),
         };
   // Notre serveur : RunPod coupe lui-même un calcul bloqué, même page fermée (le service tout prêt a ses propres limites)
