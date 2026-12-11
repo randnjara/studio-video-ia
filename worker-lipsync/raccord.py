@@ -98,3 +98,45 @@ def raccorder(images, chemin_source, nombre):
         return images
     images = list(images)[:nombre]
     return fondre_fin(corriger_couleurs(images, source), source)
+
+
+def lire_natif(chemin):
+    """Images RGB uint8 d'une vidéo, à sa taille d'origine."""
+    capture = cv2.VideoCapture(chemin)
+    images = []
+    while True:
+        ok, image = capture.read()
+        if not ok:
+            break
+        images.append(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+    capture.release()
+    return images
+
+
+def doubler_sur_source(images, chemin_source, nombre):
+    """Plan final d'un lip-sync doublé sur un clip VACE : les images du clip VACE (gestes, corps, décor, raccords
+    avec les plans voisins), recalées sur la durée de la voix et gardées à leur netteté d'origine, avec le bas du
+    visage du lip-sync (voir bouche.py). Visage introuvable : ancien raccord (lip-sync entier, couleurs et fin)."""
+    from bouche import incruster_bouche, recaler
+
+    images = list(images)[:nombre]
+    if not images:
+        return images
+    source = lire_natif(chemin_source)
+    if not source:
+        return images
+    hauteur, largeur = images[0].shape[:2]
+    # Cadre du lip-sync, à la plus grande taille que permet le clip VACE (tailles paires pour l'encodeur)
+    f = max(1.0, min(source[0].shape[1] / largeur, source[0].shape[0] / hauteur))
+    lg, ht = int(largeur * f) // 2 * 2, int(hauteur * f) // 2 * 2
+    vace = [recadrer(im, lg, ht) for im in recaler(source, len(images))]
+    petites = [recadrer(im, largeur, hauteur) for im in vace]
+    lip = corriger_couleurs(images, petites)
+    if (lg, ht) != (largeur, hauteur):
+        lip = [cv2.resize(im, (lg, ht), interpolation=cv2.INTER_CUBIC) for im in lip]
+    final = incruster_bouche(lip, vace)
+    if final is None:
+        print("Visage introuvable dans le clip : lip-sync entier gardé")
+        return fondre_fin(corriger_couleurs(images, lire_images(chemin_source, largeur, hauteur)), lire_images(chemin_source, largeur, hauteur))
+    return final
+
