@@ -39,11 +39,14 @@ export async function creerProjetRapide(titre: string, format: string): Promise<
   return { id: data.id };
 }
 
+// Dialogue à deux dans le même plan : chaque réplique avec la voix et le côté de l'image de la personne qui la dit
+export type RepliqueRapide = { texte: string; voixId: string; personne: "gauche" | "droite" };
+
 export async function lancerClipRapide(
   projectId: string,
   // modele : une vidéo modèle a été déposée (« <projet>/mouvements/projet.mp4 ») ; ses gestes sont recopiés par VACE
   // parole : ce que la personne dit pendant l'action, avec quelle voix (lip-sync posé sur le clip d'action)
-  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; modele?: boolean; parole?: { texte: string; voixId: string } },
+  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; modele?: boolean; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
 ): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
@@ -67,7 +70,17 @@ export async function lancerClipRapide(
   // Paroles : la voix part tout de suite (serveur voix), en même temps que le clip d'action
   let voixCreation: string | null = null;
   if (parole && p.parole) {
-    const r = await lancerCreation(supabase, profile.id, projectId, { voixId: p.parole.voixId, texte: parole, emotion: 0.5, nom: "Création rapide" });
+    const repliques = (p.parole.repliques ?? [])
+      .map((r) => ({ texte: r.texte.trim().slice(0, 300), voixId: r.voixId, personne: r.personne === "droite" ? "droite" : "gauche" }))
+      .filter((r) => r.texte && r.voixId)
+      .slice(0, 12);
+    const r = await lancerCreation(supabase, profile.id, projectId, {
+      voixId: repliques[0]?.voixId ?? p.parole.voixId,
+      texte: parole,
+      emotion: 0.5,
+      nom: repliques.length ? "Création rapide · dialogue" : "Création rapide",
+      ...(repliques.length ? { repliques } : {}),
+    });
     if (r.erreur || !r.id) return { erreur: `Voix : ${r.erreur ?? "création impossible."}` };
     voixCreation = r.id;
   }

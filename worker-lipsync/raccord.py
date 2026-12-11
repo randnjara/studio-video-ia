@@ -159,3 +159,31 @@ def poser_depart(chemin_source, chemin_image, sortie, nombre=3):
     images = [depart] * min(nombre, len(source)) + source[nombre:]
     ecrire_mp4_muet(iter(images), len(images), largeur // 2 * 2, hauteur // 2 * 2, sortie, qualite=12)
     return sortie
+
+
+def bouche_seule(images, chemin_source, nombre, cote=None, cadre=None):
+    """« Création rapide » avec paroles : le clip d'action garde TOUTES ses images (gestes, coups, décor) ; seul le bas
+    du visage de la personne qui parle vient du lip-sync (« cote » / « cadre » : elle a été recadrée quand elles sont
+    plusieurs). Visage introuvable ou mal aligné : le clip d'action est gardé tel quel, jamais les gestes inventés par
+    le lip-sync."""
+    from bouche import boites_visage, incruster_bouche, recaler
+
+    source = lire_natif(chemin_source)
+    if not source:
+        return list(images)[:nombre]
+    H, W = source[0].shape[:2]
+    action = [im[: H // 2 * 2, : W // 2 * 2] for im in recaler(source, nombre)]
+    images = list(images)[:nombre]
+    if not images:
+        return action
+    hauteur, largeur = images[0].shape[:2]
+    if cadre:
+        x, y, l, h = cadre
+        petites = [recadrer(im[y : y + h, x : x + l], largeur, hauteur) for im in action]
+    else:
+        petites = [recadrer(im, largeur, hauteur) for im in action]
+    final = incruster_bouche(corriger_couleurs(images, petites), action, cote, boites_visage(action, cote))
+    if final is None:
+        print(f"Bouche non posée ({cote or 'visage principal'}) : clip d'action gardé tel quel")
+        return action
+    return final

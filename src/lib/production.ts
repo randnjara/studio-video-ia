@@ -6,7 +6,7 @@ import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
 import { modeLocal } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
-import { type EssaiDuPlan, clipADoubler, clipAParler, departDuLipsync } from "@/lib/source-lipsync";
+import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
 import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
@@ -485,12 +485,12 @@ async function voixDeLaParole(
   projectId: string,
   son: SonLipsync,
   suivi: { voixSuivies: boolean },
-): Promise<"attendre" | { erreur: string } | { ok: true }> {
+): Promise<"attendre" | { erreur: string } | { ok: true; parties?: PartieDialogue[] }> {
   if (!son.voice_clip_id) return { erreur: "Ce clip n'a pas de voix." };
   const { data: morceau } = await supabase.from("voice_clips").select("voix_creation_id").eq("id", son.voice_clip_id).maybeSingle();
   if (!morceau?.voix_creation_id) return { erreur: "La voix de ce clip a été supprimée." };
   const lire = () =>
-    supabase.from("voix_creations").select("status, audio_path, duree_s, error").eq("id", morceau.voix_creation_id).maybeSingle();
+    supabase.from("voix_creations").select("status, audio_path, duree_s, error, reglages").eq("id", morceau.voix_creation_id).maybeSingle();
   let { data: voix } = await lire();
   // Une seule fois par actualisation : demander au serveur voix où en sont les voix du projet
   if (voix?.status === "en_cours" && !suivi.voixSuivies) {
@@ -501,14 +501,17 @@ async function voixDeLaParole(
   if (!voix) return { erreur: "La voix de ce clip a été supprimée." };
   if (voix.status === "en_cours") return "attendre";
   if (voix.status !== "terminee" || !voix.audio_path) return { erreur: `La voix n'a pas pu être créée${voix.error ? ` : ${voix.error}` : "."}` };
+  const parties = partiesDuDialogue((voix.reglages as { segments?: unknown } | null)?.segments);
+  if (son.audio_path) return { ok: true, parties };
   const duree = Math.max(0.5, Number(voix.duree_s) || 5);
   await Promise.all([
     supabase.from("voice_clips").update({ audio_path: voix.audio_path, debut_s: 0, fin_s: duree, duration_s: duree }).eq("id", son.voice_clip_id),
     supabase.from("takes").update({ audio_path: voix.audio_path, audio_debut_s: 0, audio_fin_s: duree }).eq("id", son.id),
   ]);
   Object.assign(son, { audio_path: voix.audio_path, audio_debut_s: 0, audio_fin_s: duree });
-  return { ok: true };
+  return { ok: true, parties };
 }
+
 
 // « Création rapide » avec paroles : un clip lip-sync par plan, inscrit tout de suite avec le clip d'action. Il part
 // quand le clip d'action et la voix sont prêts ; la bouche est posée sur le clip d'action et la vidéo sort avec la voix.
@@ -599,14 +602,17 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       await echecEssai(supabase, essai, "Le clip d'action a échoué : la parole n'a rien sur quoi se poser. Relancez la vidéo.");
       continue;
     }
-    // Paroles : la voix est créée en même temps que le clip d'action ; on attend qu'elle soit prête
-    if (parle && sonEssai && !sonEssai.audio_path) {
+    // Paroles : la voix est créée en même temps que le clip d'action ; on attend qu'elle soit prête. Dialogue à deux :
+    // les répliques de chaque personne (« parties »), pour poser sa bouche à elle au bon moment.
+    let parties: PartieDialogue[] | undefined;
+    if (parle && sonEssai) {
       const voix = await voixDeLaParole(supabase, projectId, sonEssai, suivi);
       if (voix === "attendre") continue;
       if ("erreur" in voix) {
         await echecEssai(supabase, essai, voix.erreur);
         continue;
       }
+      parties = voix.parties;
     }
     // Lip-sync doublé sur VACE : il part de la dernière image du lip-sync du plan précédent (raccord exact). Pas pour
     // les paroles de « Création rapide » : chaque variante est indépendante.
@@ -686,6 +692,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         departUrl: lienDepart?.data?.signedUrl,
         poseUrl,
         avecSon: parle,
+        parties,
         serveur,
       });
       // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait

@@ -43,3 +43,20 @@ export function clipAParler(essais: EssaiDuPlan[], valide: string | null | undef
   const choisi = reussis.find((e) => e.id === valide) ?? reussis[0];
   return choisi ? { chemin: choisi.video_path! } : null;
 }
+
+// Dialogue à deux dans le même plan : les répliques regroupées par personne (côté de l'image). Une seule personne
+// (ou aucun côté connu) : pas de parties, le lip-sync se fait comme avant.
+export type PartieDialogue = { visage: "gauche" | "droite" | null; segments: [number, number][] };
+export function partiesDuDialogue(segments: unknown): PartieDialogue[] | undefined {
+  if (!Array.isArray(segments)) return undefined;
+  const parCote = new Map<string, [number, number][]>();
+  for (const m of segments as { debut?: unknown; fin?: unknown; personne?: unknown }[]) {
+    const debut = Number(m?.debut);
+    const fin = Number(m?.fin);
+    if (!Number.isFinite(debut) || !Number.isFinite(fin) || fin <= debut) continue;
+    const cote = m.personne === "gauche" || m.personne === "droite" ? m.personne : "";
+    parCote.set(cote, [...(parCote.get(cote) ?? []), [debut, fin]]);
+  }
+  if (!parCote.has("gauche") && !parCote.has("droite")) return undefined;
+  return [...parCote].map(([cote, s]) => ({ visage: cote === "gauche" || cote === "droite" ? cote : null, segments: s }));
+}

@@ -242,12 +242,15 @@ def effet_de_voix(son, frequence, reglages):
 
 def dire_repliques(repliques, emotion, seed, dossier):
     """Dialogue : chaque réplique dite par la voix de sa personne, puis tout mis bout à bout à 24 kHz, avec une pause
-    un peu plus longue quand la personne qui parle change."""
+    un peu plus longue quand la personne qui parle change. Renvoie aussi le moment de chaque réplique (secondes) et sa
+    « personne » (côté de l'image, pour le lip-sync à deux) : [{"debut", "fin", "personne"}]."""
     import librosa
 
     frequence = 24000
     references = {}
     son = []
+    moments = []
+    position = 0
     for i, r in enumerate(repliques):
         texte = (r.get("texte") or "").strip()
         if not texte:
@@ -265,8 +268,11 @@ def dire_repliques(repliques, emotion, seed, dossier):
         morceau = effet_de_voix(morceau, frequence, r.get("reglages") or {})
         if son:
             son.append(np.zeros(int(PAUSE_S * 2 * frequence), dtype=np.float32))
+            position += len(son[-1])
         son.append(np.asarray(morceau, dtype=np.float32))
-    return (np.concatenate(son) if son else None), frequence
+        moments.append({"debut": round(position / frequence, 3), "fin": round((position + len(morceau)) / frequence, 3), "personne": r.get("personne")})
+        position += len(morceau)
+    return (np.concatenate(son) if son else None), frequence, moments
 
 
 def generer(entree):
@@ -284,12 +290,13 @@ def generer(entree):
     signaler("calcul", 5, "préparation de la voix", forcer=True)
     with tempfile.TemporaryDirectory() as dossier:
         reference = None
+        moments = None
         if entree.get("reference_url"):
             reference, _, _ = telecharger(entree["reference_url"], os.path.join(dossier, "reference"))
 
         if entree.get("repliques"):
             try:
-                son, frequence = dire_repliques(entree["repliques"][:200], emotion, seed, dossier)
+                son, frequence, moments = dire_repliques(entree["repliques"][:200], emotion, seed, dossier)
             except ValueError as e:
                 return {"error": str(e)}
             if son is None:
@@ -338,7 +345,10 @@ def generer(entree):
     )
     if not envoi.ok:
         return {"error": f"Envoi de la voix refusé ({envoi.status_code}) : {envoi.text[:200]}"}
-    return {"audio_path": entree["audio_path"], "duree": round(len(son) / frequence, 2), "secondes": round(secondes, 1)}
+    resultat = {"audio_path": entree["audio_path"], "duree": round(len(son) / frequence, 2), "secondes": round(secondes, 1)}
+    if moments:
+        resultat["segments"] = moments
+    return resultat
 
 
 def decouper_voix_off(entree):
