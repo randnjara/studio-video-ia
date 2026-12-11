@@ -77,7 +77,14 @@ export default async function PageGalerie({
         {onglet("videos", `🎬 Vidéos (${nbVideos})`)}
       </div>
       {sp.valide && <p className="message-ok">Clip validé : il est disponible dans Montage.</p>}
-      {sp.lances && <p className="message-ok">Clip envoyé à la génération.</p>}
+      {sp.lances && (
+        <p className="message-ok">
+          {sp.lances} clip{Number(sp.lances) > 1 ? "s envoyés" : " envoyé"} à la génération.
+          {sp.ignores ? ` ${sp.ignores} plan(s) n'ont pas pu partir (photo, mouvement, accord ou voix off manquant).` : ""}
+        </p>
+      )}
+      {sp.supprimes && <p className="message-ok">{sp.supprimes} vidéo(s) supprimée(s).</p>}
+      {sp.selection === "vide" && <p className="message-erreur">Cochez d&apos;abord au moins une vidéo.</p>}
       {sp.erreur && <p className="message-erreur">La génération n&apos;a pas pu partir : voyez le détail dans « Clips ».</p>}
       {vue === "photos" ? (
         <>

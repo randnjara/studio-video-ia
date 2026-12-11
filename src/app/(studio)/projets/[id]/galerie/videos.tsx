@@ -3,6 +3,8 @@ import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { STATUTS_PLAN, couleurStatut } from "@/lib/libelles";
 import { MOTEURS, estMoteur } from "@/lib/runpod";
 import { regenerer, retirerValidation, supprimerClip, validerClip } from "../clips/actions";
+import { FORMULAIRE } from "./constantes";
+import { BarreSelection } from "./selection";
 
 export type EssaiGalerie = {
   id: string;
@@ -32,6 +34,7 @@ export function GalerieVideos({ projectId, plans, lipsync }: { projectId: string
     return <p className="text-sm text-sourdine">Aucune vidéo pour l&apos;instant : envoyez des plans à la génération depuis « Plans ».</p>;
   return (
     <div className="flex flex-col gap-5">
+      <BarreSelection projectId={projectId} lipsync={lipsync} />
       {avecClips.map((plan) => {
         const tourne = plan.essais.some((e) => e.status === "en_cours");
         return (
@@ -68,6 +71,18 @@ export function GalerieVideos({ projectId, plans, lipsync }: { projectId: string
                 return (
                   <div key={e.id} className={`flex flex-col gap-2 rounded-lg border p-2 ${choisi ? "border-succes bg-succes-doux" : "border-ligne"}`}>
                     <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                      {/* Case rattachée au formulaire de la barre de sélection (attribut form) */}
+                      <input
+                        type="checkbox"
+                        form={FORMULAIRE}
+                        name="essai"
+                        value={`${e.id}:${plan.id}`}
+                        data-video={e.video ? "1" : "0"}
+                        data-valide={choisi ? "1" : "0"}
+                        disabled={e.status === "en_cours"}
+                        aria-label={`Sélectionner l'essai ${plan.essais.length - k} du plan ${plan.numero}`}
+                        className="h-4 w-4"
+                      />
                       Essai {plan.essais.length - k}
                       <span className="font-normal text-sourdine">· {moteur}</span>
                       {choisi && <span className="pastille bg-succes text-surface">✓ Validé</span>}
