@@ -95,11 +95,36 @@ export function locuteurs(repliques: Replique[]): (string | null)[] {
 // Ce qui est vraiment dit, sans noms ni titres : c'est ce texte que Whisper retrouvera dans l'audio
 export const texteDit = (repliques: Replique[]) => repliques.map((r) => r.texte).join("\n");
 
-// Genre deviné d'après le nom, pour proposer une voix : « narratrice », « femme », « mère »… ; sinon inconnu
-export function genreDuNom(nom: string | null): "femme" | "homme" | null {
+// Genre deviné d'après un nom ou une description (« Narratrice », « Vehivavy », « jeune femme en kimono rouge »…)
+const FEMME =
+  /\b(narratrice|femmes?|filles?|m[èe]re|maman|madame|mme|mademoiselle|reine|dame|princesse|s[œo]eur|tante|grand-m[èe]re|elle|vehivavy|neny|reny|reniny|renibe|nenibe|bebe|ramatoa|rafozam-bavy|zazavavy|vavy|anabavy|zokibe vavy|she|her|woman|women|girl|mother|lady|sister|queen|princess|actress|heroine|hero[iï]ne)\b/i;
+const HOMME =
+  /\b(narrateur|hommes?|gar[çc]ons?|p[èe]re|papa|monsieur|m\.|roi|prince|fr[èe]re|oncle|grand-p[èe]re|il|lehilahy|dada|dadabe|raibe|rainy|ray|rangahy|andriamatoa|zazalahy|lahy|rahalahy|he|his|man|men|boy|father|king|brother|actor|hero|ma[îi]tre|moine|guerrier)\b/i;
+export function genreDuNom(nom: string | null | undefined): "femme" | "homme" | null {
   if (!nom) return null;
-  const n = nom.toLowerCase();
-  if (/(narratrice|femme|fille|mère|mere|maman|madame|mme|reine|dame|vehivavy|neny|ramatoa|zazavavy|she|woman|girl|mother|lady)/.test(n)) return "femme";
-  if (/(narrateur|homme|garçon|garcon|père|pere|papa|monsieur|roi|lehilahy|dada|rangahy|zazalahy|he|man|boy|father)\b/.test(n)) return "homme";
+  const f = FEMME.exec(nom);
+  const h = HOMME.exec(nom);
+  // Les deux : celui qui vient en premier (« une femme et son père » → femme)
+  if (f && h) return f.index <= h.index ? "femme" : "homme";
+  return f ? "femme" : h ? "homme" : null;
+}
+
+// Genre d'une personne qui parle : son nom, sinon la description de sa photo de référence du même nom, sinon la
+// description qui la présente dans le script (« Rova, une jeune femme calme… »)
+export function genreDePersonne(nom: string, refs: { nom: string; description?: string | null }[] = [], script = ""): "femme" | "homme" | null {
+  const direct = genreDuNom(nom);
+  if (direct) return direct;
+  const n = nom.trim().toLowerCase();
+  const ref = refs.find((r) => r.nom.trim().toLowerCase() === n) ?? refs.find((r) => r.nom.toLowerCase().includes(n) || n.includes(r.nom.toLowerCase()));
+  const parRef = genreDuNom(ref?.description) ?? genreDuNom(ref?.nom);
+  if (parRef) return parRef;
+  // Phrase du script qui nomme la personne (hors de ses propres répliques)
+  for (const ligne of script.split("\n")) {
+    const l = ligne.toLowerCase();
+    if (!l.includes(n) || l.trimStart().startsWith(`${n} :`) || l.trimStart().startsWith(`${n}:`)) continue;
+    const autour = l.slice(Math.max(0, l.indexOf(n) - 40), l.indexOf(n) + n.length + 60);
+    const g = genreDuNom(autour);
+    if (g) return g;
+  }
   return null;
 }

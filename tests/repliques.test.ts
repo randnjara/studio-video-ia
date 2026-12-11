@@ -41,3 +41,17 @@ Il attaque plus fort.`;
   assert.equal(texteDit(r), "Hay mahay miady ianao!\nTsy izay hitan'ny masonao ihany no tokony hinoanao.");
   console.log("script tout en un : seules les répliques sont dites · OK");
 }
+
+// Genre de la personne qui parle : nom, photo de référence, script
+{
+  const { genreDePersonne } = await import("../src/lib/repliques.ts");
+  assert.equal(genreDePersonne("Vehivavy"), "femme");
+  assert.equal(genreDePersonne("Lehilahy"), "homme");
+  assert.equal(genreDePersonne("Rova", [{ nom: "Rova", description: "jeune femme, kimono rouge" }]), "femme");
+  assert.equal(genreDePersonne("Koto", [], "Koto, un homme arrogant, entre dans la cour.\nKoto : Tsy matahotra aho !"), "homme");
+  assert.equal(genreDePersonne("Soa"), null);
+  assert.equal(genreDuNom("Dadabe"), "homme");
+  assert.equal(genreDuNom("Bebe"), "femme");
+  assert.equal(genreDuNom("Woman"), "femme");
+  console.log("genre de la personne qui parle · OK");
+}

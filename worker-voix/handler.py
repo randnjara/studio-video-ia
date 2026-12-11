@@ -221,6 +221,25 @@ def dire(moteur, modele_voix, texte, reference, emotion, seed, dossier):
     return parties, frequence
 
 
+def effet_de_voix(son, frequence, reglages):
+    """Hauteur (demi-tons) et vitesse de la voix choisie (« homme grave », « femme »…), pour une réplique d'un dialogue.
+    Seule la voix entière d'une création passe par la table de mixage du studio : dans un dialogue, chaque personne a
+    son effet, appliqué ici."""
+    import librosa
+
+    try:
+        hauteur = float(reglages.get("hauteur") or 0)
+        vitesse = float(reglages.get("vitesse") or 1)
+    except (TypeError, ValueError):
+        return son
+    son = np.asarray(son, dtype=np.float32)
+    if abs(hauteur) >= 0.1:
+        son = librosa.effects.pitch_shift(son, sr=frequence, n_steps=max(-12.0, min(12.0, hauteur)))
+    if abs(vitesse - 1) >= 0.01:
+        son = librosa.effects.time_stretch(son, rate=max(0.5, min(2.0, vitesse)))
+    return son.astype(np.float32)
+
+
 def dire_repliques(repliques, emotion, seed, dossier):
     """Dialogue : chaque réplique dite par la voix de sa personne, puis tout mis bout à bout à 24 kHz, avec une pause
     un peu plus longue quand la personne qui parle change."""
@@ -243,6 +262,7 @@ def dire_repliques(repliques, emotion, seed, dossier):
         morceau = assembler(parties, f)
         if f != frequence:
             morceau = librosa.resample(morceau, orig_sr=f, target_sr=frequence)
+        morceau = effet_de_voix(morceau, frequence, r.get("reglages") or {})
         if son:
             son.append(np.zeros(int(PAUSE_S * 2 * frequence), dtype=np.float32))
         son.append(np.asarray(morceau, dtype=np.float32))
