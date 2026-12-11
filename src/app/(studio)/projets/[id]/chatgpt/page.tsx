@@ -5,6 +5,8 @@ import { ImportTableau } from "../plans/import-tableau";
 import { PreparationTableau } from "../plans/preparation";
 import type { Transcription } from "@/lib/preparation";
 import { TranscriptionAudio } from "./transcription-audio";
+import { langueDuTexte } from "@/lib/langue-texte";
+import { voixPourLangue } from "@/lib/voix-script";
 import { remplirTableauAuto } from "./actions";
 import { remplissageDisponible } from "@/lib/remplissage-ia";
 
@@ -77,9 +79,11 @@ export default async function PageChatGPT({
 
       {/* Flux recommandé : la voix off AUDIO d'abord. Ses répliques (Whisper) sont la liste des plans, avec leur minutage. */}
       <section className="flex flex-col gap-4 rounded-xl border-2 border-accent p-1">
-        <p className="px-3 pt-2 text-sm font-bold text-accent">À partir de la voix off audio — recommandé</p>
+        <p className="px-3 pt-2 text-sm font-bold text-accent">À partir de la voix off (audio ou texte) — recommandé</p>
         <TranscriptionAudio
           projectId={id}
+          voixScript={await voixPourLangue(supabase, langueDuTexte(projet.scenario_text))}
+          texteInitial={projet.scenario_text}
           creations={(voixOff ?? []).map((v) => ({ id: v.id, nom: v.nom, duree: v.duree_s !== null ? Number(v.duree_s) : null }))}
           transcrite={transcription ? { nom: transcription.nom ?? "", repliques: transcription.repliques.length } : null}
         />

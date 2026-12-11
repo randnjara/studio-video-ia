@@ -142,3 +142,21 @@ export async function etatVoixDuScript(projectId: string, creationId: string) {
   if (data.status === "echouee" || data.status === "annulee") return { etat: "echouee" as const, erreur: data.error ?? "La voix n'a pas pu être créée." };
   return { etat: "en_cours" as const };
 }
+
+// Étape 2 sans voix off audio : le texte écrit est dit par la voix choisie ; la voix obtenue est ensuite transcrite
+// comme une voix off importée (répliques horodatées), et le tableau se prépare dessus.
+export async function creerVoixDuTexte(projectId: string, voixId: string, texte: string, emotion = 0.5) {
+  const { supabase, profile } = await requireProfile();
+  const propre = String(texte ?? "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim();
+  if (!propre) return { erreur: "Écrivez d'abord le texte à dire." };
+  if (propre.length > 20000) return { erreur: "Le texte dépasse 20 000 caractères : créez la voix en plusieurs parties dans le studio voix." };
+  const { data: voix } = await supabase.from("voix").select("nom").eq("id", voixId).maybeSingle();
+  const r = await lancerCreation(supabase, profile.id, projectId, {
+    voixId,
+    texte: propre,
+    emotion: Math.min(Math.max(Number(emotion) || 0.5, 0.25), 2),
+    nom: `Voix off du texte${voix?.nom ? ` · ${voix.nom}` : ""}`,
+  });
+  if (!r.erreur) await journaliser(supabase, profile.id, "creation-voix", "projet", projectId, { source: "texte-etape-2" });
+  return r;
+}
