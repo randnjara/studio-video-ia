@@ -46,14 +46,16 @@ export async function lancerClipRapide(
   projectId: string,
   // modele : une vidéo modèle a été déposée (« <projet>/mouvements/projet.mp4 ») ; ses gestes sont recopiés par VACE
   // parole : ce que la personne dit pendant l'action, avec quelle voix (lip-sync posé sur le clip d'action)
-  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; duree?: number; modele?: boolean; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
+  p: { photo: string; prompt: string; qualite: "480" | "720" | "1080"; nombre: number; duree?: number; modele?: boolean;
+    // vitesse : « rapide » (4 étapes, 1 à 3 min) ou « max » (mouvement fort, bien plus lent) ; qualite 1080 : 720p agrandi
+    vitesse?: "rapide" | "max"; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
 ): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
   const prompt = promptRapide(p.prompt).slice(0, 2000);
   if (!prompt) return { erreur: "Décrivez ce qui doit se passer dans la vidéo." };
   const disponibles = await moteursDisponibles();
-  const voulu = p.qualite === "720" ? "eco-720" : "eco-480";
+  const voulu = p.qualite === "480" ? "eco-480" : "eco-720";
   if (p.modele && !disponibles.includes("fidele-480")) return { erreur: "Le serveur « Visage fidèle » (VACE) n'est pas prêt : il copie les gestes de la vidéo modèle." };
   const moteur = p.modele
     ? "fidele-480"
@@ -103,7 +105,10 @@ export async function lancerClipRapide(
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status");
   if (error || !plans?.length) return { erreur: "Le plan n'a pas pu être créé." };
-  const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur);
+  const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
+    mouvement: p.vitesse === "max" ? "fort" : "normal",
+    ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
+  });
   if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
   // Paroles : un morceau de voix par plan (rempli quand la voix est prête) et un clip lip-sync qui attend le clip d'action
   if (parole && voixCreation) {

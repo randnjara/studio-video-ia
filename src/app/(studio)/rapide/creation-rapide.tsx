@@ -65,6 +65,16 @@ function Puces<T extends string>({
   );
 }
 
+// Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
+// 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
+function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "rapide" | "max", modele: boolean) {
+  const base = qualite === "480" || modele ? 75 : 160;
+  const longueur = secondes <= 5 ? 1 : secondes <= 8 ? 1.5 : 1.85;
+  const finitions = qualite === "1080" ? 60 : 20;
+  const total = base * longueur * (vitesse === "max" ? 6 : 1) + finitions;
+  return total < 90 ? "1 min" : total < 3600 ? `${Math.round(total / 60)} min` : `${(total / 3600).toFixed(1)} h`;
+}
+
 export type VoixRapide = { id: string; nom: string; langue: string; genre: "femme" | "homme" | "autre" };
 
 // Paroles : environ 2,5 mots par seconde ; au-delà de 5 s, la vidéo est ralentie pour suivre la voix
@@ -82,7 +92,9 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
   const [mouvement, setMouvement] = useState<(typeof MOUVEMENTS)[number]["id"]>("naturel");
   const [camera, setCamera] = useState<(typeof CAMERAS)[number]["id"]>("auto");
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
-  const [qualite, setQualite] = useState<"480" | "720">("720");
+  const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
+  // Vitesse : « rapide » (4 étapes) ou « max » (mouvement fort, 20 étapes, bien plus lent)
+  const [vitesse, setVitesse] = useState<"rapide" | "max">("rapide");
   const [nombre, setNombre] = useState<"1" | "2" | "4">("1");
   // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
   const [duree, setDuree] = useState<"5" | "8" | "10">("5");
@@ -171,6 +183,7 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
         photo,
         prompt,
         qualite,
+        vitesse,
         nombre: Number(nombre),
         duree: secondesClip,
         modele: Boolean(modele),
@@ -380,13 +393,26 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
         <div className="flex flex-col gap-2 border-t border-ligne pt-3">
           <Puces titre="Mouvement" options={MOUVEMENTS} valeur={mouvement} choisir={setMouvement} />
           <Puces titre="Caméra" options={CAMERAS} valeur={camera} choisir={setCamera} />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Puces
+              titre="Vitesse"
+              options={[
+                { id: "rapide", libelle: "⚡ Rapide" },
+                { id: "max", libelle: "🎯 Mouvement max (lent)" },
+              ]}
+              valeur={vitesse}
+              choisir={setVitesse}
+            />
+            <span className="text-xs text-sourdine">≈ {tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo</span>
+          </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Puces titre="Format" options={FORMATS} valeur={format} choisir={setFormat} />
             <Puces
-              titre="Qualité"
+              titre="Résolution"
               options={[
-                { id: "480", libelle: "480p rapide" },
+                { id: "480", libelle: "480p" },
                 { id: "720", libelle: "720p" },
+                { id: "1080", libelle: "1080p" },
               ]}
               valeur={qualite}
               choisir={setQualite}
@@ -446,8 +472,7 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
       {secondesClip > 5 && (
         <p className="text-xs text-sourdine">
           Vidéo de {secondesClip} s en une seule prise : calcul environ {secondesClip === 8 ? "2" : "3"} fois plus long qu&apos;une
-          vidéo de 5 s ({qualite === "720" ? "en 720p, comptez jusqu'à une heure en mouvement fort" : "480p conseillé pour un essai"}).
-          Décrivez les actions dans l&apos;ordre où elles se passent.
+          vidéo de 5 s. Décrivez les actions dans l&apos;ordre où elles se passent.
         </p>
       )}
       {avecDialogue && (
@@ -463,10 +488,18 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
           suivre la voix (les gestes ne changent pas). La vidéo finale sort avec le son. Comptez quelques minutes de plus.
         </p>
       )}
+      {vitesse === "max" && (
+        <p className="text-xs text-sourdine">
+          Mouvement max : 20 étapes au lieu de 4, environ 6 fois plus long. À garder pour la version finale d&apos;un plan
+          dont le mouvement rapide ne suffit pas ; pour essayer des idées, restez en ⚡ Rapide.
+        </p>
+      )}
+      {qualite === "1080" && (
+        <p className="text-xs text-sourdine">1080p : le clip est fait en 720p puis agrandi et affiné (Real-ESRGAN).</p>
+      )}
       {(mouvement === "action" || mouvement === "danse" || mouvement === "course") && (
         <p className="text-xs text-sourdine">
-          Mouvement fort : calcul 3 à 4 fois plus long, pour des gestes vifs sans bras ni jambes qui disparaissent. Pour un
-          combat, une photo où les deux corps sont entiers donne le meilleur résultat.
+          Pour un combat, une photo où les deux corps sont entiers donne le meilleur résultat.
         </p>
       )}
       {prompt && (

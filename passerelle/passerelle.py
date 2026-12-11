@@ -62,7 +62,7 @@ SIMULATION = os.environ.get("PASSERELLE_SIMULATION") == "1"  # tests : pas de Do
 
 # Groupe = une image Docker = un conteneur. Plusieurs noms de serveur partagent une image (modes du worker vidéo).
 GROUPES = {
-    "worker": os.environ.get("IMAGE_WORKER", "ghcr.io/randnjara/studio-video-ia-worker:v11"),
+    "worker": os.environ.get("IMAGE_WORKER", "ghcr.io/randnjara/studio-video-ia-worker:v12"),
     "lipsync": os.environ.get("IMAGE_LIPSYNC", "ghcr.io/randnjara/studio-video-ia-worker:lipsync-v4"),
     "voix": os.environ.get("IMAGE_VOIX", "ghcr.io/randnjara/studio-video-ia-voix:v6"),
 }

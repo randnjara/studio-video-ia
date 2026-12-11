@@ -25,6 +25,8 @@ RUN mkdir -p /app/modeles/dwpose \
  && python3 -c "import urllib.request as u; \
 u.urlretrieve('https://huggingface.co/yzd-v/DWPose/resolve/main/yolox_l.onnx', '/app/modeles/dwpose/yolox_l.onnx'); \
 u.urlretrieve('https://huggingface.co/yzd-v/DWPose/resolve/main/dw-ll_ucoco_384.onnx', '/app/modeles/dwpose/dw-ll_ucoco_384.onnx')"
-COPY handler.py amelioration.py rife_arch.py progression.py gpu.py pose.py ./
+# Attention plus rapide (voir attention.py) : SageAttention 1.0.6, noyaux Triton (licence BSD-3)
+RUN python3 -m pip install --no-cache-dir --break-system-packages sageattention==1.0.6
+COPY handler.py amelioration.py rife_arch.py progression.py gpu.py pose.py attention.py ./
 
 CMD ["python3", "-u", "handler.py"]
