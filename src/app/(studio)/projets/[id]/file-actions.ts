@@ -89,8 +89,8 @@ export async function arreterServeur(chemin: string) {
   // Calculs en cours chez RunPod, tous projets confondus (clé secrète : le responsable ne voit pas tous les espaces)
   const admin = createAdminClient();
   const [{ data: essais }, { data: photos }, { data: voix }] = await Promise.all([
-    admin.from("takes").select("runpod_job_id, moteur").eq("status", "en_cours").neq("moteur", "qualite").not("runpod_job_id", "is", null).neq("runpod_job_id", "envoi").limit(20),
-    admin.from("photos").select("runpod_job_id").eq("status", "en_cours").not("runpod_job_id", "is", null).neq("runpod_job_id", "envoi").limit(20),
+    admin.from("takes").select("runpod_job_id, moteur").eq("status", "en_cours").neq("moteur", "qualite").not("runpod_job_id", "is", null).not("runpod_job_id", "like", "envoi%").limit(20),
+    admin.from("photos").select("runpod_job_id").eq("status", "en_cours").not("runpod_job_id", "is", null).not("runpod_job_id", "like", "envoi%").limit(20),
     // Sans la migration 0014, la table n'existe pas : la liste reste vide
     admin.from("voix_creations").select("runpod_job_id").eq("status", "en_cours").not("runpod_job_id", "is", null).limit(20),
   ]);

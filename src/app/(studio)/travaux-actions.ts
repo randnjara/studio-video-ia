@@ -1,12 +1,13 @@
 "use server";
 
+import { estTravail } from "@/lib/envoi";
 import { annulerJob } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CHAMPS_TRAVAIL, type Travail } from "@/lib/travaux";
 
 // Frise en direct : les travaux demandés (par numéro RunPod) avec leurs événements, en un seul appel pour toute la page
 export async function lireTravaux(jobIds: string[]): Promise<Travail[]> {
-  const ids = [...new Set(jobIds.filter((j) => j && j !== "envoi"))].slice(0, 60);
+  const ids = [...new Set(jobIds.filter((j) => estTravail(j)))].slice(0, 60);
   if (ids.length === 0) return [];
   const { supabase } = await requireProfile();
   const { data } = await supabase.from("travaux_serveur").select(CHAMPS_TRAVAIL).in("runpod_job_id", ids);

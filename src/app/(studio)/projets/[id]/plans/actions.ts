@@ -1,5 +1,6 @@
 "use server";
 
+import { estTravail } from "@/lib/envoi";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { lireEtatFile } from "@/lib/file-attente";
@@ -432,7 +433,7 @@ export async function actualiserPhotos(projectId: string): Promise<{ restants: n
   const enCours = data ?? [];
   if (enCours.length === 0) return { restants: 0, serveur: null };
   await suivrePhotos(supabase, projectId, enCours, true, etat);
-  const parties = enCours.filter((p): p is typeof p & { runpod_job_id: string } => Boolean(p.runpod_job_id) && p.runpod_job_id !== "envoi");
+  const parties = enCours.filter((p): p is typeof p & { runpod_job_id: string } => estTravail(p.runpod_job_id));
   const [serveur, { count }] = await Promise.all([
     surveiller(supabase, projectId, "photo", etat.serveurPhoto, etat, parties),
     supabase

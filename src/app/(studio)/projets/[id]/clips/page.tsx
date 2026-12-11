@@ -1,3 +1,4 @@
+import { estTravail } from "@/lib/envoi";
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { CONTROLES_CLIP, STATUTS_PLAN, couleurStatut } from "@/lib/libelles";
@@ -268,7 +269,7 @@ export default async function PageClips({
                           <FriseTravail jobId={t.runpod_job_id} enAttente="En attente dans la file du studio (il part après le clip précédent)…" compacte />
                         </div>
                       )}
-                      {t.status !== "en_cours" && t.runpod_job_id && t.runpod_job_id !== "envoi" && (
+                      {t.status !== "en_cours" && estTravail(t.runpod_job_id) && (
                         <details className="mt-1 text-xs">
                           <summary className="cursor-pointer text-sourdine">🧾 Suivi du serveur</summary>
                           <FriseTravail jobId={t.runpod_job_id} />

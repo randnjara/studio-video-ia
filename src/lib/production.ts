@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
@@ -308,7 +309,6 @@ export async function lancerPlan(
 // chaque actualisation de la page en envoie quelques-uns et suit les autres.
 const ENVOIS_PAR_APPEL = 3;
 const SUIVIS_PAR_APPEL = 4;
-const ENVOI = "envoi";
 const ENVOI_MAX_MS = 3 * 60 * 1000;
 // En prise unique, les clips partent un par un (chacun attend la dernière image du précédent) : 40 clips peuvent
 // attendre leur tour plus de 2 h, l'attente permise est donc longue
@@ -512,7 +512,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     }
     const { data: pris } = await supabase
       .from("takes")
-      .update({ runpod_job_id: ENVOI })
+      .update({ runpod_job_id: marqueEnvoi() })
       .eq("id", essai.id)
       .is("runpod_job_id", null)
       .select("id, seed")
@@ -625,7 +625,7 @@ async function retrouverEnvoi(supabase: SupabaseClient, projectId: string, essai
     .from("takes")
     .update({ runpod_job_id: data.runpod_job_id })
     .eq("id", essai.id)
-    .eq("runpod_job_id", ENVOI)
+    .like("runpod_job_id", `${ENVOI}%`)
     .eq("status", "en_cours")
     .select("id");
   return Boolean(repris?.length);
@@ -652,11 +652,11 @@ export async function suivreEssais(
   // Coupé pendant l'envoi ou jamais envoyé (page fermée) : en échec, pour être relancé. En pause, l'attente est voulue.
   const perdus = essais.filter(
     (e) =>
-      (e.runpod_job_id === ENVOI && age(e) > ENVOI_MAX_MS) ||
+      (estEnvoi(e.runpod_job_id) && depuisEnvoi(e.runpod_job_id, age(e)) > ENVOI_MAX_MS) ||
       (!e.runpod_job_id && !bloque(e) && age(e) > ATTENTE_MAX_MS),
   );
   for (const e of perdus) {
-    if (e.runpod_job_id === ENVOI && (await retrouverEnvoi(supabase, projectId, e))) continue;
+    if (estEnvoi(e.runpod_job_id) && (await retrouverEnvoi(supabase, projectId, e))) continue;
     await echecEssai(supabase, e, e.runpod_job_id ? "Le lancement a été interrompu. Relancez ce plan." : "Vidéo jamais envoyée (page fermée). Relancez ce plan.");
     finis++;
   }
@@ -673,7 +673,7 @@ export async function suivreEssais(
     supabase.from("takes").update({ runpod_job_id: null }).eq("id", essai.id).eq("runpod_job_id", essai.runpod_job_id!).eq("status", "en_cours");
 
   const parties = aSuivre(
-    essais.filter((e) => e.runpod_job_id && e.runpod_job_id !== ENVOI),
+    essais.filter((e) => estTravail(e.runpod_job_id)),
     SUIVIS_PAR_APPEL,
     essais.some(bloque),
   );
@@ -748,7 +748,7 @@ export async function arreterEssais(supabase: SupabaseClient, projectId: string)
     lireEtatFile(supabase, projectId),
   ]);
   const essais = data ?? [];
-  const parties = essais.filter((e) => e.runpod_job_id && e.runpod_job_id !== ENVOI);
+  const parties = essais.filter((e) => estTravail(e.runpod_job_id));
   const annulees = parties.slice(0, ANNULATIONS_PAR_APPEL);
   const restants = parties.slice(ANNULATIONS_PAR_APPEL).map((e) => e.id);
   await Promise.all(
