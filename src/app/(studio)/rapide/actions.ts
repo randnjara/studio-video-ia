@@ -46,7 +46,7 @@ export async function lancerClipRapide(
   projectId: string,
   // modele : une vidéo modèle a été déposée (« <projet>/mouvements/projet.mp4 ») ; ses gestes sont recopiés par VACE
   // parole : ce que la personne dit pendant l'action, avec quelle voix (lip-sync posé sur le clip d'action)
-  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; modele?: boolean; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
+  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; duree?: number; modele?: boolean; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
 ): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
@@ -95,7 +95,8 @@ export async function lancerClipRapide(
         position: i + 1,
         motion_prompt: prompt,
         image_path: p.photo,
-        duration_s: 5,
+        // Une seule prise de 5, 8 ou 10 s (le serveur vidéo va jusqu'à 10 s)
+        duration_s: [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5,
         consent_confirmed: true,
         ...(parole ? { voiceover_text: parole } : {}),
       })),
