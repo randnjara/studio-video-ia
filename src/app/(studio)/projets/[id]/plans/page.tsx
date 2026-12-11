@@ -241,6 +241,11 @@ export default async function PagePlans({
     const cle = cleNom(p.lieu);
     if (cle && !lieuxAvecPhoto.has(cle) && !lieuxSansPhoto.has(cle)) lieuxSansPhoto.set(cle, p.lieu.trim());
   }
+  // Pour chaque lieu sans référence : la première photo réussie de ce lieu, proposée en un clic comme décor
+  const decorPropose = [...lieuxSansPhoto.entries()].flatMap(([cle, nom]) => {
+    const i = plans.findIndex((p) => cleNom(p.lieu) === cle && p.image_path);
+    return i >= 0 ? [{ nom, id: plans[i].id, numero: i + 1 }] : [];
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -272,12 +277,23 @@ export default async function PagePlans({
         <p className="message-ok">Décor gardé : les prochaines photos de ce lieu reprendront cette pièce.</p>
       )}
       {lieuxSansPhoto.size > 0 && (
-        <p className="message-erreur">
+        <div className="message-erreur">
           {lieuxSansPhoto.size > 1 ? "Ces lieux n'ont" : "Ce lieu n'a"} pas de photo de référence : {[...lieuxSansPhoto.values()].join(", ")}.
           Sans elle, le décor change d'une photo à l'autre. En créant les photos ici, la première réussie dans ce lieu devient
           sa référence et les suivantes attendent pour reprendre le même décor. Vous pouvez aussi cliquer sur « Garder ce
           décor » sous une photo réussie, ou ajouter une photo du lieu à l'étape Infos.
-        </p>
+          {decorPropose.length > 0 && (
+            <span className="mt-2 flex flex-wrap gap-2">
+              {decorPropose.map((d) => (
+                <form key={d.id} action={garderDecor.bind(null, id, d.id)}>
+                  <BoutonEnvoi className="bouton px-3 py-1 text-sm" enCours="…">
+                    📌 Garder la photo du plan {d.numero} comme décor de « {d.nom} »
+                  </BoutonEnvoi>
+                </form>
+              ))}
+            </span>
+          )}
+        </div>
       )}
       {sp.photos && Number(sp.photos) > 0 && (
         <p className="message-ok">

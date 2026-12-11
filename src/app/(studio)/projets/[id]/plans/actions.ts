@@ -8,7 +8,7 @@ import { MOUVEMENT_PAR_DEFAUT } from "@/lib/libelles";
 import { segmentValide } from "@/lib/minutage";
 import { type RepliqueAudio, verifierLignesAudio } from "@/lib/audio-d-abord";
 import { demanderEssais, marquerEnProduction } from "@/lib/production";
-import { demanderPhotos, propagerPhoto, suivrePhotos } from "@/lib/photos";
+import { demanderPhotos, garderLieu, propagerPhoto, suivrePhotos } from "@/lib/photos";
 import { agrandirStockage, mettreAJourServeur } from "@/lib/runpod-admin";
 import { endpointDuMoteur, endpointLipsync, endpointPhoto, estMoteur, moteursDisponibles } from "@/lib/runpod";
 import { risquesPlans } from "@/lib/risques";
@@ -139,6 +139,8 @@ export async function modifierPlan(projectId: string, sceneId: string, formData:
       .eq("id", sceneId)
       .eq("project_id", projectId),
     photo ? propagerPhoto(supabase, sceneId, photo) : null,
+    // Photo envoyée à la main : décor du lieu s'il n'en a pas encore
+    photo ? garderLieu(supabase, projectId, sceneId, photo).catch(() => undefined) : null,
     // Un plan refusé que l'on corrige redevient prêt à générer
     supabase.from("scenes").update({ status: "brouillon" }).eq("id", sceneId).eq("status", "refusee"),
   ]);
@@ -160,6 +162,9 @@ export async function attacherPhotos(projectId: string, photos: { sceneId: strin
   );
   if (resultats.some((r) => r.error)) retour(projectId, "?erreur=photos-importees");
   await Promise.all(valides.map((p) => propagerPhoto(supabase, p.sceneId, p.chemin)));
+  // Comme une photo créée ici : la première photo importée d'un lieu sans référence devient son décor (sinon l'avertissement
+  // « pas de photo de référence » restait affiché sur chaque projet aux photos importées). Une à une : pas de doublon.
+  for (const p of valides) await garderLieu(supabase, projectId, p.sceneId, p.chemin).catch(() => undefined);
   // Ancre seulement de la forme « #plan-… » (une photo remplacée à la main : on revient sur son plan)
   retour(projectId, `?photos-importees=${valides.length}&ouvert=1${/^#plan-[0-9a-f-]+$/.test(ancre) ? ancre : ""}`);
 }
