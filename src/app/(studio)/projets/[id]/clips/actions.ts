@@ -120,6 +120,15 @@ export async function supprimerClip(projectId: string, sceneId: string, takeId: 
 // Un nouvel essai, avec le même moteur que le précédent, ou le moteur demandé (bouton « Lip-sync »)
 export async function regenerer(projectId: string, sceneId: string, formData?: FormData) {
   const { supabase, profile } = await requireProfile();
+  const erreur = await relancer(supabase, profile.id, projectId, sceneId, formData?.get("moteur"));
+  // L'erreur est aussi affichée dans la carte du plan, là où la personne a cliqué (le haut de page peut être hors écran)
+  retour(projectId, erreur ? `?erreur=${erreur}&plan=${sceneId}#plan-${sceneId}` : `?lances=1#plan-${sceneId}`, formData);
+}
+
+type Client = Awaited<ReturnType<typeof requireProfile>>["supabase"];
+
+// Lance un nouvel essai d'un plan ; renvoie le code d'erreur, ou null si le clip est parti
+async function relancer(supabase: Client, auteurId: string, projectId: string, sceneId: string, demande: unknown) {
   const [{ data: projet }, { data: plan }, { data: dernier }] = await Promise.all([
     supabase.from("projects").select("aspect_ratio").eq("id", projectId).single(),
     supabase
@@ -138,16 +147,55 @@ export async function regenerer(projectId: string, sceneId: string, formData?: F
       .limit(1)
       .maybeSingle(),
   ]);
-  if (!plan) retour(projectId, "?erreur=plan");
-  const demande = formData?.get("moteur");
+  if (!plan) return "plan";
   const choisi = estMoteur(demande) ? demande : estMoteur(dernier?.moteur) ? dernier.moteur : await moteurParDefaut();
   // Serveur local : « Qualité max » est un service de RunPod, le clip repart sur le moteur par défaut
   const moteur = choisi === "qualite" && modeLocal() ? await moteurParDefaut() : choisi;
-  if (moteur !== "qualite" && (await lireEtatFile(supabase, projectId)).serveurArrete)
-    retour(projectId, `?erreur=serveur-arrete&plan=${sceneId}#plan-${sceneId}`, formData);
+  if (moteur !== "qualite" && (await lireEtatFile(supabase, projectId)).serveurArrete) return "serveur-arrete";
   const serveur = await endpointDuMoteur(moteur);
   if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
-  const erreur = await lancerPlan(supabase, profile.id, plan, projet?.aspect_ratio ?? "16:9", moteur);
-  // L'erreur est aussi affichée dans la carte du plan, là où la personne a cliqué (le haut de page peut être hors écran)
-  retour(projectId, erreur ? `?erreur=${erreur}&plan=${sceneId}#plan-${sceneId}` : `?lances=1#plan-${sceneId}`, formData);
+  return await lancerPlan(supabase, auteurId, plan, projet?.aspect_ratio ?? "16:9", moteur);
+}
+
+// Galerie : action sur tous les essais cochés (champ « essai » = « idEssai:idPlan »).
+// Supprimer : les essais cochés. Regénérer / Lip-sync : un nouvel essai par plan coché, dans l'ordre du film.
+export async function actionSelection(projectId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const choix = formData
+    .getAll("essai")
+    .map((v) => String(v).split(":"))
+    .filter((c) => c.length === 2 && c[0] && c[1]);
+  const action = String(formData.get("action") ?? "");
+  if (choix.length === 0) retour(projectId, "?selection=vide", formData);
+  const scenes = [...new Set(choix.map((c) => c[1]))];
+  // Seulement les plans de ce projet, rangés dans l'ordre du film
+  const { data: plans } = await supabase.from("scenes").select("id, position").eq("project_id", projectId).in("id", scenes).order("position");
+  const ordre = (plans ?? []).map((p) => p.id);
+  if (action === "supprimer") {
+    const permis = choix.filter((c) => ordre.includes(c[1]));
+    const ids = permis.map((c) => c[0]);
+    const { data: essais } = await supabase.from("takes").select("id, video_path").in("id", ids).in("scene_id", ordre).neq("status", "en_cours");
+    const effaces = (essais ?? []).map((e) => e.id);
+    if (effaces.length) {
+      await supabase.from("scenes").update({ validated_take_id: null }).in("id", ordre).in("validated_take_id", effaces);
+      const chemins = (essais ?? []).map((e) => e.video_path).filter((c): c is string => Boolean(c));
+      await Promise.all([
+        supabase.from("takes").delete().in("id", effaces),
+        chemins.length ? supabase.storage.from("medias").remove(chemins) : null,
+      ]);
+    }
+    retour(projectId, `?supprimes=${effaces.length}`, formData);
+  }
+  if (action === "regenerer" || action === "lipsync") {
+    let lances = 0;
+    let ignores = 0;
+    for (const sceneId of ordre) {
+      const erreur = await relancer(supabase, profile.id, projectId, sceneId, action === "lipsync" ? "lipsync" : null);
+      if (erreur === "serveur-arrete") retour(projectId, "?erreur=serveur-arrete", formData);
+      if (erreur) ignores++;
+      else lances++;
+    }
+    retour(projectId, `?lances=${lances}${ignores ? `&ignores=${ignores}` : ""}`, formData);
+  }
+  retour(projectId, "", formData);
 }
