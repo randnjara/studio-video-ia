@@ -439,7 +439,7 @@ export async function propagerPremierePhoto(supabase: SupabaseClient, projectId:
 }
 
 // Première photo réussie d'un lieu sans photo de référence : elle devient la référence du lieu (comme « Garder ce décor »)
-async function garderLieu(supabase: SupabaseClient, projectId: string, sceneId: string, imagePath: string) {
+export async function garderLieu(supabase: SupabaseClient, projectId: string, sceneId: string, imagePath: string) {
   const [{ data: plan }, { data: lieux }] = await Promise.all([
     supabase.from("scenes").select("lieu").eq("id", sceneId).single(),
     supabase.from("film_refs").select("id, nom, genre, description, image_path").eq("project_id", projectId).eq("genre", "lieu"),
