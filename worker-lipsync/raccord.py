@@ -113,17 +113,30 @@ def lire_natif(chemin):
     return images
 
 
-def doubler_sur_source(images, chemin_source, nombre):
+def doubler_sur_source(images, chemin_source, nombre, cote=None, cadre=None):
     """Plan final d'un lip-sync doublé sur un clip VACE : les images du clip VACE (gestes, corps, décor, raccords
     avec les plans voisins), recalées sur la durée de la voix et gardées à leur netteté d'origine, avec le bas du
     visage du lip-sync (voir bouche.py). Visage introuvable : ancien raccord (lip-sync entier, couleurs et fin)."""
-    from bouche import incruster_bouche, recaler
+    from bouche import boites_visage, incruster_bouche, recaler
 
     images = list(images)[:nombre]
     if not images:
         return images
     source = lire_natif(chemin_source)
     if not source:
+        return images
+    if cote and cadre:
+        # Plusieurs personnes : le lip-sync a été fait sur un recadrage autour de celle qui parle ; sa bouche revient
+        # sur son visage dans l'image entière, les autres restent celles du clip VACE
+        x, y, l, h = cadre
+        H, W = source[0].shape[:2]
+        vace = [im[: H // 2 * 2, : W // 2 * 2] for im in recaler(source, len(images))]
+        hauteur, largeur = images[0].shape[:2]
+        petites = [recadrer(im[y : y + h, x : x + l], largeur, hauteur) for im in vace]
+        final = incruster_bouche(corriger_couleurs(images, petites), vace, cote, boites_visage(vace, cote))
+        if final is not None:
+            return final
+        print("Visage de la personne qui parle introuvable : lip-sync du recadrage gardé")
         return images
     hauteur, largeur = images[0].shape[:2]
     # Cadre du lip-sync, à la plus grande taille que permet le clip VACE (tailles paires pour l'encodeur)

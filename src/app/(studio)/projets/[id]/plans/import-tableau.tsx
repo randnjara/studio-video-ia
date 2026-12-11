@@ -100,7 +100,7 @@ const norm = (t: string) =>
     .trim();
 
 // Mots-clés reconnus dans les titres de colonnes (le premier titre qui correspond l'emporte)
-const COLONNES: Record<keyof Omit<LigneTableau, "duree" | "plan_continu" | "debut" | "fin" | "numero">, string[]> = {
+const COLONNES: Record<keyof Omit<LigneTableau, "duree" | "plan_continu" | "debut" | "fin" | "numero" | "qui_parle">, string[]> = {
   voix: ["dialogue", "voix", "replique", "texte"],
   mouvement: ["mouvement", "motion", "prompt video"],
   description: ["description", "prompt image", "image"],
@@ -140,6 +140,9 @@ function convertir(lignes: string[][], personnage: string): { plans: LigneTablea
   const duree = titres.findIndex((t) => t.includes("duree reelle") || t === "duree");
   // Lignes de 5 s qui forment un seul plan à l'écran (même numéro = même photo de départ)
   const continu = titres.findIndex((t) => t === "plan continu");
+  // Plusieurs personnes sur la photo : celle qui dit la réplique (« gauche » / « droite »)
+  const colQui = titres.findIndex((t) => t === "qui parle" || t === "locuteur" || t === "speaker");
+  const cote = (v: string): "gauche" | "droite" | null => (/^(g|l)/.test(norm(v)) ? "gauche" : /^(d|r)/.test(norm(v)) ? "droite" : null);
   // Minutage du plan dans la voix off (« 00:05 ») : il sert à découper la voix off pour le lip-sync
   const colDebut = titres.findIndex((t) => t === "debut" || t === "debut s" || t === "start");
   const colFin = titres.findIndex((t) => t === "fin" || t === "fin s" || t === "end");
@@ -169,6 +172,7 @@ function convertir(lignes: string[][], personnage: string): { plans: LigneTablea
       pose_fin: lire(l, index.pose_fin),
       duree: Number(lire(l, duree).replace(",", ".")) || null,
       plan_continu: Number.parseInt(lire(l, continu), 10) || null,
+      qui_parle: cote(lire(l, colQui)),
       numero: Number.parseInt(lire(l, colNumero), 10) || null,
       debut: lireTemps(lire(l, colDebut)),
       fin: lireTemps(lire(l, colFin)),

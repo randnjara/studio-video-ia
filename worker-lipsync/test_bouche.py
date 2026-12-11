@@ -26,4 +26,13 @@ with tempfile.TemporaryDirectory() as d:
     w.release()
     sortie = doubler_sur_source([np.full((64, 48, 3), 200, np.uint8)] * 20, chemin, 20)
     assert len(sortie) == 20
+# Deux personnes : « gauche » / « droite » suivent chacune leur visage, sans sauter sur l'autre
+from bouche import _suivre, recadrage
+g, d = np.array([100.0, 50, 80, 80]), np.array([500.0, 60, 80, 80])
+trouves = [[d, g], [g + 5, d - 5], [], [d + 3]]
+gauche, droite = _suivre(trouves, "gauche"), _suivre(trouves, "droite")
+assert gauche[0][0] == 100 and gauche[1][0] == 105 and gauche[2] is None and gauche[3] is None
+assert droite[0][0] == 500 and droite[1][0] == 495 and droite[3][0] == 503
+x, y, l, h = recadrage(np.array([g] * 3), 640, 480)
+assert x <= 100 and x + l >= 180 and l + x <= 640 and h <= 480 and l % 2 == 0 and h % 2 == 0
 print("bouche du lip-sync sur clip VACE · OK")

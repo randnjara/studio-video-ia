@@ -425,6 +425,28 @@ def deposer(url, donnees, type_mime, delai=300):
         raise RuntimeError(f"Envoi refusé ({envoi.status_code}) : {envoi.text[:200]}")
 
 
+def recadrer_sur_personne(chemin, cote, dossier):
+    """Clip recadré (portrait 3:4) sur la personne de ce côté. (None, None) si on ne trouve pas deux visages."""
+    from bouche import boites_visage, detections, recadrage
+    from raccord import lire_natif
+
+    images = lire_natif(chemin)
+    if not images:
+        return None, None
+    trouves = detections(images)
+    if max((len(t) for t in trouves), default=0) < 2:
+        print("Une seule personne trouvée : lip-sync sur l'image entière")
+        return None, None
+    boites = boites_visage(images, cote, trouves)
+    if boites is None:
+        return None, None
+    hauteur, largeur = images[0].shape[:2]
+    x, y, l, h = recadrage(boites, largeur, hauteur)
+    sortie = os.path.join(dossier, "personne.mp4")
+    ecrire_mp4_muet(iter([im[y : y + h, x : x + l] for im in images]), len(images), l, h, sortie, qualite=12)
+    return (x, y, l, h), sortie
+
+
 def generer(entree):
     for champ in ("audio_url", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -438,9 +460,18 @@ def generer(entree):
     seed = int(entree.get("seed", 0)) % 99_999_999
     debut = time.time()
     with tempfile.TemporaryDirectory() as dossier:
+        cote, cadre, cond = None, None, None
         if entree.get("source_video_url"):
             signaler("calcul", 0, "clip Visage fidèle reçu : doublage", forcer=True)
             image = source_a_25(telecharger(entree["source_video_url"], os.path.join(dossier, "source-brut.mp4")), os.path.join(dossier, "source.mp4"))
+            # Plusieurs personnes à l'image : le lip-sync ne voit que celle qui parle (« visage » : gauche ou droite)
+            cote = entree.get("visage") if entree.get("visage") in ("gauche", "droite") else None
+            if cote:
+                cadre, cond = recadrer_sur_personne(image, cote, dossier)
+                if cadre:
+                    signaler("calcul", 0, f"personne de {cote} recadrée pour le lip-sync", forcer=True)
+                else:
+                    cote = None
         else:
             image = os.path.join(dossier, "depart.jpg")
             photo = ImageOps.exif_transpose(Image.open(BytesIO(requests.get(entree["image_url"], timeout=60).content))).convert("RGB")
@@ -455,7 +486,7 @@ def generer(entree):
             use_teacache=False, teacache_thresh=0.2, size=resolution, use_apg=False, apg_momentum=-0.75, apg_norm_threshold=55
         )
         video = ETAT["pipe"].generate_infinitetalk(
-            {"prompt": entree.get("prompt") or "A person talking.", "cond_video": image, "cond_audio": {"person1": empreinte}},
+            {"prompt": entree.get("prompt") or "A person talking.", "cond_video": cond if cote else image, "cond_audio": {"person1": empreinte}},
             size_buckget=resolution,
             motion_frame=IMAGES_MOUVEMENT,
             frame_num=81,
@@ -476,7 +507,7 @@ def generer(entree):
         if entree.get("source_video_url"):
             # Gestes et corps du clip VACE, bouche du lip-sync : voir bouche.py et raccord.py
             signaler("calcul", None, "bouche du lip-sync posée sur le clip Visage fidèle", forcer=True)
-            images = doubler_sur_source(list(images), image, nombre)
+            images = doubler_sur_source(list(images), image, nombre, cote, cadre if cote else None)
             hauteur, largeur = images[0].shape[:2]
         chemin = os.path.join(dossier, "clip.mp4")
         derniere = ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, chemin)
