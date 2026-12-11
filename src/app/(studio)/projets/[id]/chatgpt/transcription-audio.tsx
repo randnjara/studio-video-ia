@@ -7,7 +7,7 @@ import { ImportVoixOff } from "../plans/import-voix-off";
 import { creerVoixDuTexte, etatVoixDuScript, lancerTranscription, suivreTranscription } from "../plans/voix-off-actions";
 import { PAGE_PERIMEE, compteurRates, duree, suivreVoix, type VoixScript } from "../plans/voix-off";
 import { langueDuTexte } from "@/lib/langue-texte";
-import { genreDuNom, lireRepliques, locuteurs, texteDit } from "@/lib/repliques";
+import { genreDePersonne, lireRepliques, locuteurs, texteDit } from "@/lib/repliques";
 
 type Creation = { id: string; nom: string; duree: number | null };
 
@@ -20,6 +20,7 @@ export function TranscriptionAudio({
   transcrite,
   voixScript = [],
   texteInitial = "",
+  refs = [],
 }: {
   projectId: string;
   creations: Creation[];
@@ -27,6 +28,8 @@ export function TranscriptionAudio({
   // Pas d'audio : voix du catalogue (celles de la langue du texte d'abord) et texte du script de l'étape 1
   voixScript?: VoixScript[];
   texteInitial?: string;
+  // Photos de référence (nom, description) : le genre de chaque personne qui parle en est tiré
+  refs?: { nom: string; description?: string | null }[];
 }) {
   const router = useRouter();
   const [creation, setCreation] = useState(creations[0]?.id ?? "");
@@ -38,12 +41,20 @@ export function TranscriptionAudio({
   // Dialogue (« Narrateur : … », « Rova : … ») : une voix par personne qui parle, proposée d'après le nom
   const [voixPersonnes, setVoixPersonnes] = useState<Record<string, string>>({});
   const personnes = locuteurs(lireRepliques(texte)).filter((l): l is string => Boolean(l));
-  const voixProposee = (nom: string, rang: number) => {
-    const genre = genreDuNom(nom);
-    const memeGenre = voixScript.filter((v) => (genre ? v.genre === genre : true));
-    return (memeGenre[rang % Math.max(1, memeGenre.length)] ?? voixScript[0])?.id ?? "";
+  // Femme → voix de femme, homme → voix d'homme, dans la langue des répliques ; deux personnes du même genre ont deux
+  // voix différentes
+  const genres = Object.fromEntries(personnes.map((p) => [p, genreDePersonne(p, refs, texte)]));
+  const voixProposee = (nom: string) => {
+    const genre = genres[nom];
+    const rang = personnes.filter((p) => genres[p] === genre).indexOf(nom);
+    const langueOk = (v: VoixScript) => !langue || v.langue.slice(0, 2) === langue;
+    const candidates = genre
+      ? [voixScript.filter((v) => langueOk(v) && v.genre === genre), voixScript.filter((v) => v.genre === genre)].find((l) => l.length)
+      : voixScript.filter(langueOk);
+    const liste = candidates?.length ? candidates : voixScript;
+    return liste[rang % liste.length]?.id ?? "";
   };
-  const voixDe = (nom: string, rang: number) => voixPersonnes[nom] ?? voixProposee(nom, rang);
+  const voixDe = (nom: string, _rang?: number) => voixPersonnes[nom] ?? voixProposee(nom);
   const [etat, setEtat] = useState<{ enCours: boolean; message: string; erreur?: boolean }>({ enCours: false, message: "" });
   const [job, setJob] = useState<string | null>(null);
 
@@ -165,9 +176,20 @@ export function TranscriptionAudio({
                 {personnes.length} personne{personnes.length > 1 ? "s" : ""} qui parle{personnes.length > 1 ? "nt" : ""} (le nom avant « : »
                 n&apos;est jamais lu, ni les titres et minutages). Choisissez la voix de chacune :
               </p>
+              {personnes.some((p) => !genres[p]) && (
+                <p className="text-xs text-alerte">
+                  Genre inconnu : écrivez « femme » ou « homme » dans la description de sa photo de référence (étape 1), ou
+                  choisissez la voix vous-même.
+                </p>
+              )}
               {personnes.map((nom, i) => (
                 <label key={nom} className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="min-w-32 font-semibold">{nom}</span>
+                  <span className="min-w-32 font-semibold">
+                    {nom}
+                    <span className="ml-1 text-xs font-normal text-sourdine">
+                      {genres[nom] === "femme" ? "· femme" : genres[nom] === "homme" ? "· homme" : "· genre inconnu"}
+                    </span>
+                  </span>
                   <select
                     className="champ min-w-48 flex-1"
                     value={voixDe(nom, i)}

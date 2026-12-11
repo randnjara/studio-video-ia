@@ -88,6 +88,7 @@ export default async function PageChatGPT({
           projectId={id}
           voixScript={await voixPourLangue(supabase, langueDuTexte(texteDit(lireRepliques(projet.scenario_text ?? "")) || projet.scenario_text))}
           texteInitial={projet.scenario_text}
+          refs={(refsLues ?? []).filter((r) => r.genre === "personnage")}
           creations={(voixOff ?? []).map((v) => ({ id: v.id, nom: v.nom, duree: v.duree_s !== null ? Number(v.duree_s) : null }))}
           transcrite={transcription ? { nom: transcription.nom ?? "", repliques: transcription.repliques.length } : null}
         />

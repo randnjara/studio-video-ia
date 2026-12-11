@@ -67,7 +67,8 @@ export async function lancerCreation(
       texte: p.sourcePath ? "" : p.texte,
       source_path: p.sourcePath ?? null,
       emotion: p.emotion,
-      reglages: voix.reglages ?? {},
+      // Dialogue : chaque réplique a déjà reçu l'effet de sa voix sur le serveur ; rien à rejouer sur l'ensemble
+      reglages: p.repliques?.length ? {} : (voix.reglages ?? {}),
       seed: Math.floor(Math.random() * 2_000_000_000),
       cost_usd: PRIX_VOIX_ESTIME_USD,
       created_by: auteurId,
@@ -114,7 +115,8 @@ export async function lancerCreation(
       uploadUrl: envoi.signedUrl,
       repliques: p.repliques?.map((r) => {
         const v = autres.find((a) => a.id === r.voixId)!;
-        return { texte: r.texte, ...pourServeur(v), reference_url: lien(v.reference_path) };
+        // Effet de la voix (« homme grave », « femme »…) appliqué par le serveur à cette réplique seulement
+        return { texte: r.texte, ...pourServeur(v), reference_url: lien(v.reference_path), reglages: v.reglages ?? {} };
       }),
     });
     await supabase.from("voix_creations").update({ runpod_job_id: jobId }).eq("id", creation.id);

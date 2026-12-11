@@ -392,7 +392,7 @@ export async function lancerVoixRunPod(input: {
   audioPath: string;
   uploadUrl: string;
   // Dialogue : chaque réplique avec la voix de sa personne (le reste des champs moteur/modèle/texte est alors ignoré)
-  repliques?: { texte: string; moteur: string; modele: string; reference_url?: string }[];
+  repliques?: { texte: string; moteur: string; modele: string; reference_url?: string; reglages?: Record<string, unknown> }[];
 }): Promise<string> {
   const data = await appel("voix", "/run", {
     method: "POST",
