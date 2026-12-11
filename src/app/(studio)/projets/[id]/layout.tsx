@@ -95,7 +95,7 @@ export default async function CadreProjet({
             </Link>
             {avecPhoto > 0 && (
               <Link href={`${base}/galerie`} className="lien">
-                🖼 Galerie des photos ({avecPhoto})
+                🖼 Galerie photos et vidéos
               </Link>
             )}
           </span>

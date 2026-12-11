@@ -12,9 +12,11 @@ import { mettreAJourServeur } from "@/lib/runpod-admin";
 import { requireProfile } from "@/lib/session";
 import { type EtatServeur, surveiller } from "@/lib/surveillance";
 
-function retour(projectId: string, params = ""): never {
+// Les mêmes actions servent aussi dans la galerie (champ caché « page ») : on y revient après l'action
+function retour(projectId: string, params = "", formData?: FormData | null): never {
   revalidatePath(`/projets/${projectId}`, "layout");
-  redirect(`/projets/${projectId}/clips${params}`);
+  const page = formData?.get("page") === "galerie" ? "galerie?vue=videos&" : "clips?";
+  redirect(`/projets/${projectId}/${page}${params.replace(/^\?/, "")}`);
 }
 
 // Appelée toutes les 10 s par la page tant qu'un clip est en génération. Renvoie le nombre encore en cours.
@@ -73,7 +75,7 @@ export async function validerClip(projectId: string, sceneId: string, takeId: st
       .eq("project_id", projectId),
     journaliser(supabase, profile.id, "validation", "essai", takeId, { project_id: projectId, scene_id: sceneId }),
   ]);
-  retour(projectId, `?valide=1#plan-${sceneId}`);
+  retour(projectId, `?valide=1#plan-${sceneId}`, formData);
 }
 
 // Aucun clip ne convient : le plan repart en modification dans la page Plans
@@ -91,18 +93,18 @@ export async function refuserClips(projectId: string, sceneId: string) {
   redirect(`/projets/${projectId}/plans?refuse=1#plan-${sceneId}`);
 }
 
-export async function retirerValidation(projectId: string, sceneId: string) {
+export async function retirerValidation(projectId: string, sceneId: string, formData?: FormData) {
   const { supabase } = await requireProfile();
   await supabase
     .from("scenes")
     .update({ validated_take_id: null, status: "a_valider" })
     .eq("id", sceneId)
     .eq("project_id", projectId);
-  retour(projectId, `#plan-${sceneId}`);
+  retour(projectId, `#plan-${sceneId}`, formData);
 }
 
 // Supprime un clip raté ou inutile (et sa vidéo dans le stockage)
-export async function supprimerClip(projectId: string, sceneId: string, takeId: string) {
+export async function supprimerClip(projectId: string, sceneId: string, takeId: string, formData?: FormData) {
   const { supabase } = await requireProfile();
   const [{ data: essai }] = await Promise.all([
     supabase.from("takes").select("video_path").eq("id", takeId).single(),
@@ -112,7 +114,7 @@ export async function supprimerClip(projectId: string, sceneId: string, takeId: 
     supabase.from("takes").delete().eq("id", takeId).eq("scene_id", sceneId),
     essai?.video_path ? supabase.storage.from("medias").remove([essai.video_path]) : null,
   ]);
-  retour(projectId, `#plan-${sceneId}`);
+  retour(projectId, `#plan-${sceneId}`, formData);
 }
 
 // Un nouvel essai, avec le même moteur que le précédent, ou le moteur demandé (bouton « Lip-sync »)
@@ -142,10 +144,10 @@ export async function regenerer(projectId: string, sceneId: string, formData?: F
   // Serveur local : « Qualité max » est un service de RunPod, le clip repart sur le moteur par défaut
   const moteur = choisi === "qualite" && modeLocal() ? await moteurParDefaut() : choisi;
   if (moteur !== "qualite" && (await lireEtatFile(supabase, projectId)).serveurArrete)
-    retour(projectId, `?erreur=serveur-arrete&plan=${sceneId}#plan-${sceneId}`);
+    retour(projectId, `?erreur=serveur-arrete&plan=${sceneId}#plan-${sceneId}`, formData);
   const serveur = await endpointDuMoteur(moteur);
   if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
   const erreur = await lancerPlan(supabase, profile.id, plan, projet?.aspect_ratio ?? "16:9", moteur);
   // L'erreur est aussi affichée dans la carte du plan, là où la personne a cliqué (le haut de page peut être hors écran)
-  retour(projectId, erreur ? `?erreur=${erreur}&plan=${sceneId}#plan-${sceneId}` : `?lances=1#plan-${sceneId}`);
+  retour(projectId, erreur ? `?erreur=${erreur}&plan=${sceneId}#plan-${sceneId}` : `?lances=1#plan-${sceneId}`, formData);
 }
