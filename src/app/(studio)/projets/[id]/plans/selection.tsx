@@ -33,6 +33,13 @@ export function BarreSelection({
       moteurs[0],
   );
   const lipsyncPossible = voixDecoupee && moteurs.some((m) => surLaVoix(m.id));
+  // Voix découpée pendant que la page était ouverte : le choix passe à « Visage fidèle puis lip-sync » (avant, il restait
+  // sur le moteur choisi au chargement et seuls les clips VACE partaient)
+  useEffect(() => {
+    if (!voixDecoupee) return;
+    const voulu = moteurs.find((m) => m.id === "vace-lipsync") ?? moteurs.find((m) => m.id === "lipsync");
+    if (voulu) setMoteur((m) => (surLaVoix(m.id) ? m : voulu));
+  }, [voixDecoupee]); // eslint-disable-line react-hooks/exhaustive-deps
   const { pending } = useFormStatus();
 
   useEffect(() => {
