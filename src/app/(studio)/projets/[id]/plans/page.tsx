@@ -9,6 +9,7 @@ import { cleNom } from "@/lib/noms";
 import { signerLiens } from "@/lib/production";
 import { MOTEURS, endpointEco, endpointLipsync, moteursDisponibles } from "@/lib/runpod";
 import { lireEtatFile } from "@/lib/file-attente";
+import { suivreCreations } from "@/lib/voix-serveur";
 import { requireProfile } from "@/lib/session";
 import { type MinutageAudio, promptRefaireTableau, promptVerification } from "@/lib/verification";
 import { garderDecor,
@@ -133,6 +134,8 @@ export default async function PagePlans({
   const sp = await searchParams;
   const { supabase, profile } = await requireProfile();
 
+  // Voix finies sur le serveur pendant que la page était fermée (ou trop ancienne pour suivre) : rangées tout de suite
+  await suivreCreations(supabase, id).catch(() => 0);
   // Le cadre du projet vérifie déjà la connexion et l'existence du projet : tout part en même temps
   const [{ data: projet }, { data }, { data: versions }, moteurs, { data: refsLues }, serveur, etat, { data: voixOff }, serveurLipsync] = await Promise.all([
     // Toutes les colonnes : la catégorie et le plan continu sont lus si la migration 0016 est passée

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CATEGORIES, lireCategorie } from "@/lib/categories";
+import { suivreCreations } from "@/lib/voix-serveur";
 import { getClient } from "@/lib/session";
 import { ImportTableau } from "../plans/import-tableau";
 import { PreparationTableau } from "../plans/preparation";
@@ -21,6 +22,8 @@ export default async function PageChatGPT({
   const { id } = await params;
   const sp = await searchParams;
   const supabase = await getClient();
+  // Voix finies sur le serveur pendant que la page était fermée (ou trop ancienne pour suivre) : rangées tout de suite
+  await suivreCreations(supabase, id).catch(() => 0);
   const [{ data: projet }, { data: refsLues }, { count: plans }, { data: voixOff }, { data: versions }] = await Promise.all([
     // Toutes les colonnes : la catégorie est lue si la migration 0016 est passée
     supabase.from("projects").select("*").eq("id", id).maybeSingle(),

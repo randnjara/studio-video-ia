@@ -15,6 +15,43 @@ const estSuspect = (p: { apres: number; statut: string }) =>
 import { creerVoixDuScript, etatVoixDuScript, lancerCalage, lancerDecoupage, suivreCalage, suivreDecoupage } from "./voix-off-actions";
 
 type Creation = { id: string; nom: string; duree: number | null };
+// La page ouverte avant une mise à jour du studio ne peut plus parler au serveur : il faut la recharger
+export const PAGE_PERIMEE =
+  "La page n'arrive plus à joindre le studio (connexion coupée, ou studio mis à jour pendant que la page était ouverte). Rechargez la page (F5) : ce qui est lancé continue sur le serveur.";
+export const duree = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`);
+
+// Suit une voix en création toutes les 4 s : temps écoulé et numéro du travail serveur à chaque tour.
+// Renvoie true quand elle est prête, sinon le message d'erreur (échec, arrêt, ou page qui ne joint plus le studio).
+export async function suivreVoix(
+  lire: () => Promise<{ etat: "en_cours"; jobId?: string | null } | { etat: "terminee" } | { etat: "echouee"; erreur: string }>,
+  tour: (secondes: number, jobId: string | null) => void,
+  arrete: () => boolean,
+): Promise<true | string> {
+  const debut = Date.now();
+  let ratés = 0;
+  for (;;) {
+    tour(Math.round((Date.now() - debut) / 1000), null);
+    await new Promise((ok) => setTimeout(ok, 4000));
+    if (arrete()) return "Suivi arrêté : la voix continue sur le serveur (voyez le studio voix).";
+    try {
+      const s = await lire();
+      ratés = 0;
+      if (s.etat === "echouee") return s.erreur;
+      if (s.etat === "terminee") return true;
+      tour(Math.round((Date.now() - debut) / 1000), s.jobId ?? null);
+    } catch {
+      // Trois échecs de suite : la page ne joint plus le studio, inutile d'attendre en silence
+      if (++ratés >= 3) return PAGE_PERIMEE;
+    }
+  }
+}
+
+// Suivi d'un travail : une erreur passagère est tolérée, trois de suite veulent dire que la page ne joint plus le studio
+export function compteurRates() {
+  let n = 0;
+  return { ok: () => void (n = 0), rate: () => ++n >= 3 };
+}
+
 // Voix du catalogue, pour créer la voix off depuis le script
 export type VoixScript = { id: string; nom: string; langue: string; commercial: boolean };
 
@@ -84,15 +121,18 @@ export function VoixOffLipsync({
     setEtat({ enCours: true, message: "🗣 Création de la voix off à partir du script (le serveur voix peut mettre une minute à démarrer)…" });
     if (lignes.length !== nbPlans)
       return setEtat({ enCours: false, message: `Il faut une ligne par plan : ${nbPlans} plans, ${lignes.length} ligne(s). Laissez une ligne vide pour un plan muet.`, erreur: true });
-    const r = await creerVoixDuScript(projectId, voixChoisie, lignes).catch(() => ({ erreur: "Connexion perdue.", id: undefined }));
+    const r = await creerVoixDuScript(projectId, voixChoisie, lignes).catch(() => ({ erreur: PAGE_PERIMEE, id: undefined }));
     if (r.erreur || !r.id) return setEtat({ enCours: false, message: r.erreur ?? "La voix n'a pas pu partir.", erreur: true });
-    for (;;) {
-      await new Promise((ok) => setTimeout(ok, 4000));
-      if (arret.current) return setEtat({ enCours: false, message: "Suivi arrêté : la voix continue dans le studio voix." });
-      const s: Awaited<ReturnType<typeof etatVoixDuScript>> = await etatVoixDuScript(projectId, r.id).catch(() => ({ etat: "en_cours" as const }));
-      if (s.etat === "echouee") return setEtat({ enCours: false, message: s.erreur, erreur: true });
-      if (s.etat === "terminee") break;
-    }
+    const id = r.id;
+    const fini = await suivreVoix(
+      () => etatVoixDuScript(projectId, id),
+      (secondes, jobId) => {
+        if (jobId) setSuivi((s) => (s?.job === jobId ? s : { job: jobId, relancer: () => void creerDepuisScript() }));
+        setEtat({ enCours: true, message: `🗣 La voix dit le texte… ${duree(secondes)} (le serveur voix met souvent 1 à 3 min)` });
+      },
+      () => arret.current,
+    );
+    if (fini !== true) return setEtat({ enCours: false, message: fini, erreur: true });
     // Voix prête : la choisir lance le calage des plans dessus, puis la découpe (voir l'effet plus bas)
     setEtat({ enCours: false, message: "Voix off créée : calage des plans dessus…" });
     setCreation(r.id);
@@ -106,13 +146,19 @@ export function VoixOffLipsync({
     arret.current = false;
     setResultat(null);
     setEtat({ enCours: true, message: "🎧 Calage des plans sur la voix off…" });
-    const r: Awaited<ReturnType<typeof lancerCalage>> = await lancerCalage(projectId, id, langue).catch(() => ({ erreur: "Connexion perdue." }));
+    const r: Awaited<ReturnType<typeof lancerCalage>> = await lancerCalage(projectId, id, langue).catch(() => ({ erreur: PAGE_PERIMEE }));
     if ("erreur" in r) return setEtat({ enCours: false, message: r.erreur, erreur: true });
     setSuivi({ job: r.jobId, relancer: () => ((arret.current = true), setEtat({ enCours: false, message: "" }), void caler(id)) });
+    const rates = compteurRates();
     for (;;) {
       await new Promise((ok) => setTimeout(ok, 4000));
       if (arret.current) return setEtat({ enCours: false, message: "Calage arrêté." });
-      const s: Awaited<ReturnType<typeof suivreCalage>> = await suivreCalage(projectId, id, r.jobId).catch(() => ({ etat: "en_cours" as const }));
+      const s: Awaited<ReturnType<typeof suivreCalage>> | null = await suivreCalage(projectId, id, r.jobId).catch(() => null);
+      if (!s) {
+        if (rates.rate()) return setEtat({ enCours: false, message: PAGE_PERIMEE, erreur: true });
+        continue;
+      }
+      rates.ok();
       if ("erreur" in s) return setEtat({ enCours: false, message: s.erreur, erreur: true });
       if (s.etat === "terminee") {
         setResultat(s);
@@ -133,9 +179,10 @@ export function VoixOffLipsync({
     let recale = false;
     const avertissements = new Set<string>();
     setEtat({ enCours: true, message: "Envoi au serveur voix…" });
+    const rates = compteurRates();
     while (depuis !== null && !arret.current) {
       const r: Awaited<ReturnType<typeof lancerDecoupage>> = await lancerDecoupage(projectId, creation, recaler, depuis).catch(() => ({
-        erreur: "Connexion perdue.",
+        erreur: PAGE_PERIMEE,
       }));
       if ("erreur" in r) return setEtat({ enCours: false, message: r.erreur, erreur: true });
       setSuivi({ job: r.jobId, relancer: () => ((arret.current = true), setEtat({ enCours: false, message: "" }), void decouper(creation)) });
@@ -146,9 +193,12 @@ export function VoixOffLipsync({
       for (;;) {
         await new Promise((ok) => setTimeout(ok, 3000));
         if (arret.current) return setEtat({ enCours: false, message: "Découpe arrêtée." });
-        const s: Awaited<ReturnType<typeof suivreDecoupage>> = await suivreDecoupage(projectId, creation, r.jobId).catch(() => ({
-          etat: "en_cours" as const,
-        }));
+        const s: Awaited<ReturnType<typeof suivreDecoupage>> | null = await suivreDecoupage(projectId, creation, r.jobId).catch(() => null);
+        if (!s) {
+          if (rates.rate()) return setEtat({ enCours: false, message: PAGE_PERIMEE, erreur: true });
+          continue;
+        }
+        rates.ok();
         if ("erreur" in s) return setEtat({ enCours: false, message: s.erreur, erreur: true });
         if (s.etat === "terminee") {
           faits += s.morceaux;
@@ -256,6 +306,11 @@ export function VoixOffLipsync({
       {creations.length === 0 && !creation ? (
         <p className="text-sm text-sourdine">
           {etat.message && <span className={etat.erreur ? "message-erreur block" : "block"}>{etat.message}</span>}
+          {suivi && (
+            <span className="my-2 block rounded-lg border border-ligne p-2">
+              <FriseTravail jobId={suivi.job} onRelancer={suivi.relancer} />
+            </span>
+          )}
           Importez la voix off ci-dessus, créez-la depuis le script, ou dans le{" "}
           <a href={`/projets/${projectId}/voix`} className="lien">
             studio voix

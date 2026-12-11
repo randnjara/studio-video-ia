@@ -5,7 +5,7 @@ import { useState } from "react";
 import { FriseTravail } from "@/components/frise-travail";
 import { ImportVoixOff } from "../plans/import-voix-off";
 import { creerVoixDuTexte, etatVoixDuScript, lancerTranscription, suivreTranscription } from "../plans/voix-off-actions";
-import type { VoixScript } from "../plans/voix-off";
+import { PAGE_PERIMEE, compteurRates, duree, suivreVoix, type VoixScript } from "../plans/voix-off";
 import { langueDuTexte } from "@/lib/langue-texte";
 
 type Creation = { id: string; nom: string; duree: number | null };
@@ -41,15 +41,19 @@ export function TranscriptionAudio({
     if (!id || etat.enCours) return;
     setEtat({ enCours: true, message: "" });
     const r: Awaited<ReturnType<typeof lancerTranscription>> = await lancerTranscription(projectId, id, langue).catch(() => ({
-      erreur: "Connexion perdue.",
+      erreur: PAGE_PERIMEE,
     }));
     if ("erreur" in r) return setEtat({ enCours: false, message: r.erreur, erreur: true });
     setJob(r.jobId);
+    const rates = compteurRates();
     for (;;) {
       await new Promise((ok) => setTimeout(ok, 4000));
-      const s: Awaited<ReturnType<typeof suivreTranscription>> = await suivreTranscription(projectId, id, r.jobId).catch(() => ({
-        etat: "en_cours" as const,
-      }));
+      const s: Awaited<ReturnType<typeof suivreTranscription>> | null = await suivreTranscription(projectId, id, r.jobId).catch(() => null);
+      if (!s) {
+        if (rates.rate()) return setEtat({ enCours: false, message: PAGE_PERIMEE, erreur: true });
+        continue;
+      }
+      rates.ok();
       if ("erreur" in s) return setEtat({ enCours: false, message: s.erreur ?? "Échec.", erreur: true });
       if (s.etat === "terminee") {
         setEtat({ enCours: false, message: `${s.repliques} répliques horodatées avec leur ton : elles sont dans la consigne ci-dessous.` });
@@ -63,14 +67,18 @@ export function TranscriptionAudio({
   async function direLeTexte() {
     if (!voixChoisie || !texte.trim() || etat.enCours) return;
     setEtat({ enCours: true, message: "🗣 La voix dit le texte (le serveur voix peut mettre une minute à démarrer)…" });
-    const r = await creerVoixDuTexte(projectId, voixChoisie, texte).catch(() => ({ erreur: "Connexion perdue.", id: undefined }));
+    const r = await creerVoixDuTexte(projectId, voixChoisie, texte).catch(() => ({ erreur: PAGE_PERIMEE, id: undefined }));
     if (r.erreur || !r.id) return setEtat({ enCours: false, message: r.erreur ?? "La voix n'a pas pu partir.", erreur: true });
-    for (;;) {
-      await new Promise((ok) => setTimeout(ok, 4000));
-      const s: Awaited<ReturnType<typeof etatVoixDuScript>> = await etatVoixDuScript(projectId, r.id).catch(() => ({ etat: "en_cours" as const }));
-      if (s.etat === "echouee") return setEtat({ enCours: false, message: s.erreur, erreur: true });
-      if (s.etat === "terminee") break;
-    }
+    const id = r.id;
+    const fini = await suivreVoix(
+      () => etatVoixDuScript(projectId, id),
+      (secondes, jobId) => {
+        if (jobId) setJob(jobId);
+        setEtat({ enCours: true, message: `🗣 La voix dit le texte… ${duree(secondes)} (le serveur voix met souvent 1 à 3 min)` });
+      },
+      () => false,
+    );
+    if (fini !== true) return setEtat({ enCours: false, message: fini, erreur: true });
     setEtat({ enCours: false, message: "" });
     setCreation(r.id);
     router.refresh();
