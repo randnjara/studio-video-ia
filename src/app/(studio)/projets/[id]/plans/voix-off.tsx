@@ -53,7 +53,7 @@ export function compteurRates() {
 }
 
 // Voix du catalogue, pour créer la voix off depuis le script
-export type VoixScript = { id: string; nom: string; langue: string; commercial: boolean };
+export type VoixScript = { id: string; nom: string; langue: string; commercial: boolean; genre?: string };
 
 // Voix off → lip-sync : découpe la voix off du studio voix en un morceau par plan, puis envoie les plans au moteur
 // « Lip-sync (voix off) ». La bouche suit le morceau ; la vidéo sort muette et la voix d'origine va sur sa piste au montage.

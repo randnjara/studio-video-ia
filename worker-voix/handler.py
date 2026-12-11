@@ -202,7 +202,56 @@ def telecharger(url, chemin):
     return wav, son, frequence
 
 
+def dire(moteur, modele_voix, texte, reference, emotion, seed, dossier):
+    """Un texte dit par une voix : morceaux (une phrase chacun) et fréquence. Voix d'une personne : son timbre."""
+    if moteur == "mms":
+        parties, frequence = dire_mms(texte, modele_voix or "mlg", seed)
+    elif moteur == "kokoro":
+        parties, frequence = dire_kokoro(texte, modele_voix or "ff_siwis")
+    elif moteur == "chatterbox":
+        langue = modele_voix or "fr"
+        if langue not in LANGUES_CHATTERBOX:
+            raise ValueError(f"Chatterbox ne parle pas cette langue : {langue}")
+        return dire_chatterbox(texte, langue, reference, emotion, seed)  # déjà dite avec cette voix
+    else:
+        raise ValueError(f"Moteur inconnu : {moteur}")
+    # Voix d'une personne dans une langue que Chatterbox ne parle pas (malgache) : chaque phrase est convertie
+    if reference and parties:
+        parties, frequence = convertir(parties, frequence, reference, dossier)
+    return parties, frequence
+
+
+def dire_repliques(repliques, emotion, seed, dossier):
+    """Dialogue : chaque réplique dite par la voix de sa personne, puis tout mis bout à bout à 24 kHz, avec une pause
+    un peu plus longue quand la personne qui parle change."""
+    import librosa
+
+    frequence = 24000
+    references = {}
+    son = []
+    for i, r in enumerate(repliques):
+        texte = (r.get("texte") or "").strip()
+        if not texte:
+            continue
+        url = r.get("reference_url")
+        if url and url not in references:
+            references[url], _, _ = telecharger(url, os.path.join(dossier, f"reference-{len(references)}"))
+        signaler("calcul", 5 + int(85 * i / max(1, len(repliques))), f"réplique {i + 1}/{len(repliques)}", forcer=True)
+        parties, f = dire(r.get("moteur"), r.get("modele"), texte, references.get(url), emotion, seed + i, dossier)
+        if not parties:
+            continue
+        morceau = assembler(parties, f)
+        if f != frequence:
+            morceau = librosa.resample(morceau, orig_sr=f, target_sr=frequence)
+        if son:
+            son.append(np.zeros(int(PAUSE_S * 2 * frequence), dtype=np.float32))
+        son.append(np.asarray(morceau, dtype=np.float32))
+    return (np.concatenate(son) if son else None), frequence
+
+
 def generer(entree):
+    if entree.get("repliques"):
+        entree = {**entree, "moteur": entree.get("moteur") or "repliques"}
     for champ in ("moteur", "upload_url", "audio_path"):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
@@ -218,7 +267,14 @@ def generer(entree):
         if entree.get("reference_url"):
             reference, _, _ = telecharger(entree["reference_url"], os.path.join(dossier, "reference"))
 
-        if moteur == "conversion":
+        if entree.get("repliques"):
+            try:
+                son, frequence = dire_repliques(entree["repliques"][:200], emotion, seed, dossier)
+            except ValueError as e:
+                return {"error": str(e)}
+            if son is None:
+                return {"error": "Aucun mot à dire dans ce texte."}
+        elif moteur == "conversion":
             if not entree.get("source_url") or not reference:
                 return {"error": "Il faut l'enregistrement à transformer et la voix à lui donner."}
             _, son, frequence = telecharger(entree["source_url"], os.path.join(dossier, "enregistrement"))
