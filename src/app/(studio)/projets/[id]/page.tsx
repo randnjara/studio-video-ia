@@ -204,47 +204,59 @@ export default async function PageProjet({
               ))}
             </select>
           </div>
-          <div className="sm:col-span-2">
-            <label htmlFor="resume" className="etiquette">
-              Résumé ou but du film (facultatif, quelques phrases)
-            </label>
-            <textarea
-              id="resume"
-              name="resume"
-              rows={3}
-              maxLength={5000}
-              defaultValue={projet.resume}
-              placeholder="Ex. : Une grand-mère parle avec tendresse à ses petits-enfants partis loin. Film d'environ 5 minutes."
-              className="champ text-sm"
-            />
-          </div>
           <div className="sm:col-span-2" id="voix-off">
             <label htmlFor="scenario_text" className="etiquette">
-              Voix off du film (texte, dans sa langue d'origine)
+              Script du film (tout en un)
             </label>
+            <p className="mb-1 text-xs text-sourdine">
+              Collez tout dans cette seule case : scènes, minutages, actions, dialogues, style, message du film. Écrivez chaque
+              réplique avec le nom de la personne qui parle (« Vehivavy : Tsy izay hitan&apos;ny masonao… ») : seules les répliques
+              seront dites ; le reste guide les images. Sans aucun nom, tout le texte est dit en voix off.
+            </p>
             <textarea
               id="scenario_text"
               name="scenario_text"
-              rows={8}
+              rows={14}
               defaultValue={projet.scenario_text}
-              placeholder="Collez ici tout le texte dit dans le film. ChatGPT ou Claude le découpera en plans à l'étape 2."
+              placeholder={"**00:00 – 00:20 | LA RENCONTRE**\nUn homme arrogant défie une femme calme dans une cour de temple.\n\nLehilahy : …\nVehivavy : …"}
               className="champ text-sm"
             />
           </div>
-          <div className="sm:col-span-2">
-            <label htmlFor="style_text" className="etiquette">
-              Style du film (facultatif, ajouté à chaque photo ; ChatGPT peut le proposer)
-            </label>
-            <textarea
-              id="style_text"
-              name="style_text"
-              rows={2}
-              maxLength={600}
-              defaultValue={projet.style_text}
-              placeholder="Ex. : Madagascar années 1990, lumière chaude de fin de journée, couleurs douces, caméra 35 mm"
-              className="champ text-sm"
-            />
-          </div>
+          <details className="sm:col-span-2 rounded-lg border border-ligne p-3" open={Boolean(projet.resume || projet.style_text)}>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Résumé et style à part (facultatif : sinon ChatGPT les tire du script)
+            </summary>
+            <div className="mt-3 flex flex-col gap-3">
+              <div>
+                <label htmlFor="resume" className="etiquette">
+                  Résumé ou but du film
+                </label>
+                <textarea
+                  id="resume"
+                  name="resume"
+                  rows={3}
+                  maxLength={5000}
+                  defaultValue={projet.resume}
+                  placeholder="Ex. : Une grand-mère parle avec tendresse à ses petits-enfants partis loin. Film d'environ 5 minutes."
+                  className="champ text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="style_text" className="etiquette">
+                  Style du film (ajouté à chaque photo)
+                </label>
+                <textarea
+                  id="style_text"
+                  name="style_text"
+                  rows={2}
+                  maxLength={600}
+                  defaultValue={projet.style_text}
+                  placeholder="Ex. : Madagascar années 1990, lumière chaude de fin de journée, couleurs douces, caméra 35 mm"
+                  className="champ text-sm"
+                />
+              </div>
+            </div>
+          </details>
         </form>
 
         {/* Références du film : les photos de départ sont créées à partir d'elles, avec les mêmes visages et décors */}

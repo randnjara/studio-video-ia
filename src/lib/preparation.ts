@@ -146,8 +146,9 @@ ${
       : ""
   }OBJETS : ${parGenre("objet")}
 
-=== VOIX OFF ===
-${p.script.trim() || "Je te la donne juste après cette consigne (ou en fichier joint), telle quelle."}
+=== SCRIPT DU FILM (voix off, dialogues, actions) ===
+${p.script.trim() || "Je te le donne juste après cette consigne (ou en fichier joint), tel quel."}
+LECTURE DU SCRIPT : il peut tout mêler (titres et minutages, descriptions d'action, style, message du film, répliques). Quand des répliques portent le nom de la personne qui parle (« Nom : texte »), SEULES ces répliques sont dites : elles vont dans « voix », sans le nom, mot pour mot ; les descriptions d'action, titres et indications ne vont JAMAIS dans « voix » : elles décident des images, des gestes, des actions et des prompts (une scène d'action décrite sans réplique donne des lignes avec « voix » vide). Les minutages du script (« 01:20 – 01:40 ») indiquent la durée voulue de chaque séquence. Le style et le message écrits dans le script valent pour STYLE et RÉSUMÉ s'ils ne sont pas donnés plus haut. Sans aucun nom de personne, tout le texte est la voix off.
 ${p.transcription ? sectionTranscription(p.transcription) : ""}
 === LIGNE D'EXEMPLE (déjà dans le fichier) ===
 Le fichier contient une ligne numérotée « EXEMPLE », avec des noms inventés (Rova, Jardin). Elle montre le format exact et le niveau de détail attendu pour CHAQUE ligne, prompts compris :
@@ -209,7 +210,7 @@ Ces règles valent pour « prompt_video », « pose_debut », « pose_fin » et 
 
 === ÉTAPE 3 — VÉRIFICATION AVANT DE RENDRE ===
 Relis tout le tableau et corrige-le jusqu'à ce que tout soit vrai :
-- La voix off complète se retrouve dans « voix », mot pour mot, dans l'ordre, sans doublon.
+- Tout ce qui est dit se retrouve dans « voix », mot pour mot, dans l'ordre, sans doublon : la voix off entière, ou seulement les répliques avec un nom quand le script en a (sans le nom, sans les descriptions d'action ni les titres).
 - Aucune phrase identique au début ou à la fin de tous les prompt_image ou de tous les prompt_video.
 ${audio ? "- Exactement une ligne par réplique audio, mêmes numero, debut, fin, duree et voix que dans le fichier fourni (jamais modifiés) ; les tranches « Xs-Ys » de chaque prompt_video couvrent exactement sa durée réelle." : `- Numéros continus ; aucune durée au-dessus de 5 ; chaque durée tient sa parole (mots ÷ 2,5 ≤ durée) ; « debut » et « fin » se suivent sans trou.`}
 - « plan_continu » rempli sur chaque ligne (1, 2, 3… dans l'ordre) ; durée de chaque plan continu (somme de ses lignes) entre ${cat.planMin} et ${cat.planMax} s ; aucun changement de cadrage au milieu d'une phrase.

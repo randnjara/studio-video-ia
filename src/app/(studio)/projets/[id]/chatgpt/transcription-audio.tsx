@@ -7,7 +7,7 @@ import { ImportVoixOff } from "../plans/import-voix-off";
 import { creerVoixDuTexte, etatVoixDuScript, lancerTranscription, suivreTranscription } from "../plans/voix-off-actions";
 import { PAGE_PERIMEE, compteurRates, duree, suivreVoix, type VoixScript } from "../plans/voix-off";
 import { langueDuTexte } from "@/lib/langue-texte";
-import { genreDuNom, lireRepliques, locuteurs } from "@/lib/repliques";
+import { genreDuNom, lireRepliques, locuteurs, texteDit } from "@/lib/repliques";
 
 type Creation = { id: string; nom: string; duree: number | null };
 
@@ -30,7 +30,7 @@ export function TranscriptionAudio({
 }) {
   const router = useRouter();
   const [creation, setCreation] = useState(creations[0]?.id ?? "");
-  const [langue, setLangue] = useState<string>(langueDuTexte(texteInitial));
+  const [langue, setLangue] = useState<string>(langueDuTexte(texteDit(lireRepliques(texteInitial)) || texteInitial));
   // Deux façons de partir : la voix off déjà en audio, ou seulement le texte (dit par une voix du studio)
   const [source, setSource] = useState<"audio" | "texte">("audio");
   const [texte, setTexte] = useState(texteInitial);
@@ -153,7 +153,7 @@ export function TranscriptionAudio({
             value={texte}
             onChange={(e) => {
               setTexte(e.target.value);
-              setLangue(langueDuTexte(e.target.value));
+              setLangue(langueDuTexte(texteDit(lireRepliques(e.target.value)) || e.target.value));
             }}
             disabled={etat.enCours}
             placeholder="Le texte de la voix off…"
