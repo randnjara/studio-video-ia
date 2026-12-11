@@ -7,6 +7,7 @@ import { ImportVoixOff } from "../plans/import-voix-off";
 import { creerVoixDuTexte, etatVoixDuScript, lancerTranscription, suivreTranscription } from "../plans/voix-off-actions";
 import { PAGE_PERIMEE, compteurRates, duree, suivreVoix, type VoixScript } from "../plans/voix-off";
 import { langueDuTexte } from "@/lib/langue-texte";
+import { genreDuNom, lireRepliques, locuteurs } from "@/lib/repliques";
 
 type Creation = { id: string; nom: string; duree: number | null };
 
@@ -34,6 +35,15 @@ export function TranscriptionAudio({
   const [source, setSource] = useState<"audio" | "texte">("audio");
   const [texte, setTexte] = useState(texteInitial);
   const [voixChoisie, setVoixChoisie] = useState(voixScript[0]?.id ?? "");
+  // Dialogue (« Narrateur : … », « Rova : … ») : une voix par personne qui parle, proposée d'après le nom
+  const [voixPersonnes, setVoixPersonnes] = useState<Record<string, string>>({});
+  const personnes = locuteurs(lireRepliques(texte)).filter((l): l is string => Boolean(l));
+  const voixProposee = (nom: string, rang: number) => {
+    const genre = genreDuNom(nom);
+    const memeGenre = voixScript.filter((v) => (genre ? v.genre === genre : true));
+    return (memeGenre[rang % Math.max(1, memeGenre.length)] ?? voixScript[0])?.id ?? "";
+  };
+  const voixDe = (nom: string, rang: number) => voixPersonnes[nom] ?? voixProposee(nom, rang);
   const [etat, setEtat] = useState<{ enCours: boolean; message: string; erreur?: boolean }>({ enCours: false, message: "" });
   const [job, setJob] = useState<string | null>(null);
 
@@ -67,7 +77,8 @@ export function TranscriptionAudio({
   async function direLeTexte() {
     if (!voixChoisie || !texte.trim() || etat.enCours) return;
     setEtat({ enCours: true, message: "🗣 La voix dit le texte (le serveur voix peut mettre une minute à démarrer)…" });
-    const r = await creerVoixDuTexte(projectId, voixChoisie, texte).catch(() => ({ erreur: PAGE_PERIMEE, id: undefined }));
+    const parPersonne = Object.fromEntries(personnes.map((p, i) => [p, voixDe(p, i)]));
+    const r = await creerVoixDuTexte(projectId, voixChoisie, texte, 0.5, parPersonne).catch(() => ({ erreur: PAGE_PERIMEE, id: undefined }));
     if (r.erreur || !r.id) return setEtat({ enCours: false, message: r.erreur ?? "La voix n'a pas pu partir.", erreur: true });
     const id = r.id;
     const fini = await suivreVoix(
@@ -132,7 +143,8 @@ export function TranscriptionAudio({
       ) : (
         <div className="flex flex-col gap-2 rounded-lg border border-dashed border-ligne p-3">
           <p className="text-xs text-sourdine">
-            Écrivez ou collez le texte que la personne doit dire (le script de l&apos;étape 1 est déjà mis). La voix choisie le dit, puis
+            Écrivez ou collez le texte que la personne doit dire (le script de l&apos;étape 1 est déjà mis). Plusieurs personnages ?
+            Mettez leur nom en début de ligne, « Rova : Bonjour ! », et chacun aura sa voix. La voix choisie le dit, puis
             l&apos;audio obtenu est transcrit en répliques horodatées, exactement comme une voix off importée. Le lip-sync fera parler la
             personne avec ces mots.
           </p>
@@ -147,9 +159,36 @@ export function TranscriptionAudio({
             placeholder="Le texte de la voix off…"
             spellCheck
           />
+          {personnes.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-lg bg-surface-2 p-2">
+              <p className="text-xs text-sourdine">
+                {personnes.length} personne{personnes.length > 1 ? "s" : ""} qui parle{personnes.length > 1 ? "nt" : ""} (le nom avant « : »
+                n&apos;est jamais lu, ni les titres et minutages). Choisissez la voix de chacune :
+              </p>
+              {personnes.map((nom, i) => (
+                <label key={nom} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="min-w-32 font-semibold">{nom}</span>
+                  <select
+                    className="champ min-w-48 flex-1"
+                    value={voixDe(nom, i)}
+                    onChange={(e) => setVoixPersonnes((v) => ({ ...v, [nom]: e.target.value }))}
+                    disabled={etat.enCours}
+                  >
+                    {voixScript.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.nom}
+                        {v.genre === "femme" ? " · femme" : v.genre === "homme" ? " · homme" : ""}
+                        {v.commercial ? "" : " (usage non commercial)"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-48 flex-1 flex-col gap-1">
-              <span className="etiquette mb-0">Voix</span>
+              <span className="etiquette mb-0">{personnes.length > 0 ? "Voix du texte sans nom" : "Voix"}</span>
               <select className="champ" value={voixChoisie} onChange={(e) => setVoixChoisie(e.target.value)} disabled={etat.enCours}>
                 {voixScript.map((v) => (
                   <option key={v.id} value={v.id}>

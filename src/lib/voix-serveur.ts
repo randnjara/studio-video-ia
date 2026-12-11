@@ -46,7 +46,8 @@ export async function lancerCreation(
   supabase: SupabaseClient,
   auteurId: string,
   projectId: string,
-  p: { voixId: string; texte: string; emotion: number; nom: string; sourcePath?: string },
+  // « repliques » : dialogue, chaque réplique dite par sa voix (voixId : la première, gardée sur la création)
+  p: { voixId: string; texte: string; emotion: number; nom: string; sourcePath?: string; repliques?: { voixId: string; texte: string }[] },
 ): Promise<{ erreur: string | null; id?: string }> {
   const [{ data: voix }, { serveur, arrete }] = await Promise.all([
     supabase.from("voix").select(CHAMPS_VOIX).eq("id", p.voixId).maybeSingle<Voix>(),
@@ -84,7 +85,11 @@ export async function lancerCreation(
 
   const audioPath = `${projectId}/voix/${creation.id}.wav`;
   try {
-    const liensALire = [voix.reference_path, p.sourcePath].filter((c): c is string => Boolean(c));
+    const autres = p.repliques?.length
+      ? (((await supabase.from("voix").select(CHAMPS_VOIX).in("id", [...new Set(p.repliques.map((r) => r.voixId))])).data ?? []) as Voix[])
+      : [];
+    if (p.repliques?.some((r) => !autres.find((v) => v.id === r.voixId))) throw new Error("Une des voix choisies n'existe plus.");
+    const liensALire = [voix.reference_path, p.sourcePath, ...autres.map((v) => v.reference_path)].filter((c): c is string => Boolean(c));
     const [{ data: envoi, error: errEnvoi }, { data: liens }] = await Promise.all([
       supabase.storage.from(BUCKET).createSignedUploadUrl(audioPath, { upsert: true }),
       liensALire.length
@@ -107,6 +112,10 @@ export async function lancerCreation(
       sourceUrl: lien(p.sourcePath),
       audioPath,
       uploadUrl: envoi.signedUrl,
+      repliques: p.repliques?.map((r) => {
+        const v = autres.find((a) => a.id === r.voixId)!;
+        return { texte: r.texte, ...pourServeur(v), reference_url: lien(v.reference_path) };
+      }),
     });
     await supabase.from("voix_creations").update({ runpod_job_id: jobId }).eq("id", creation.id);
     return { erreur: null, id: creation.id };

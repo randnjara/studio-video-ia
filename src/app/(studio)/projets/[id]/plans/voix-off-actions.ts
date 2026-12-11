@@ -1,5 +1,6 @@
 "use server";
 
+import { lireRepliques, texteDit } from "@/lib/repliques";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { finirCalage, finirTranscription, lancerWhisper, restaurerTableau } from "@/lib/calage-serveur";
@@ -145,17 +146,29 @@ export async function etatVoixDuScript(projectId: string, creationId: string) {
 
 // Étape 2 sans voix off audio : le texte écrit est dit par la voix choisie ; la voix obtenue est ensuite transcrite
 // comme une voix off importée (répliques horodatées), et le tableau se prépare dessus.
-export async function creerVoixDuTexte(projectId: string, voixId: string, texte: string, emotion = 0.5) {
+// « voixParPersonne » : dialogue (« Narrateur : … », « Rova : … »), la voix de chaque personne ; le texte sans nom prend
+// « voixId ». Titres, minutages et noms ne sont jamais lus (voir repliques.ts).
+export async function creerVoixDuTexte(
+  projectId: string,
+  voixId: string,
+  texte: string,
+  emotion = 0.5,
+  voixParPersonne: Record<string, string> = {},
+) {
   const { supabase, profile } = await requireProfile();
-  const propre = String(texte ?? "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim();
+  const repliques = lireRepliques(String(texte ?? ""));
+  const propre = texteDit(repliques).replace(/[ \t]+/g, " ").trim();
   if (!propre) return { erreur: "Écrivez d'abord le texte à dire." };
+  const voixDe = (l: string | null) => (l && voixParPersonne[l]) || voixId;
+  const dialogue = new Set(repliques.map((r) => voixDe(r.locuteur))).size > 1;
   if (propre.length > 20000) return { erreur: "Le texte dépasse 20 000 caractères : créez la voix en plusieurs parties dans le studio voix." };
   const { data: voix } = await supabase.from("voix").select("nom").eq("id", voixId).maybeSingle();
   const r = await lancerCreation(supabase, profile.id, projectId, {
     voixId,
     texte: propre,
     emotion: Math.min(Math.max(Number(emotion) || 0.5, 0.25), 2),
-    nom: `Voix off du texte${voix?.nom ? ` · ${voix.nom}` : ""}`,
+    nom: dialogue ? `Dialogue du texte · ${new Set(repliques.map((r) => voixDe(r.locuteur))).size} voix` : `Voix off du texte${voix?.nom ? ` · ${voix.nom}` : ""}`,
+    repliques: dialogue ? repliques.map((r) => ({ voixId: voixDe(r.locuteur), texte: r.texte })) : undefined,
   });
   if (!r.erreur) await journaliser(supabase, profile.id, "creation-voix", "projet", projectId, { source: "texte-etape-2" });
   return r;
