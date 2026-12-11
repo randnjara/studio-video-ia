@@ -23,3 +23,14 @@ console.log("lip-sync sur clip Visage fidèle · OK");
   assert.equal(departDuLipsync([e("a", "lipsync", "terminee", "1"), e("c", "lipsync", "en_cours", "3", null)], null), "attendre");
   console.log("départ du lip-sync sur le plan précédent · OK");
 }
+
+// « Création rapide » avec paroles : la bouche est posée sur le clip d'action, quel que soit son moteur
+{
+  const { clipAParler } = await import("../src/lib/source-lipsync.ts");
+  assert.equal(clipAParler([], null), null, "pas de clip d'action : rien sur quoi parler");
+  assert.equal(clipAParler([e("a", "eco-720", "en_cours", null, "1")], null), "attendre", "clip d'action en calcul");
+  assert.deepEqual(clipAParler([e("a", "eco-720", "terminee", "a.mp4", "1"), e("l", "lipsync", "en_cours", null, "2")], null), { chemin: "a.mp4" }, "le lip-sync lui-même n'est pas attendu");
+  assert.deepEqual(clipAParler([e("a", "eco-480", "terminee", "a.mp4", "1"), e("b", "fidele-480", "terminee", "b.mp4", "2")], "a"), { chemin: "a.mp4" });
+  assert.equal(clipAParler([e("a", "eco-720", "echouee", null, "1")], null), null, "clip d'action raté");
+  console.log("paroles de la création rapide · OK");
+}

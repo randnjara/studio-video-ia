@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
 import { createClient } from "@/lib/supabase/client";
+import { langueDuTexte } from "@/lib/langue-texte";
 import { promptRapide } from "@/lib/risques";
 import { creerProjetRapide, lancerClipRapide } from "./actions";
 
@@ -64,7 +65,12 @@ function Puces<T extends string>({
   );
 }
 
-export function CreationRapide() {
+export type VoixRapide = { id: string; nom: string; langue: string; genre: "femme" | "homme" | "autre" };
+
+// Paroles : environ 2,5 mots par seconde ; au-delà de 5 s, la vidéo est ralentie pour suivre la voix
+const MOTS_PAR_SECONDE = 2.5;
+
+export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync: boolean }) {
   const router = useRouter();
   const entree = useRef<HTMLInputElement>(null);
   const entreeModele = useRef<HTMLInputElement>(null);
@@ -79,6 +85,11 @@ export function CreationRapide() {
   const [qualite, setQualite] = useState<"480" | "720">("720");
   const [nombre, setNombre] = useState<"1" | "2" | "4">("1");
   const [accord, setAccord] = useState(false);
+  // Paroles : la personne dit ce texte pendant l'action (lip-sync posé sur le clip, vidéo avec sa voix)
+  const [parler, setParler] = useState(false);
+  const [parole, setParole] = useState("");
+  const [genre, setGenre] = useState<"homme" | "femme">("homme");
+  const [voixChoisie, setVoixChoisie] = useState("");
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -98,7 +109,14 @@ export function CreationRapide() {
   const prompt = [promptRapide(texte), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
     .filter(Boolean)
     .join(", ");
-  const pret = Boolean(fichier && texte.trim() && accord && !etape);
+  // Voix proposée : même langue que les paroles, même genre que la personne (modifiable dans la liste)
+  const langue = langueDuTexte(parole);
+  const memeLangue = voix.filter((v) => v.langue === langue || v.langue.startsWith(`${langue}-`));
+  const voixAuto = memeLangue.find((v) => v.genre === genre) ?? memeLangue[0] ?? voix[0];
+  const voixId = voixChoisie || voixAuto?.id || "";
+  const secondes = parole.trim() ? parole.trim().split(/\s+/).length / MOTS_PAR_SECONDE : 0;
+  const avecParole = parler && Boolean(parole.trim());
+  const pret = Boolean(fichier && texte.trim() && accord && !etape && (!parler || (parole.trim() && voixId)));
 
   async function creer() {
     if (!fichier || !pret) return;
@@ -117,7 +135,14 @@ export function CreationRapide() {
         if (error) throw new Error(`Envoi de la vidéo modèle impossible : ${error.message}`);
       }
       setEtape("Lancement de la vidéo…");
-      const r = await lancerClipRapide(projet.id, { photo, prompt, qualite, nombre: Number(nombre), modele: Boolean(modele) });
+      const r = await lancerClipRapide(projet.id, {
+        photo,
+        prompt,
+        qualite,
+        nombre: Number(nombre),
+        modele: Boolean(modele),
+        parole: avecParole ? { texte: parole.trim(), voixId } : undefined,
+      });
       if ("erreur" in r) throw new Error(r.erreur);
       router.push(`/projets/${projet.id}/clips?lances=${nombre}`);
     } catch (e) {
@@ -191,6 +216,46 @@ export function CreationRapide() {
             className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
           />
         </div>
+        {parler && (
+          <div className="flex flex-col gap-2 border-t border-ligne pt-3">
+            <textarea
+              value={parole}
+              onChange={(e) => setParole(e.target.value)}
+              rows={2}
+              maxLength={300}
+              placeholder="Ce que la personne dit pendant l'action (5 secondes ≈ 12 mots). Ex. : Tsy hiala aho raha tsy resy ianao !"
+              className="resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
+            />
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <Puces
+                titre="Qui parle"
+                options={[
+                  { id: "homme", libelle: "Un homme" },
+                  { id: "femme", libelle: "Une femme" },
+                ]}
+                valeur={genre}
+                choisir={(g) => (setGenre(g), setVoixChoisie(""))}
+              />
+              <label className="flex items-center gap-2 text-sm">
+                <span className="text-xs font-semibold text-sourdine">Voix</span>
+                <select value={voixId} onChange={(e) => setVoixChoisie(e.target.value)} className="champ max-w-64 py-1 text-sm">
+                  {voix.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.nom}
+                      {v.genre === "femme" ? " · femme" : v.genre === "homme" ? " · homme" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {secondes > 5.5 && (
+              <p className="text-xs text-alerte">
+                Environ {Math.round(secondes)} secondes de paroles pour une vidéo de 5 secondes : raccourcissez, sinon les gestes
+                seront ralentis pour suivre la voix.
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex flex-col gap-2 border-t border-ligne pt-3">
           <Puces titre="Mouvement" options={MOUVEMENTS} valeur={mouvement} choisir={setMouvement} />
           <Puces titre="Caméra" options={CAMERAS} valeur={camera} choisir={setCamera} />
@@ -218,6 +283,18 @@ export function CreationRapide() {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ligne pt-3">
+          {lipsync && (
+            <button
+              type="button"
+              onClick={() => setParler(!parler)}
+              className={`rounded-full border px-3 py-1 text-sm transition ${
+                parler ? "border-accent bg-accent text-accent-texte" : "border-ligne hover:border-accent"
+              }`}
+              title="La personne parle pendant l'action : sa bouche suit la voix (lip-sync)"
+            >
+              🗣 Paroles
+            </button>
+          )}
           <label className="flex items-center gap-2 text-xs text-sourdine">
             <input type="checkbox" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
             J&apos;ai le droit d&apos;utiliser cette photo et l&apos;accord des personnes visibles.
@@ -233,6 +310,12 @@ export function CreationRapide() {
           Contrôle du mouvement : les personnes de la photo refont les gestes des 5 premières secondes de la vidéo modèle
           (moteur Visage fidèle, 480p). Filmez-la au téléphone, cadrée comme la photo, corps entiers visibles ; pour un
           combat, deux personnes qui miment l&apos;échange lentement et clairement suffisent.
+        </p>
+      )}
+      {avecParole && (
+        <p className="text-xs text-sourdine">
+          Paroles : la vidéo d&apos;action est faite d&apos;abord, puis la voix, puis seule la bouche est redessinée pour
+          suivre la voix (les gestes ne changent pas). La vidéo finale sort avec le son. Comptez quelques minutes de plus.
         </p>
       )}
       {(mouvement === "action" || mouvement === "danse" || mouvement === "course") && (

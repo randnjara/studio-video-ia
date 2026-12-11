@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { journaliser } from "@/lib/journal";
 import { FORMATS } from "@/lib/libelles";
-import { demanderEssais, marquerEnProduction } from "@/lib/production";
+import { demanderEssais, demanderParoles, marquerEnProduction } from "@/lib/production";
 import { mettreAJourServeur } from "@/lib/runpod-admin";
 import { endpointDuMoteur, moteursDisponibles } from "@/lib/runpod";
 import { lireEtatFile } from "@/lib/file-attente";
 import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
+import { lancerCreation } from "@/lib/voix-serveur";
 
 // Création rapide : une photo + une phrase = un clip, sans passer par le script, le tableau ni ChatGPT.
 // Le clip est rangé dans un petit projet (catégorie « clip ») : on peut l'ouvrir ensuite pour le prolonger ou le monter.
@@ -41,7 +42,8 @@ export async function creerProjetRapide(titre: string, format: string): Promise<
 export async function lancerClipRapide(
   projectId: string,
   // modele : une vidéo modèle a été déposée (« <projet>/mouvements/projet.mp4 ») ; ses gestes sont recopiés par VACE
-  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; modele?: boolean },
+  // parole : ce que la personne dit pendant l'action, avec quelle voix (lip-sync posé sur le clip d'action)
+  p: { photo: string; prompt: string; qualite: "480" | "720"; nombre: number; modele?: boolean; parole?: { texte: string; voixId: string } },
 ): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
@@ -57,8 +59,18 @@ export async function lancerClipRapide(
       : (disponibles.find((m) => m.startsWith("eco")) ?? disponibles[0]);
   if (!moteur) return { erreur: "Aucun moteur vidéo disponible." };
   if ((await lireEtatFile(supabase, projectId)).serveurArrete) return { erreur: "Les générations sont en pause (page Clips)." };
+  const parole = p.parole?.texte.trim().slice(0, 300);
+  if (parole && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };
   const serveur = await endpointDuMoteur(moteur);
   if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
+
+  // Paroles : la voix part tout de suite (serveur voix), en même temps que le clip d'action
+  let voixCreation: string | null = null;
+  if (parole && p.parole) {
+    const r = await lancerCreation(supabase, profile.id, projectId, { voixId: p.parole.voixId, texte: parole, emotion: 0.5, nom: "Création rapide" });
+    if (r.erreur || !r.id) return { erreur: `Voix : ${r.erreur ?? "création impossible."}` };
+    voixCreation = r.id;
+  }
 
   // Plusieurs variantes : un plan par variante, même photo et même phrase, graines différentes
   const nombre = Math.max(1, Math.min(4, Math.round(p.nombre) || 1));
@@ -72,12 +84,27 @@ export async function lancerClipRapide(
         image_path: p.photo,
         duration_s: 5,
         consent_confirmed: true,
+        ...(parole ? { voiceover_text: parole } : {}),
       })),
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status");
   if (error || !plans?.length) return { erreur: "Le plan n'a pas pu être créé." };
   const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur);
   if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+  // Paroles : un morceau de voix par plan (rempli quand la voix est prête) et un clip lip-sync qui attend le clip d'action
+  if (parole && voixCreation) {
+    const { data: morceaux, error: errMorceaux } = await supabase
+      .from("voice_clips")
+      .insert(plans.map((pl) => ({ scene_id: pl.id, source: "ia", voix_creation_id: voixCreation, audio_path: "", texte: parole })))
+      .select("id, scene_id");
+    if (errMorceaux || !morceaux?.length) return { erreur: "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." };
+    const echec = await demanderParoles(
+      supabase,
+      profile.id,
+      morceaux.map((m) => ({ sceneId: m.scene_id, voiceClipId: m.id })),
+    );
+    if (echec) return { erreur: "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." };
+  }
   await marquerEnProduction(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
   return { ok: true };

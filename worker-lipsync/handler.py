@@ -48,7 +48,7 @@ def carte_refusee(job):
     signaler("demarrage", None, CARTE, forcer=True)
     return {"error": CARTE}
 from raccord import doubler_sur_source, poser_depart  # noqa: E402
-from video import echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images, source_a_25  # noqa: E402
+from video import duree_video, echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images, poser_son, source_a_25  # noqa: E402
 
 # Suivi du calcul : InfiniteTalk avance par fenêtres de 81 images, chacune en ETAPES étapes (barre tqdm) ; chaque étape
 # faite est comptée pour donner au studio « images ~60/125 »
@@ -483,7 +483,16 @@ def generer(entree):
             image = os.path.join(dossier, "depart.jpg")
             photo = ImageOps.exif_transpose(Image.open(BytesIO(requests.get(entree["image_url"], timeout=60).content))).convert("RGB")
             photo.save(image, quality=95)
-        voix, duree = preparer_voix(telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav")))
+        fichier_voix = telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav"))
+        voix, duree = preparer_voix(fichier_voix)
+        duree_voix = duree
+        # « Création rapide » : la parole est posée sur un clip d'action déjà fait. Une voix plus courte que le clip est
+        # complétée par du silence : le clip garde sa durée et sa vitesse (sinon ses gestes seraient accélérés).
+        if entree.get("garder_duree_source") and entree.get("source_video_url"):
+            duree_source = duree_video(image)
+            if duree_source > duree:
+                voix = np.concatenate([voix, np.zeros(max(0, int(round(duree_source * 16000)) - len(voix)), dtype=voix.dtype)])
+                duree = duree_source
         nombre = nombre_images(duree)
         SUIVI.update(fait=0, total=fenetres(nombre, IMAGES_MOUVEMENT) * ETAPES, images=nombre)
         signaler("calcul", 0, f"voix de {duree:.2f} s → {nombre} images", forcer=True)
@@ -518,18 +527,20 @@ def generer(entree):
             hauteur, largeur = images[0].shape[:2]
         chemin = os.path.join(dossier, "clip.mp4")
         derniere = ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, chemin)
+        if entree.get("avec_son"):
+            chemin = poser_son(chemin, fichier_voix, os.path.join(dossier, "clip-son.mp4"))
         calcul = time.time() - debut
-        signaler("envoi", None, f"dépôt du clip muet ({nombre} images)", forcer=True)
+        signaler("envoi", None, f"dépôt du clip ({nombre} images)", forcer=True)
         with open(chemin, "rb") as f:
             deposer(entree["upload_url"], f, "video/mp4")
     resultat = {
         "video_path": entree["video_path"],
         "images": nombre,
         "duree": round(nombre / 25, 3),
-        "duree_voix": round(duree, 3),
+        "duree_voix": round(duree_voix, 3),
         "taille": f"{largeur}x{hauteur}",
         "secondes": round(calcul, 1),
-        "audio": False,
+        "audio": bool(entree.get("avec_son")),
     }
     if entree.get("last_frame_upload_url") and entree.get("last_frame_path"):
         tampon = BytesIO()

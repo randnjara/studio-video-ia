@@ -295,6 +295,9 @@ export async function lancerGeneration(p: {
   departUrl?: string;
   // Contrôle du mouvement (« Visage fidèle ») : vidéo modèle dont les gestes sont recopiés (squelettes DWPose)
   poseUrl?: string;
+  // « Création rapide » avec paroles : la bouche est posée sur le clip d'action, qui garde sa durée, et la vidéo sort
+  // avec la voix (au lieu d'une vidéo muette pour le montage)
+  avecSon?: boolean;
   serveur?: string;
 }): Promise<string> {
   const input =
@@ -307,6 +310,7 @@ export async function lancerGeneration(p: {
           ...(p.sourceVideoUrl ? { source_video_url: p.sourceVideoUrl } : {}),
           ...(p.visage ? { visage: p.visage } : {}),
           ...(p.departUrl ? { depart_url: p.departUrl } : {}),
+          ...(p.avecSon ? { avec_son: true, garder_duree_source: true } : {}),
           negative_prompt: PROMPT_NEGATIF,
           resolution: "480p",
           format: p.format,
