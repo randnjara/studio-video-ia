@@ -234,7 +234,10 @@ export async function envoyerALaGeneration(projectId: string, formData: FormData
 
   const aLancer = (scenes ?? []).filter((s) => {
     const essais = s.takes as { status: string; moteur: string }[];
-    if (essais.some((t) => t.status === "en_cours")) return false;
+    // Un clip en calcul bloque un nouvel envoi, sauf pour ajouter le lip-sync à un clip VACE en cours : le lip-sync attend
+    // ce clip puis le double (oubli de « puis lip-sync » à l'envoi : pas besoin d'attendre la fin pour le rattraper)
+    const ajoutLipsync = moteur === "lipsync" && !enDeuxTemps;
+    if (essais.some((t) => t.status === "en_cours" && !(ajoutLipsync && t.moteur === "fidele-480"))) return false;
     // « Tous » : seulement les plans prêts qui n'ont encore aucune vidéo réussie (en lip-sync : aucune vidéo lip-sync,
     // « Générer toutes les scènes en lip-sync » refait aussi les plans déjà générés par un autre moteur)
     // Un plan sans photo, sans mouvement ou sans accord ne peut pas partir
