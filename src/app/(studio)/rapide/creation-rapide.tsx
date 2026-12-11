@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
 import { createClient } from "@/lib/supabase/client";
+import { promptRapide } from "@/lib/risques";
 import { creerProjetRapide, lancerClipRapide } from "./actions";
 
 // Boutons qui complètent la phrase en anglais (le modèle vidéo comprend surtout l'anglais). « Action / combat » et
@@ -94,7 +95,7 @@ export function CreationRapide() {
     img.src = URL.createObjectURL(f);
   };
 
-  const prompt = [texte.trim(), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
+  const prompt = [promptRapide(texte), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
     .filter(Boolean)
     .join(", ");
   const pret = Boolean(fichier && texte.trim() && accord && !etape);
@@ -186,7 +187,7 @@ export function CreationRapide() {
             onChange={(e) => setTexte(e.target.value)}
             rows={4}
             maxLength={1500}
-            placeholder="Décrivez ce qui se passe, de préférence en anglais ou en français. Ex. : A young woman in a red kimono fights a tall man in a temple courtyard, she dodges his punch and strikes back with a spinning kick."
+            placeholder="Une vidéo = 5 secondes, une seule prise : décrivez 1 ou 2 actions, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges."
             className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
           />
         </div>

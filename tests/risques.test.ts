@@ -69,3 +69,14 @@ console.log(`risques : 7 règles détectées, corrections sans risque restant (p
   assert.ok(raisonsPlan({ id: "b", motion_prompt: "she quickly raises her hand" }, undefined, false).some((r) => r.code === "geste-rapide"));
   console.log("plans d'action (mouvement fort) · OK");
 }
+
+// Création rapide : les demandes de film entier sont retirées, l'action reste
+{
+  const { promptRapide } = await import("../src/lib/risques.ts");
+  const p = promptRapide(
+    "The woman begins with a powerful high kick. The man blocks and counterattacks. She performs a spinning kick, causing the man to lose his balance and fall to the ground.\n\nUse dynamic cinematic camera movements, wide full-body shots, dramatic close-ups, and brief slow-motion effects. Professional action movie quality, photorealistic, 4K, 16:9.",
+  );
+  assert.ok(/high kick/.test(p) && /blocks/.test(p) && /stumbles back/.test(p), p);
+  assert.ok(!/close-up|slow-motion|4K|16:9|ground/i.test(p), p);
+  console.log("création rapide : prompt d'un seul plan · OK");
+}

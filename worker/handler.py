@@ -95,7 +95,7 @@ VACE_ETAPES_NORMALES = int(os.environ.get("VACE_STEPS", "20"))
 # expert (bruit fort), celui qui décide des gestes et de la place des corps. En mode fort, ce premier expert travaille
 # sans LoRA, avec un vrai guidage (CFG) et plus d'étapes ; le second (détails, netteté) garde son LoRA rapide.
 # Environ 3 à 4 fois plus long, toujours sur le PC.
-MOUVEMENT_ETAPES = int(os.environ.get("MOUVEMENT_STEPS", "10"))
+MOUVEMENT_ETAPES = int(os.environ.get("MOUVEMENT_STEPS", "20"))
 MOUVEMENT_CFG = float(os.environ.get("MOUVEMENT_CFG", "3.5"))
 
 QWEN_MODELE = os.environ.get("QWEN_MODEL", "Qwen/Qwen-Image-Edit-2511")
@@ -527,7 +527,10 @@ def generer_vace(pipe, entree):
     # Contrôle du mouvement : les squelettes d'une vidéo modèle (DWPose) remplacent le gris ; VACE fait bouger les
     # personnes de la photo exactement comme dans la vidéo modèle (combat, danse…)
     if entree.get("pose_url"):
-        import pose
+        try:
+            import pose
+        except ImportError:
+            return {"error": "Gestes d'une vidéo : le serveur vidéo doit être relancé sur l'image v11 (OpenCV et DWPose)."}
 
         signaler("pose", None, "lecture des gestes de la vidéo modèle", forcer=True)
         modele = os.path.join("/tmp", f"modele-{os.getpid()}.mp4")

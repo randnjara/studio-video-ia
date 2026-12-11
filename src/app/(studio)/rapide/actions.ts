@@ -7,6 +7,7 @@ import { demanderEssais, marquerEnProduction } from "@/lib/production";
 import { mettreAJourServeur } from "@/lib/runpod-admin";
 import { endpointDuMoteur, moteursDisponibles } from "@/lib/runpod";
 import { lireEtatFile } from "@/lib/file-attente";
+import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 
 // Création rapide : une photo + une phrase = un clip, sans passer par le script, le tableau ni ChatGPT.
@@ -44,7 +45,7 @@ export async function lancerClipRapide(
 ): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
-  const prompt = p.prompt.trim().slice(0, 2000);
+  const prompt = promptRapide(p.prompt).slice(0, 2000);
   if (!prompt) return { erreur: "Décrivez ce qui doit se passer dans la vidéo." };
   const disponibles = await moteursDisponibles();
   const voulu = p.qualite === "720" ? "eco-720" : "eco-480";
