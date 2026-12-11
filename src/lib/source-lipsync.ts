@@ -16,3 +16,19 @@ export function clipADoubler(essais: EssaiDuPlan[], valide: string | null | unde
   const choisi = reussis.find((e) => e.id === valide) ?? reussis[0];
   return choisi ? { chemin: choisi.video_path! } : null;
 }
+
+// Départ du lip-sync d'un plan doublé sur son clip VACE : la dernière image du lip-sync du plan précédent (celui
+// validé s'il est en lip-sync, sinon le plus récent réussi). Le plan commence ainsi exactement là où le précédent
+// finit, sans fondu. « attendre » : le lip-sync du plan précédent est encore en calcul. null : pas de lip-sync avant
+// (premier plan, plan précédent sans voix) : départ sur le clip VACE, qui suit déjà le plan précédent.
+export function departDuLipsync(
+  essaisPrecedent: (EssaiDuPlan & { last_frame_path?: string | null })[],
+  valide: string | null | undefined,
+): { chemin: string } | "attendre" | null {
+  const lipsync = essaisPrecedent.filter((e) => e.moteur === "lipsync");
+  const reussis = lipsync.filter((e) => e.status === "terminee" && e.last_frame_path).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const choisi = reussis.find((e) => e.id === valide);
+  if (choisi) return { chemin: choisi.last_frame_path! };
+  if (lipsync.some((e) => e.status === "en_cours")) return "attendre";
+  return reussis[0] ? { chemin: reussis[0].last_frame_path! } : null;
+}

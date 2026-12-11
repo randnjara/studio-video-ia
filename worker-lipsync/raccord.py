@@ -114,9 +114,9 @@ def lire_natif(chemin):
 
 
 def doubler_sur_source(images, chemin_source, nombre, cote=None, cadre=None):
-    """Plan final d'un lip-sync doublé sur un clip VACE : les images du clip VACE (gestes, corps, décor, raccords
-    avec les plans voisins), recalées sur la durée de la voix et gardées à leur netteté d'origine, avec le bas du
-    visage du lip-sync (voir bouche.py). Visage introuvable : ancien raccord (lip-sync entier, couleurs et fin)."""
+    """Plan final d'un lip-sync doublé sur un clip VACE. Une personne : le lip-sync entier, couleurs du clip VACE.
+    Plusieurs personnes (« cote », « cadre ») : le lip-sync a été fait sur un recadrage de celle qui parle, et sa
+    bouche est reposée sur son visage dans l'image VACE entière (voir bouche.py)."""
     from bouche import boites_visage, incruster_bouche, recaler
 
     images = list(images)[:nombre]
@@ -138,18 +138,24 @@ def doubler_sur_source(images, chemin_source, nombre, cote=None, cadre=None):
             return final
         print("Visage de la personne qui parle introuvable : lip-sync du recadrage gardé")
         return images
+    # Une personne : le lip-sync entier, couleurs ramenées sur le clip VACE. Pas de fondu de fin (il superposait deux
+    # poses) : le plan suivant part de la dernière image de ce lip-sync (voir poser_depart), le raccord est exact
     hauteur, largeur = images[0].shape[:2]
-    # Cadre du lip-sync, à la plus grande taille que permet le clip VACE (tailles paires pour l'encodeur)
-    f = max(1.0, min(source[0].shape[1] / largeur, source[0].shape[0] / hauteur))
-    lg, ht = int(largeur * f) // 2 * 2, int(hauteur * f) // 2 * 2
-    vace = [recadrer(im, lg, ht) for im in recaler(source, len(images))]
-    petites = [recadrer(im, largeur, hauteur) for im in vace]
-    lip = corriger_couleurs(images, petites)
-    if (lg, ht) != (largeur, hauteur):
-        lip = [cv2.resize(im, (lg, ht), interpolation=cv2.INTER_CUBIC) for im in lip]
-    final = incruster_bouche(lip, vace)
-    if final is None:
-        print("Visage introuvable dans le clip : lip-sync entier gardé")
-        return fondre_fin(corriger_couleurs(images, lire_images(chemin_source, largeur, hauteur)), lire_images(chemin_source, largeur, hauteur))
-    return final
+    return corriger_couleurs(images, lire_images(chemin_source, largeur, hauteur))
 
+
+def poser_depart(chemin_source, chemin_image, sortie, nombre=3):
+    """Clip source dont les « nombre » premières images sont remplacées par l'image de départ (dernière image du
+    lip-sync du plan précédent) : InfiniteTalk commence sur elle, donc exactement là où le plan précédent finit. Les
+    fenêtres suivantes reprennent les images du clip VACE (visage, tenue, décor)."""
+    from video import ecrire_mp4_muet
+
+    source = lire_natif(chemin_source)
+    depart = cv2.imread(chemin_image)
+    if not source or depart is None:
+        return chemin_source
+    hauteur, largeur = source[0].shape[:2]
+    depart = cv2.cvtColor(recadrer(depart, largeur, hauteur), cv2.COLOR_BGR2RGB)
+    images = [depart] * min(nombre, len(source)) + source[nombre:]
+    ecrire_mp4_muet(iter(images), len(images), largeur // 2 * 2, hauteur // 2 * 2, sortie, qualite=12)
+    return sortie

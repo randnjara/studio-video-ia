@@ -17,11 +17,12 @@ import numpy as np
 
 CASCADE = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
 # Part du visage reprise du lip-sync : ovale centré sous le nez (fractions de la boîte du visage)
-CENTRE_Y = 0.74
-DEMI_LARGEUR = 0.34
-DEMI_HAUTEUR = 0.30
-FLOU_MASQUE = 0.10  # adoucissement du bord du masque, en fraction de la largeur du visage
-LISSAGE = 0.5  # lissage des boîtes et des alignements d'une image à l'autre (aller et retour)
+CENTRE_Y = 0.77
+DEMI_LARGEUR = 0.27
+DEMI_HAUTEUR = 0.21
+FLOU_MASQUE = 0.14  # adoucissement du bord du masque, en fraction de la largeur du visage
+QUALITE_MIN = 0.55  # alignement ECC plus faible : la bouche du lip-sync n'est pas posée (image VACE gardée)
+LISSAGE = 0.6  # lissage des boîtes et des alignements d'une image à l'autre (aller et retour)
 
 
 def recaler(images, nombre):
@@ -113,28 +114,34 @@ def _transfo(bl, bv):
     return np.array([[s, 0, cxv - s * cxl], [0, s, cyv - s * cyl]], dtype=np.float32)
 
 
+def _3x3(m):
+    return np.vstack([m, [0, 0, 1]]).astype(np.float64)
+
+
 def _affiner(lip, vace, m, bv):
-    """Affinage ECC (translation) sur le haut du visage : yeux, nez, front ne bougent pas avec la parole."""
-    x, y, l, h = (int(round(v)) for v in bv)
-    y0, y1 = max(0, y), min(vace.shape[0], y + int(h * 0.55))
-    x0, x1 = max(0, x), min(vace.shape[1], x + l)
+    """Affinage ECC (position, rotation, taille) sur les yeux et le nez : ils ne bougent pas avec la parole, et sans les
+    cheveux du bord du visage qui trompent l'alignement. Renvoie (matrice, qualité 0-1)."""
+    x, y, l, h = (float(v) for v in bv)
+    x0, x1 = int(max(0, x + 0.12 * l)), int(min(vace.shape[1], x + 0.88 * l))
+    y0, y1 = int(max(0, y + 0.22 * h)), int(min(vace.shape[0], y + 0.66 * h))
     if y1 - y0 < 16 or x1 - x0 < 16:
-        return m
+        return m, 0.0
     pose = cv2.warpAffine(lip, m, (vace.shape[1], vace.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    a = cv2.cvtColor(vace[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY).astype(np.float32)
-    b = cv2.cvtColor(pose[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY).astype(np.float32)
+    a = cv2.GaussianBlur(cv2.cvtColor(vace[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY), (0, 0), 1.2).astype(np.float32)
+    b = cv2.GaussianBlur(cv2.cvtColor(pose[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY), (0, 0), 1.2).astype(np.float32)
     d = np.eye(2, 3, dtype=np.float32)
     try:
-        _, d = cv2.findTransformECC(a, b, d, cv2.MOTION_TRANSLATION, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 50, 1e-4), None, 5)
+        cc, d = cv2.findTransformECC(a, b, d, cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 80, 1e-5), None, 5)
     except cv2.error:
-        return m
-    dx, dy = -float(d[0, 2]), -float(d[1, 2])
-    if np.hypot(dx, dy) > 0.15 * l:  # affinage aberrant : on garde l'alignement des boîtes
-        return m
-    m = m.copy()
-    m[0, 2] += dx
-    m[1, 2] += dy
-    return m
+        return m, 0.0
+    # Affinage aberrant (grand saut, déformation) : alignement des boîtes seul, qualité basse
+    lin = d[:, :2]
+    if np.hypot(d[0, 2], d[1, 2]) > 0.2 * l or abs(np.linalg.det(lin) - 1) > 0.2 or abs(lin[0, 1] + lin[1, 0]) > 0.15:
+        return m, 0.0
+    # d : coordonnées du cadre VACE → image posée ; la matrice finale est d⁻¹ ∘ m, dans l'image entière
+    decale = np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1]], np.float64)
+    D = decale @ _3x3(d) @ np.linalg.inv(decale)
+    return (np.linalg.inv(D) @ _3x3(m))[:2].astype(np.float32), float(cc)
 
 
 def _masque(forme, bv):
@@ -145,7 +152,8 @@ def _masque(forme, bv):
     axes = (max(2, int(round(l * DEMI_LARGEUR))), max(2, int(round(hh * DEMI_HAUTEUR))))
     cv2.ellipse(masque, centre, axes, 0, 0, 360, 1.0, -1)
     flou = max(3, int(round(l * FLOU_MASQUE)) | 1)
-    return cv2.GaussianBlur(masque, (0, 0), flou / 2)[..., None]
+    # Plein (1) dans tout l'ovale, fondu seulement à l'extérieur : la bouche du clip VACE ne transparaît pas
+    return np.clip(cv2.GaussianBlur(masque, (0, 0), flou / 2) * 2, 0, 1)[..., None]
 
 
 def _egaliser(patch, ref, masque):
@@ -189,11 +197,16 @@ def incruster_bouche(lipsync, vace, cote=None, boites_vace=None):
     if bv_toutes is None or bl_toutes is None:
         return None
     h, w = vace[0].shape[:2]
-    matrices = [_affiner(lipsync[i], vace[i], _transfo(bl_toutes[i], bv_toutes[i]), bv_toutes[i]) for i in range(n)]
-    matrices = _lisser([m.reshape(-1) for m in matrices]).reshape(n, 2, 3).astype(np.float32)
+    alignes = [_affiner(lipsync[i], vace[i], _transfo(bl_toutes[i], bv_toutes[i]), bv_toutes[i]) for i in range(n)]
+    matrices = _lisser([m.reshape(-1) for m, _ in alignes]).reshape(n, 2, 3).astype(np.float32)
+    # Poids de la bouche du lip-sync image par image : nul là où l'alignement est mauvais (tête trop tournée), en douceur
+    poids = _lisser([[1.0 if q >= QUALITE_MIN else 0.0] for _, q in alignes], 0.7)[:, 0]
+    print(f"bouche posée : qualité médiane {np.median([q for _, q in alignes]):.2f}, {int((poids > 0.5).sum())}/{n} images")
+    if (poids > 0.5).sum() < n * 0.3:
+        return None
     sortie = []
     for i in range(n):
-        masque = _masque((h, w), bv_toutes[i])
+        masque = _masque((h, w), bv_toutes[i]) * float(poids[i])
         pose = cv2.warpAffine(lipsync[i], matrices[i], (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         pose = _egaliser(pose, vace[i], masque)
         mix = vace[i].astype(np.float32) * (1 - masque) + pose.astype(np.float32) * masque

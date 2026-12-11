@@ -6,7 +6,7 @@ import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
 import { modeLocal } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
-import { type EssaiDuPlan, clipADoubler } from "@/lib/source-lipsync";
+import { type EssaiDuPlan, clipADoubler, departDuLipsync } from "@/lib/source-lipsync";
 import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
 // Outils côté serveur partagés par les pages Plans, Clips et Montage.
@@ -506,6 +506,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
           : clipADoubler(((clipsVace ?? []) as (EssaiDuPlan & { scene_id: string })[]).filter((c) => c.scene_id === plan.id), plan.validated_take_id)
         : null;
     if (source === "attendre") continue;
+    // Lip-sync doublé sur VACE : il part de la dernière image du lip-sync du plan précédent (raccord exact)
+    const departLipsync = source && plan ? await departDuPlanPrecedent(supabase, plan as LignePlan) : null;
+    if (departLipsync === "attendre") continue;
     if (depart === "rate") {
       await echecEssai(supabase, essai, "Le clip précédent a échoué : celui-ci n'est pas parti, pour garder le raccord. Relancez le précédent, puis celui-ci.");
       continue;
@@ -543,13 +546,14 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
               return photos.length ? photos : [plan.image_path];
             })()
           : [];
-      const [{ data: signee, error: errSigne }, envoi, dernierePhoto, { data: liensVisages }, lienSon, lienSource] = await Promise.all([
+      const [{ data: signee, error: errSigne }, envoi, dernierePhoto, { data: liensVisages }, lienSon, lienSource, lienDepart] = await Promise.all([
         supabase.storage.from(BUCKET).createSignedUrl(depart.chemin, 60 * 60),
         notreServeur ? supabase.storage.from(BUCKET).createSignedUploadUrl(videoPath, { upsert: true }) : Promise.resolve(null),
         notreServeur ? lienDernierePhoto(supabase, projectId, essai.id) : Promise.resolve(undefined),
         visages.length ? supabase.storage.from(BUCKET).createSignedUrls(visages, 60 * 60) : Promise.resolve({ data: [] }),
         son?.audio_path ? supabase.storage.from(BUCKET).createSignedUrl(son.audio_path, 3 * 60 * 60) : Promise.resolve(null),
         source ? supabase.storage.from(BUCKET).createSignedUrl(source.chemin, 3 * 60 * 60) : Promise.resolve(null),
+        departLipsync ? supabase.storage.from(BUCKET).createSignedUrl(departLipsync.chemin, 3 * 60 * 60) : Promise.resolve(null),
       ]);
       if (source && !lienSource?.data?.signedUrl) throw new Error("Clip Visage fidèle introuvable dans le stockage.");
       const referenceUrls = (liensVisages ?? []).map((l) => l.signedUrl).filter((u): u is string => Boolean(u));
@@ -575,6 +579,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         audioUrl: lienSon?.data?.signedUrl,
         sourceVideoUrl: lienSource?.data?.signedUrl,
         visage: quiParle((plan as { qui_parle?: string | null }).qui_parle),
+        departUrl: lienDepart?.data?.signedUrl,
         serveur,
       });
       // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait
@@ -788,3 +793,16 @@ export async function arreterEssais(supabase: SupabaseClient, projectId: string)
 
 // « gauche » / « droite » : la personne qui parle quand la photo du plan en montre plusieurs ; sinon null
 export const quiParle = (v: string | null | undefined): "gauche" | "droite" | null => (v === "gauche" || v === "droite" ? v : null);
+
+async function departDuPlanPrecedent(supabase: SupabaseClient, plan: LignePlan) {
+  const { data: prec } = await supabase
+    .from("scenes")
+    .select("validated_take_id, takes!takes_scene_id_fkey(id, moteur, status, video_path, created_at, last_frame_path)")
+    .eq("project_id", plan.project_id)
+    .lt("position", plan.position)
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!prec) return null;
+  return departDuLipsync((prec.takes ?? []) as Parameters<typeof departDuLipsync>[0], prec.validated_take_id);
+}

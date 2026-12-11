@@ -47,7 +47,7 @@ def carte_refusee(job):
     commencer(job)
     signaler("demarrage", None, CARTE, forcer=True)
     return {"error": CARTE}
-from raccord import doubler_sur_source  # noqa: E402
+from raccord import doubler_sur_source, poser_depart  # noqa: E402
 from video import echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images, source_a_25  # noqa: E402
 
 # Suivi du calcul : InfiniteTalk avance par fenêtres de 81 images, chacune en ETAPES étapes (barre tqdm) ; chaque étape
@@ -464,6 +464,13 @@ def generer(entree):
         if entree.get("source_video_url"):
             signaler("calcul", 0, "clip Visage fidèle reçu : doublage", forcer=True)
             image = source_a_25(telecharger(entree["source_video_url"], os.path.join(dossier, "source-brut.mp4")), os.path.join(dossier, "source.mp4"))
+            # Départ : la dernière image du lip-sync du plan précédent (« depart_url ») remplace le début du
+            # clip VACE, pour que ce plan commence exactement là où le précédent finit (raccord sans fondu)
+            if entree.get("depart_url"):
+                depart = os.path.join(dossier, "depart.jpg")
+                with open(depart, "wb") as f:
+                    f.write(requests.get(entree["depart_url"], timeout=60).content)
+                image = poser_depart(image, depart, os.path.join(dossier, "source-depart.mp4"))
             # Plusieurs personnes à l'image : le lip-sync ne voit que celle qui parle (« visage » : gauche ou droite)
             cote = entree.get("visage") if entree.get("visage") in ("gauche", "droite") else None
             if cote:
