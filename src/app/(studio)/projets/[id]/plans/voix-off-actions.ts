@@ -133,14 +133,14 @@ export async function etatVoixDuScript(projectId: string, creationId: string) {
   await suivreCreations(supabase, projectId);
   const { data } = await supabase
     .from("voix_creations")
-    .select("status, error, duree_s")
+    .select("status, error, duree_s, runpod_job_id")
     .eq("id", creationId)
     .eq("project_id", projectId)
     .maybeSingle();
   if (!data) return { etat: "echouee" as const, erreur: "Voix introuvable." };
   if (data.status === "terminee") return { etat: "terminee" as const, duree: data.duree_s !== null ? Number(data.duree_s) : null };
   if (data.status === "echouee" || data.status === "annulee") return { etat: "echouee" as const, erreur: data.error ?? "La voix n'a pas pu être créée." };
-  return { etat: "en_cours" as const };
+  return { etat: "en_cours" as const, jobId: data.runpod_job_id as string | null };
 }
 
 // Étape 2 sans voix off audio : le texte écrit est dit par la voix choisie ; la voix obtenue est ensuite transcrite
