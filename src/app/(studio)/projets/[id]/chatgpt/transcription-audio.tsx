@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FriseTravail } from "@/components/frise-travail";
 import { ImportVoixOff } from "../plans/import-voix-off";
-import { lancerTranscription, suivreTranscription } from "../plans/voix-off-actions";
+import { creerVoixDuTexte, etatVoixDuScript, lancerTranscription, suivreTranscription } from "../plans/voix-off-actions";
+import type { VoixScript } from "../plans/voix-off";
+import { langueDuTexte } from "@/lib/langue-texte";
 
 type Creation = { id: string; nom: string; duree: number | null };
 
@@ -15,14 +17,23 @@ export function TranscriptionAudio({
   projectId,
   creations,
   transcrite,
+  voixScript = [],
+  texteInitial = "",
 }: {
   projectId: string;
   creations: Creation[];
   transcrite: { nom: string; repliques: number } | null;
+  // Pas d'audio : voix du catalogue (celles de la langue du texte d'abord) et texte du script de l'étape 1
+  voixScript?: VoixScript[];
+  texteInitial?: string;
 }) {
   const router = useRouter();
   const [creation, setCreation] = useState(creations[0]?.id ?? "");
-  const [langue, setLangue] = useState("mg");
+  const [langue, setLangue] = useState<string>(langueDuTexte(texteInitial));
+  // Deux façons de partir : la voix off déjà en audio, ou seulement le texte (dit par une voix du studio)
+  const [source, setSource] = useState<"audio" | "texte">("audio");
+  const [texte, setTexte] = useState(texteInitial);
+  const [voixChoisie, setVoixChoisie] = useState(voixScript[0]?.id ?? "");
   const [etat, setEtat] = useState<{ enCours: boolean; message: string; erreur?: boolean }>({ enCours: false, message: "" });
   const [job, setJob] = useState<string | null>(null);
 
@@ -48,10 +59,30 @@ export function TranscriptionAudio({
     }
   }
 
+  // Texte seulement : la voix choisie le dit, puis la voix obtenue est transcrite comme une voix off importée
+  async function direLeTexte() {
+    if (!voixChoisie || !texte.trim() || etat.enCours) return;
+    setEtat({ enCours: true, message: "🗣 La voix dit le texte (le serveur voix peut mettre une minute à démarrer)…" });
+    const r = await creerVoixDuTexte(projectId, voixChoisie, texte).catch(() => ({ erreur: "Connexion perdue.", id: undefined }));
+    if (r.erreur || !r.id) return setEtat({ enCours: false, message: r.erreur ?? "La voix n'a pas pu partir.", erreur: true });
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 4000));
+      const s: Awaited<ReturnType<typeof etatVoixDuScript>> = await etatVoixDuScript(projectId, r.id).catch(() => ({ etat: "en_cours" as const }));
+      if (s.etat === "echouee") return setEtat({ enCours: false, message: s.erreur, erreur: true });
+      if (s.etat === "terminee") break;
+    }
+    setEtat({ enCours: false, message: "" });
+    setCreation(r.id);
+    router.refresh();
+    void transcrire(r.id);
+  }
+
+  const voixActuelle = voixScript.find((v) => v.id === voixChoisie);
+
   return (
     <section className="carte flex flex-col gap-3">
       <div>
-        <h2 className="text-lg font-bold">🎧 Préparer le tableau depuis l&apos;audio</h2>
+        <h2 className="text-lg font-bold">🎧 Préparer le tableau depuis la voix off</h2>
         <p className="text-sm text-sourdine">
           Vous avez déjà la voix off en audio (ElevenLabs, micro…) ? Elle devient la référence : Whisper la transcrit en répliques
           de 5 s au plus, coupées aux pauses et aux fins de phrases, avec le ton entendu (calme, joyeux, ému, rieur, interrogatif).
@@ -59,13 +90,76 @@ export function TranscriptionAudio({
           suivront l&apos;émotion réelle de la voix.
         </p>
       </div>
-      <ImportVoixOff
-        projectId={projectId}
-        onImportee={(id) => {
-          setCreation(id);
-          void transcrire(id);
-        }}
-      />
+      {/* Deux choix : la voix off en audio, ou seulement le texte */}
+      <div className="flex flex-wrap gap-2" role="tablist">
+        {(
+          [
+            ["audio", "🎙 J'ai la voix off en audio"],
+            ["texte", "📝 J'ai seulement le texte"],
+          ] as const
+        ).map(([cle, libelle]) => (
+          <button
+            key={cle}
+            type="button"
+            role="tab"
+            aria-selected={source === cle}
+            disabled={etat.enCours}
+            onClick={() => setSource(cle)}
+            className={`rounded-full px-3 py-1 text-sm font-semibold ${source === cle ? "bg-accent text-accent-texte" : "bg-surface-2 text-sourdine hover:text-encre"}`}
+          >
+            {libelle}
+          </button>
+        ))}
+      </div>
+      {source === "audio" ? (
+        <ImportVoixOff
+          projectId={projectId}
+          onImportee={(id) => {
+            setCreation(id);
+            void transcrire(id);
+          }}
+        />
+      ) : voixScript.length === 0 ? (
+        <p className="text-sm text-sourdine">Aucune voix dans le catalogue : ajoutez-en une dans le studio voix.</p>
+      ) : (
+        <div className="flex flex-col gap-2 rounded-lg border border-dashed border-ligne p-3">
+          <p className="text-xs text-sourdine">
+            Écrivez ou collez le texte que la personne doit dire (le script de l&apos;étape 1 est déjà mis). La voix choisie le dit, puis
+            l&apos;audio obtenu est transcrit en répliques horodatées, exactement comme une voix off importée. Le lip-sync fera parler la
+            personne avec ces mots.
+          </p>
+          <textarea
+            className="champ min-h-40 text-sm"
+            value={texte}
+            onChange={(e) => {
+              setTexte(e.target.value);
+              setLangue(langueDuTexte(e.target.value));
+            }}
+            disabled={etat.enCours}
+            placeholder="Le texte de la voix off…"
+            spellCheck
+          />
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex min-w-48 flex-1 flex-col gap-1">
+              <span className="etiquette mb-0">Voix</span>
+              <select className="champ" value={voixChoisie} onChange={(e) => setVoixChoisie(e.target.value)} disabled={etat.enCours}>
+                {voixScript.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.nom}
+                    {v.commercial ? "" : " (usage non commercial)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="bouton" disabled={etat.enCours || !texte.trim() || !voixChoisie} onClick={() => void direLeTexte()}>
+              🗣 Faire dire ce texte et préparer le tableau
+            </button>
+          </div>
+          {voixActuelle && !voixActuelle.commercial && (
+            <p className="text-xs text-alerte">⚠ Cette voix est sous licence non commerciale : à éviter pour une publicité ou un film vendu.</p>
+          )}
+        </div>
+      )}
       {creations.length > 0 && (
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex min-w-48 flex-1 flex-col gap-1">

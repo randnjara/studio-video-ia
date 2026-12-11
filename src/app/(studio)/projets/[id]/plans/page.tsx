@@ -34,6 +34,7 @@ import { RemplacerPhoto } from "./remplacer-photo";
 import { ControleFile } from "../controle-file";
 import { VoixOffLipsync, type VoixScript } from "./voix-off";
 import { langueDuTexte } from "@/lib/langue-texte";
+import { voixPourLangue } from "@/lib/voix-script";
 import { FriseTravail } from "@/components/frise-travail";
 import { revenirAuTableau } from "./voix-off-actions";
 import { promptARefaire } from "@/lib/calage";
@@ -166,13 +167,7 @@ export default async function PagePlans({
   // Langue du script (la colonne « voice_language » n'est jamais remplie) : calage et voix proposée par défaut
   const texteDuScript = plans.map((p) => p.voiceover_text ?? "").join(" ");
   const langueScript = langueDuTexte(texteDuScript);
-  const { data: catalogue } = await supabase.from("voix").select("id, nom, langue, usage_commercial, par_defaut, reference_path").order("nom");
-  // Voix de la langue du script d'abord (voix des personnes, puis libres d'usage commercial), puis les autres
-  const rang = (v: { langue: string; usage_commercial: boolean; reference_path: string | null }) =>
-    (v.langue.slice(0, 2) === langueScript ? 0 : 4) + (v.reference_path ? 0 : 1) + (v.usage_commercial ? 0 : 2);
-  const voixScript: VoixScript[] = [...(catalogue ?? [])]
-    .sort((a, b) => rang(a) - rang(b) || a.nom.localeCompare(b.nom))
-    .map((v) => ({ id: v.id, nom: v.nom, langue: v.langue, commercial: Boolean(v.usage_commercial) }));
+  const voixScript: VoixScript[] = await voixPourLangue(supabase, langueScript);
   // Dernière demande de photo de chaque plan
   const dernierePhoto = (p: Plan) =>
     [...p.photos].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] as Photo | undefined;
