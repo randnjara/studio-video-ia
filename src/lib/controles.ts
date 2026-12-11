@@ -89,7 +89,18 @@ export function pasEnAnglais(texte: string) {
 const CADRAGES_SERRES = ["très gros plan", "gros plan", "plan rapproché"];
 
 // « lipsync » : la bouche est animée par la voix off (règle R7 : prompt_video ne parle jamais de parole ni de bouche)
-export function alertesPlans(plans: PlanControle[], mouvementParDefaut = "", categorie: Categorie = "film", lipsync = true) {
+// « produits » : noms des produits à promouvoir (références « Produit ») ; un gros plan sur le produit est permis
+export function alertesPlans(
+  plans: PlanControle[],
+  mouvementParDefaut = "",
+  categorie: Categorie = "film",
+  lipsync = true,
+  produits: string[] = [],
+) {
+  const surProduit = (texte: string) => {
+    const t = texte.toLowerCase();
+    return produits.some((n) => n.trim().length >= 3 && t.includes(n.trim().toLowerCase()));
+  };
   const alertes = new Map<string, string[]>();
   const ajouter = (id: string, texte: string) => alertes.set(id, [...(alertes.get(id) ?? []), texte]);
   const communsMvt = motsCommuns(plans.map((p) => p.motion_prompt));
@@ -134,7 +145,8 @@ export function alertesPlans(plans: PlanControle[], mouvementParDefaut = "", cat
         ajouter(p.id, `Plan continu de ${total} s : en « ${cat.libelle} », changez de cadrage vers ${cat.planMax} s au plus, à la fin d'une phrase.`);
       if (categorie === "interview" && prec?.voiceover_text.trim() && !/[.!?…»"”]\s*$/.test(prec.voiceover_text.trim()))
         ajouter(p.id, `Changement de plan au milieu d'une phrase (plan ${i} → ${i + 1}) : continuez le plan jusqu'à la fin de la phrase.`);
-      if (CADRAGES_SERRES.includes(p.cadrage))
+      // Gros plan sur le produit (cité dans le mouvement) : c'est le produit seul que la caméra cadre, pas le visage
+      if (CADRAGES_SERRES.includes(p.cadrage) && !surProduit(p.motion_prompt))
         ajouter(p.id, `« ${p.cadrage} » : en prise unique, l'IA réinvente le visage quand la caméra s'approche autant, et il change ensuite d'un clip à l'autre. Restez au plan poitrine au plus (sauf pour un produit seul).`);
       if (prec && p.cadrage !== prec.cadrage && !MOTS_MOUVEMENT.test(p.motion_prompt))
         ajouter(p.id, `Nouveau cadrage sans mouvement de caméra écrit : le studio ajoutera un lent zoom au milieu du clip, mieux vaut l'écrire vous-même selon la réplique.`);

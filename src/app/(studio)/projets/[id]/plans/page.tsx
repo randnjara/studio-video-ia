@@ -221,7 +221,13 @@ export default async function PagePlans({
   const apercu = parStatut.map(([st, n]) => `${n} ${(STATUTS_PLAN[st] ?? st).toLowerCase()}`).join(" · ");
   const ouvert = Boolean(sp.ajoute || sp.enregistre || sp.importe || sp.refuse || sp.ouvert);
   const decrits = plans.filter((p) => p.image_description.trim()).length;
-  const alertes = alertesPlans(plans, MOUVEMENT_PAR_DEFAUT, lireCategorie(projet?.categorie), Boolean(serveurLipsync));
+  const alertes = alertesPlans(
+    plans,
+    MOUVEMENT_PAR_DEFAUT,
+    lireCategorie(projet?.categorie),
+    Boolean(serveurLipsync),
+    refs.filter((r) => r.genre === "produit").map((r) => r.nom),
+  );
   // Plans à risque (R1 à R7), du plus risqué au moins risqué, avec la correction proposée de prompt_video
   const risques = risquesPlans(plans, Boolean(serveurLipsync));
   const continus = plansContinus(plans);
