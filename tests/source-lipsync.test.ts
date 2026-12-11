@@ -12,3 +12,14 @@ assert.deepEqual(clipADoubler(deux, null), { chemin: "x/b.mp4" }, "le plus réce
 assert.deepEqual(clipADoubler(deux, "a"), { chemin: "x/a.mp4" }, "celui validé d'abord");
 assert.deepEqual(clipADoubler([...deux, e("c", "fidele-480", "echouee", null, "2026-12-03T03")], null), { chemin: "x/b.mp4" }, "un échec est ignoré");
 console.log("lip-sync sur clip Visage fidèle · OK");
+
+// Départ du lip-sync : dernière image du lip-sync du plan précédent
+{
+  const { departDuLipsync } = await import("../src/lib/source-lipsync.ts");
+  const e = (id: string, moteur: string, status: string, created_at: string, last_frame_path: string | null = `${id}.jpg`) => ({ id, moteur, status, video_path: `${id}.mp4`, created_at, last_frame_path });
+  assert.deepEqual(departDuLipsync([e("v", "fidele-480", "terminee", "1")], null), null);
+  assert.deepEqual(departDuLipsync([e("a", "lipsync", "terminee", "1"), e("b", "lipsync", "terminee", "2")], null), { chemin: "b.jpg" });
+  assert.deepEqual(departDuLipsync([e("a", "lipsync", "terminee", "1"), e("b", "lipsync", "terminee", "2")], "a"), { chemin: "a.jpg" });
+  assert.equal(departDuLipsync([e("a", "lipsync", "terminee", "1"), e("c", "lipsync", "en_cours", "3", null)], null), "attendre");
+  console.log("départ du lip-sync sur le plan précédent · OK");
+}

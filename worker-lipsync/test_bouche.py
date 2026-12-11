@@ -36,3 +36,16 @@ assert droite[0][0] == 500 and droite[1][0] == 495 and droite[3][0] == 503
 x, y, l, h = recadrage(np.array([g] * 3), 640, 480)
 assert x <= 100 and x + l >= 180 and l + x <= 640 and h <= 480 and l % 2 == 0 and h % 2 == 0
 print("bouche du lip-sync sur clip VACE · OK")
+
+# Départ posé : les 3 premières images du clip source deviennent l'image de départ, le reste est gardé
+from raccord import lire_natif, poser_depart
+with tempfile.TemporaryDirectory() as d:
+    src, img, out = os.path.join(d, "s.mp4"), os.path.join(d, "d.jpg"), os.path.join(d, "o.mp4")
+    w = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"mp4v"), 25, (96, 128))
+    for i in range(10):
+        w.write(np.full((128, 96, 3), (0, 255, 0), np.uint8))
+    w.release()
+    cv2.imwrite(img, np.full((256, 192, 3), (0, 0, 255), np.uint8))  # rouge (BGR)
+    res = lire_natif(poser_depart(src, img, out))
+    assert len(res) == 10 and res[0][64, 48, 0] > 200 and res[5][64, 48, 1] > 200
+print("départ posé sur le clip source · OK")

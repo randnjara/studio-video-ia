@@ -286,6 +286,8 @@ export async function lancerGeneration(p: {
   sourceVideoUrl?: string;
   // Plusieurs personnes à l'image : celle qui parle (le lip-sync ne fait bouger que sa bouche)
   visage?: "gauche" | "droite" | null;
+  // Lip-sync doublé sur VACE : dernière image du lip-sync du plan précédent, où ce plan doit commencer
+  departUrl?: string;
   serveur?: string;
 }): Promise<string> {
   const input =
@@ -297,6 +299,7 @@ export async function lancerGeneration(p: {
           audio_url: p.audioUrl,
           ...(p.sourceVideoUrl ? { source_video_url: p.sourceVideoUrl } : {}),
           ...(p.visage ? { visage: p.visage } : {}),
+          ...(p.departUrl ? { depart_url: p.departUrl } : {}),
           negative_prompt: PROMPT_NEGATIF,
           resolution: "480p",
           format: p.format,
