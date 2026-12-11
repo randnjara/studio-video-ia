@@ -212,7 +212,15 @@ async function noterAuJournal(moteur: Cible, chemin: string, init: RequestInit |
       p_serveur: serveur,
       p_job: String(data.id),
       p_message: LIBELLES_TYPES[type] ?? type,
-      p_details: { moteur, mode: input.mode ?? input.moteur ?? null, resolution: input.resolution ?? null, duree: input.duration ?? null },
+      // « video » : chemin de la vidéo (contient le numéro de l'essai), pour retrouver le travail si l'essai n'a pas pu
+      // noter son numéro (coupure réseau juste après l'envoi : voir retrouverEnvoi dans production.ts)
+      p_details: {
+        moteur,
+        mode: input.mode ?? input.moteur ?? null,
+        resolution: input.resolution ?? null,
+        duree: input.duration ?? null,
+        video: input.video_path ?? null,
+      },
     });
     return;
   }

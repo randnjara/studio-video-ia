@@ -47,6 +47,7 @@ def carte_refusee(job):
     commencer(job)
     signaler("demarrage", None, CARTE, forcer=True)
     return {"error": CARTE}
+from raccord import raccorder  # noqa: E402
 from video import echantillons_minimum, ecrire_mp4_muet, fenetres, images_max, nombre_images, source_a_25  # noqa: E402
 
 # Suivi du calcul : InfiniteTalk avance par fenêtres de 81 images, chacune en ETAPES étapes (barre tqdm) ; chaque étape
@@ -472,6 +473,10 @@ def generer(entree):
         # C × T × H × W dans [-1, 1] → images uint8, recoupées à la durée exacte de la voix
         images = ((video.float().clamp(-1, 1) + 1) * 127.5).round().to(torch.uint8).permute(1, 2, 3, 0).cpu().numpy()
         _, hauteur, largeur, _ = images.shape
+        if entree.get("source_video_url"):
+            # Couleurs du clip VACE, et fin du plan sur sa dernière image (départ du plan suivant) : voir raccord.py
+            signaler("calcul", None, "raccord des couleurs et de la fin sur le clip Visage fidèle", forcer=True)
+            images = raccorder(list(images), image, nombre)
         chemin = os.path.join(dossier, "clip.mp4")
         derniere = ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, chemin)
         calcul = time.time() - debut
