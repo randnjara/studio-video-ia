@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { GENRES } from "@/lib/libelles";
 import { cleNom } from "@/lib/noms";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
@@ -180,7 +181,6 @@ export function promptsPhotos(...args: Parameters<typeof lotsPromptsPhotos>) {
 const ENVOIS_PAR_APPEL = 4;
 const SUIVIS_PAR_APPEL = 6;
 // Numéro provisoire pendant l'envoi : une seule requête peut prendre une photo en attente
-const ENVOI = "envoi";
 const ENVOI_MAX_MS = 3 * 60 * 1000;
 const ATTENTE_MAX_MS = 60 * 60 * 1000;
 
@@ -268,7 +268,7 @@ async function envoyerPhotos(
   for (const photo of aEnvoyer.slice(0, ENVOIS_PAR_APPEL)) {
     const { data: prise } = await supabase
       .from("photos")
-      .update({ runpod_job_id: ENVOI })
+      .update({ runpod_job_id: marqueEnvoi() })
       .eq("id", photo.id)
       .is("runpod_job_id", null)
       // Toutes les colonnes : les remarques (a_eviter, voulu) sont lues si elles existent dans la base
@@ -351,11 +351,11 @@ export async function suivrePhotos(
   const bloque = etat.enPause || etat.serveurArrete;
   const age = (p: PhotoSuivie) => attente(etat, p.created_at);
   const enAttente = photos.filter((p) => !p.runpod_job_id).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const parties = photos.filter((p) => p.runpod_job_id && p.runpod_job_id !== ENVOI);
+  const parties = photos.filter((p) => estTravail(p.runpod_job_id));
   // Coupée pendant l'envoi : on ne sait pas si RunPod l'a reçue, elle passe en échec pour être relancée
   await Promise.all(
     photos
-      .filter((p) => p.runpod_job_id === ENVOI && age(p) > ENVOI_MAX_MS)
+      .filter((p) => estEnvoi(p.runpod_job_id) && depuisEnvoi(p.runpod_job_id, age(p)) > ENVOI_MAX_MS)
       .map((p) => echec(supabase, p.id, "Le lancement a été interrompu. Relancez cette photo.")),
   );
   if (!bloque)
@@ -467,7 +467,7 @@ export async function arreterPhotos(supabase: SupabaseClient, projectId: string)
     lireEtatFile(supabase, projectId),
   ]);
   const photos = data ?? [];
-  const parties = photos.filter((p) => p.runpod_job_id && p.runpod_job_id !== ENVOI);
+  const parties = photos.filter((p) => estTravail(p.runpod_job_id));
   const restants = parties.slice(ANNULATIONS_PAR_APPEL).map((p) => p.id);
   if (etat.serveurPhoto)
     await Promise.all(parties.slice(0, ANNULATIONS_PAR_APPEL).map((p) => annulerJob("photo", p.runpod_job_id!, etat.serveurPhoto!)));

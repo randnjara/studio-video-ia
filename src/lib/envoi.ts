@@ -1,0 +1,19 @@
+// Marque d'un essai (ou d'une photo) pris pour l'envoi au serveur, notée dans runpod_job_id le temps de l'envoi.
+// Elle porte l'heure de la prise : un envoi n'est déclaré « interrompu » que 3 min après CETTE heure. Avant, l'âge était
+// compté depuis la création de l'essai (le clic sur « Envoyer ») : un plan parti 13 min après le clic était déclaré
+// interrompu quelques secondes après son envoi, et tous les plans suivants s'arrêtaient (INDUCTION plan 5, DADADA plan 6).
+
+export const ENVOI = "envoi";
+
+export const marqueEnvoi = () => `${ENVOI}:${Date.now()}`;
+
+export const estEnvoi = (job: string | null | undefined): job is string => job === ENVOI || (typeof job === "string" && job.startsWith(`${ENVOI}:`));
+
+// Un vrai numéro de travail serveur (ni vide, ni marque d'envoi)
+export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job);
+
+// Temps écoulé depuis la prise pour l'envoi ; « secours » pour l'ancienne marque sans heure
+export function depuisEnvoi(job: string, secours: number, maintenant = Date.now()) {
+  const t = Number(job.slice(ENVOI.length + 1));
+  return job.startsWith(`${ENVOI}:`) && Number.isFinite(t) && t > 0 ? maintenant - t : secours;
+}

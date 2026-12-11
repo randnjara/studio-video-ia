@@ -1,5 +1,6 @@
 "use server";
 
+import { estTravail } from "@/lib/envoi";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { lireEtatFile } from "@/lib/file-attente";
@@ -43,7 +44,7 @@ export async function actualiserEssais(projectId: string): Promise<{ restants: n
   if (restants < essais.length) revalidatePath(`/projets/${projectId}`, "layout");
   // Le service tout prêt « Qualité max » n'est pas notre serveur : il n'est ni surveillé ni coupé
   const parties = essais.filter(
-    (e): e is typeof e & { runpod_job_id: string } => e.moteur !== "qualite" && Boolean(e.runpod_job_id) && e.runpod_job_id !== "envoi",
+    (e): e is typeof e & { runpod_job_id: string } => e.moteur !== "qualite" && estTravail(e.runpod_job_id),
   );
   // Le serveur surveillé est celui du moteur des clips en cours (« Visage fidèle » et le lip-sync ont le leur)
   const premier = essais.find((e) => e.moteur !== "qualite");

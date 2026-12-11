@@ -1,5 +1,6 @@
 "use client";
 
+import { estTravail } from "@/lib/envoi";
 import { useEffect, useState } from "react";
 import { annulerTravail, lireTravaux } from "@/app/(studio)/travaux-actions";
 import type { Travail } from "@/lib/travaux";
@@ -64,7 +65,7 @@ export function FriseTravail({
 
   useEffect(() => {
     setTravail(null);
-    if (!jobId || jobId === "envoi") return;
+    if (!estTravail(jobId)) return;
     return suivre(jobId, setTravail);
   }, [jobId]);
   // Les durées de l'étape en cours avancent chaque seconde
@@ -74,8 +75,8 @@ export function FriseTravail({
     return () => clearInterval(t);
   }, [travail]);
 
-  if (!jobId || jobId === "envoi" || !travail)
-    return <p className="text-sm text-sourdine">⏳ {!jobId || jobId === "envoi" ? enAttente : "Envoyé au serveur, en attente de ses nouvelles…"}</p>;
+  if (!estTravail(jobId) || !travail)
+    return <p className="text-sm text-sourdine">⏳ {!estTravail(jobId) ? enAttente : "Envoyé au serveur, en attente de ses nouvelles…"}</p>;
 
   const f = frise(travail.travaux_evenements ?? [], travail.statut, maintenant);
   const etapes = compacte && f.etapes.length > 3 ? f.etapes.slice(-3) : f.etapes;
