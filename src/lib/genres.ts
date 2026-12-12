@@ -17,6 +17,8 @@ type Methode = {
   mouvement: string;
   // La méthode donnée au réalisateur (anglais)
   methode: string;
+  // Musique de fond du film fini (description anglaise pour ACE-Step, instrumentale)
+  musique: string;
 };
 
 export const GENRES: Record<Genre, Methode> = {
@@ -25,6 +27,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "🎭",
     mots: /\b(drama|drame|tantara|s[ée]rie|[ée]pisode|tomany|mitomany|mitomanie|larmes|pleure|trahi|trahison|fitiavana|jaloux|jalousie|sopera|sope|novela|vengeance|famaliana|tezitra|kivy|malahelo|crying|betray)/i,
     mouvement: "cinematic drama, intense and believable acting, emotions clearly readable on the faces",
+    musique: "emotional cinematic drama underscore, soft piano and strings, melancholic and tense, slow tempo, instrumental",
     methode: [
       "GENRE: SHORT DRAMA (episodic, emotional).",
       "- Hook: the very first second already shows the conflict or the emotion (a slap stopped mid-air, tears, a shocked face, a door slammed); never a calm introduction.",
@@ -40,6 +43,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "🥋",
     mots: /\b(miady|ady|kung[\s-]?fu|karat[ée]|boxe|boxing|combat|fight|fighting|bagarre|se battent|kapoka|mamely|mandaka|tifitra|poursuite|course|mihazakazaka|explos|baston|duel|martial)/i,
     mouvement: "dynamic martial arts fight choreography, powerful punches and kicks with real impact, quick dodges and blocks, full bodies visible, realistic weight and momentum",
+    musique: "epic cinematic action score, driving percussion and taiko drums, tense staccato strings, fast tempo, instrumental",
     methode: [
       "GENRE: ACTION / FIGHT, like a real action film choreography.",
       "- Hook: the first second is already in motion (a stance taken, a first attack launched).",
@@ -55,6 +59,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "🛍",
     mots: /\b(dokam[\s-]?barotra|doka|publicit[ée]|pub\b|promo|promotion|produit|product|vokatra|varotra|marque|brand|commercial|vente|lancement|bouteille|parfum|savon|cr[èe]me|boisson|restaurant|magasin|fivarotana|tolotra|offre)/i,
     mouvement: "premium commercial look, smooth elegant motion, clean bright lighting, crisp details",
+    musique: "modern upbeat commercial background music, bright acoustic guitar, light claps and percussion, positive and catchy, instrumental",
     methode: [
       "GENRE: COMMERCIAL / PRODUCT AD.",
       "- The product is sacred: exactly the same shape, colours, label, logo and packaging text as in the first frame; never change, rewrite or hide the label.",
@@ -69,6 +74,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "💍",
     mots: /\b(mariage|wedding|fanambadiana|manambady|mpivady|lanonana|fety|f[êe]te|anniversaire|fiangonana|[ée]glise|church|bride|mari[ée]e?|fiancailles|couple|vady|valentin|bapt[êe]me)/i,
     mouvement: "elegant romantic slow motion, soft graceful movements, gentle breeze in hair and fabric",
+    musique: "romantic wedding background music, gentle piano and warm strings, elegant and joyful, slow tempo, instrumental",
     methode: [
       "GENRE: WEDDING / CELEBRATION film, romantic and elegant.",
       "- Hook: a tender moment from the first second (the couple turns to each other, a hand reaches for the other's hand, the veil lifts in the breeze).",
@@ -84,6 +90,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "🎤",
     mots: /\b(interview|t[ée]moign|tafatafa|resaka|miresaka amin'ny|face cam|annonce|filazana|discours|kabary|message|hafatra|mitantara|raconte)/i,
     mouvement: "natural talking-head delivery, subtle head and hand gestures, steady eye contact",
+    musique: "soft warm background music, light piano and pads, calm and unobtrusive, instrumental",
     methode: [
       "GENRE: TESTIMONY / SPEAKING TO CAMERA.",
       "- The person speaks naturally to the camera: small nods, eyebrows rising on key words, hand gestures that follow the speech, natural blinks.",
@@ -97,6 +104,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "🎵",
     mots: /\b(clip|hira|mihira|chant|chanson|song|music|musique|mozika|dihy|mandihy|danse|dance|dancing|salegy|tsapiky|rap|concert)/i,
     mouvement: "energetic dance, full body moving to the rhythm, fluid steps and spins, full body visible",
+    musique: "energetic Malagasy salegy dance groove, fast guitar riffs, bouncing bass, joyful percussion, instrumental",
     methode: [
       "GENRE: MUSIC VIDEO / DANCE.",
       "- Hook: the first second is already on the beat (a strong pose that breaks into movement).",
@@ -111,6 +119,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "📱",
     mots: /\b(vlog|souvenir|fahatsiarovana|voyage|travel|fitsangatsanganana|vakansy|vacances|holiday|tourisme|dia any|journ[ée]e|weekend|famille|fianakaviana|namana|amis)/i,
     mouvement: "authentic candid moments, natural relaxed movements, light handheld feel",
+    musique: "happy acoustic travel vlog music, ukulele, hand claps, light and cheerful, instrumental",
     methode: [
       "GENRE: VLOG / MEMORIES, true-to-life and warm.",
       "- Candid, spontaneous moments: people laugh, look around, point at something, wave, share a look.",
@@ -124,6 +133,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "📘",
     mots: /\b(tuto|tutoriel|tutorial|explication|explique|fampianarana|ampianatra|mampianatra|toromarika|comment faire|how to|[ée]tape|demonstration|d[ée]monstration|recette|fahandro|fanazaran-tena|exercice|fitness)/i,
     mouvement: "clear deliberate demonstration movements, hands clearly visible",
+    musique: "light minimal background music, soft marimba and airy pads, calm and focused, instrumental",
     methode: [
       "GENRE: TUTORIAL / DEMONSTRATION.",
       "- One clear step per clip, in the right order; never two steps mixed.",
@@ -137,6 +147,7 @@ export const GENRES: Record<Genre, Methode> = {
     icone: "🎬",
     mots: /$^/,
     mouvement: "",
+    musique: "cinematic orchestral background music, emotional strings and soft piano, gentle build, instrumental",
     methode: [
       "GENRE: CINEMATIC STORY.",
       "- Hook: something already happens in the first second.",
@@ -176,3 +187,10 @@ export const METHODE_PRO = [
   "- Keep the light, colours and place of the first frame; describe them as they are, never add new lighting or objects.",
   "- Ending: the last clip ends on a clear final image held still during its last second (the genre says which).",
 ].join("\n");
+
+// Genre d'un projet déjà créé : la qualité de mouvement du genre est écrite dans le texte de chaque vidéo
+export function genreDesPlans(textes: string[]): Genre {
+  const tout = textes.join(" ");
+  const trouve = LISTE_GENRES.find((g) => GENRES[g].mouvement && tout.includes(GENRES[g].mouvement));
+  return trouve ?? detecterGenre(tout);
+}

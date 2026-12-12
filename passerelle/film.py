@@ -79,7 +79,10 @@ def commande(morceaux, sortie, largeur, hauteur, musique=None):
 
 
 def assembler(fichiers, sortie, largeur=1280, hauteur=720, musique=None):
+    """musique : fichier son, ou fonction (durée du film, dossier) → fichier son ou None (musique faite sur mesure)."""
     morceaux = [(f, *decrire(f)) for f in fichiers]
+    if callable(musique):
+        musique = musique(sum(d for _, d, _ in morceaux), os.path.dirname(sortie))
     args, total = commande(morceaux, sortie, largeur, hauteur, musique)
     r = subprocess.run(args, capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
@@ -104,8 +107,9 @@ def deposer(url, chemin):
     return len(donnees)
 
 
-def film_depuis_liens(entree):
-    """entree : {videos: [url…], upload_url, largeur, hauteur, musique_url?} → durée du film (s)."""
+def film_depuis_liens(entree, musique_sur_mesure=None):
+    """entree : {videos: [url…], upload_url, largeur, hauteur, musique_url?} → durée du film (s).
+    musique_sur_mesure : fonction (durée, dossier) → fichier son ou None, quand le film demande sa propre musique."""
     videos = [str(u) for u in (entree.get("videos") or [])][:60]
     if not videos or not entree.get("upload_url"):
         raise ValueError("vidéos ou adresse de dépôt manquantes")
@@ -117,7 +121,7 @@ def film_depuis_liens(entree):
             chemin = os.path.join(dossier, f"{i:03d}.mp4")
             telecharger(url, chemin)
             fichiers.append(chemin)
-        musique = None
+        musique = musique_sur_mesure
         if entree.get("musique_url"):
             musique = os.path.join(dossier, "musique")
             telecharger(str(entree["musique_url"]), musique)
