@@ -240,7 +240,8 @@ export async function lancerSerieRapide(
         image_path: photo,
         duration_s: duree,
         consent_confirmed: true,
-        ...(x.paroles.length ? { voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 300) } : {}),
+        // Toujours rempli (vide sans paroles) : dans un envoi groupé, une colonne absente d'une ligne vaut NULL, refusé ici
+        voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 300),
       })),
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id");
