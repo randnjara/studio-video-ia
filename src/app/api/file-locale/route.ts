@@ -2,6 +2,7 @@ import { estMoteur } from "@/lib/runpod";
 import { jetonServeur, modeLocal } from "@/lib/gpu-local";
 import { type EssaiEnCours, suivreEssais } from "@/lib/production";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lancerFilm } from "@/lib/film";
 
 // Avance la file des vidéos sans navigateur : la passerelle du PC appelle cette adresse toutes les 15 s.
 // Sans elle, un lot n'avançait que si la page « Clips » restait ouverte et visible (un onglet caché ou une fenêtre
@@ -47,7 +48,10 @@ export async function POST(request: Request) {
   let restants = 0;
   for (const [projectId, essais] of parProjet) {
     try {
-      restants += await suivreEssais(supabase, projectId, essais, true);
+      const reste = await suivreEssais(supabase, projectId, essais, true);
+      restants += reste;
+      // Dernière vidéo du projet terminée : le PC en fait le film fini (vidéos bout à bout, voix comprises)
+      if (reste === 0) await lancerFilm(supabase, projectId).catch(() => undefined);
     } catch {
       restants += essais.length;
     }

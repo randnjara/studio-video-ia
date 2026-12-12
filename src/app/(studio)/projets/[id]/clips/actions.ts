@@ -11,6 +11,7 @@ import { modeLocal } from "@/lib/gpu-local";
 import { endpointDuMoteur, estMoteur, moteurParDefaut } from "@/lib/runpod";
 import { mettreAJourServeur } from "@/lib/runpod-admin";
 import { requireProfile } from "@/lib/session";
+import { lancerFilm } from "@/lib/film";
 import { type EtatServeur, surveiller } from "@/lib/surveillance";
 
 // Les mêmes actions servent aussi dans la galerie (champ caché « page ») : on y revient après l'action
@@ -211,4 +212,11 @@ export async function actionSelection(projectId: string, formData: FormData) {
     retour(projectId, `?lances=${lances}${ignores ? `&ignores=${ignores}` : ""}`, formData);
   }
   retour(projectId, "", formData);
+}
+
+// Film fini refait à la demande (vidéos bout à bout, voix comprises), par exemple après avoir refait une vidéo
+export async function refaireFilm(projectId: string) {
+  const { supabase } = await requireProfile();
+  const erreur = await lancerFilm(supabase, projectId);
+  retour(projectId, erreur ? `?film=${encodeURIComponent(erreur)}` : "?film=lance");
 }

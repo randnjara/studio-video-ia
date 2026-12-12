@@ -2,6 +2,7 @@ import { NouveauProjet } from "@/components/nouveau-projet";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
+import { lireFilm } from "@/lib/film";
 import { Apercu, Conseils, EtapesProjet, type VideoRecente, VideosRecentes } from "./panneaux";
 
 const ERREURS: Record<string, string> = {
@@ -76,6 +77,12 @@ export default async function PageRapide({
         }]
       : [];
   });
+  // Films finis des derniers projets (toutes leurs vidéos bout à bout, voix comprises) : en tête de l'aperçu
+  const recents = (projetsListe ?? []).slice(0, 6);
+  const films = (await Promise.all(recents.map((p) => lireFilm(supabase, p.id as string)))).flatMap((f, i): VideoRecente[] =>
+    f ? [{ id: `film-${recents[i].id}`, url: f.url, titre: `🎬 ${recents[i].title}`, date: f.date, duree: 0, projetId: recents[i].id as string }] : [],
+  );
+  const toutes = [...films, ...videos].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
   const dernier = (projetsListe ?? []).find((p) => p.id === projetChoisi) ?? projetsListe?.[0] ?? null;
   const espaces = ((espacesBruts ?? []) as { id: string; kind: "personnel" | "equipe"; owner_id: string | null }[])
     .filter((e) => e.kind === "equipe" || e.owner_id === profile.id)
@@ -112,11 +119,11 @@ export default async function PageRapide({
         />
         )}
         <div className="flex flex-col gap-6">
-          <Apercu video={videos[0] ?? null} />
+          <Apercu video={toutes[0] ?? null} />
           <Conseils />
         </div>
       </div>
-      <VideosRecentes videos={videos} />
+      <VideosRecentes videos={toutes} />
     </div>
   );
 }

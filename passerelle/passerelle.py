@@ -573,6 +573,35 @@ async def texte(requete: Request):
     return {"texte": sortie}
 
 
+# Film fini (film.py) : les vidéos d'une création mises bout à bout avec leurs voix, sur le processeur (la carte
+# graphique reste aux vidéos). Lancé en arrière-plan : le studio voit le film apparaître dans le stockage.
+FILMS = {}
+
+
+@app.post("/film", dependencies=[Depends(autorise)])
+async def film(requete: Request):
+    import film as assemblage
+
+    corps = await requete.json()
+    cle = str(corps.get("cle") or uuid.uuid4())
+    if FILMS.get(cle) == "en_cours":
+        return {"ok": True, "etat": "en_cours"}
+    FILMS[cle] = "en_cours"
+
+    def faire():
+        debut = time.time()
+        try:
+            duree = assemblage.film_depuis_liens(corps)
+            FILMS[cle] = "fini"
+            journal.info(f"Film {cle} assemblé : {len(corps.get('videos') or [])} vidéo(s), {duree:.1f} s, en {time.time() - debut:.0f} s")
+        except Exception as e:
+            FILMS[cle] = f"erreur : {e}"
+            journal.warning(f"Film {cle} non assemblé : {e}")
+
+    threading.Thread(target=faire, daemon=True).start()
+    return {"ok": True, "etat": "lance"}
+
+
 @app.get("/sante")
 def sante_simple():
     """Sans jeton : la passerelle répond-elle ? (aucune donnée sur les travaux)"""

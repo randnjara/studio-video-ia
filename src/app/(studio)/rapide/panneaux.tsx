@@ -182,7 +182,7 @@ export function VideosRecentes({ videos }: { videos: VideoRecente[] }) {
             <Link href={`/projets/${v.projetId}/clips`} className="relative block">
               <video src={`${v.url}#t=0.5`} muted playsInline preload="metadata" className="aspect-video w-full bg-black object-cover" />
               <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold text-white">
-                {temps(v.duree)}
+                {v.duree ? temps(v.duree) : "Film"}
               </span>
             </Link>
             <div className="flex items-start justify-between gap-2 p-2">
