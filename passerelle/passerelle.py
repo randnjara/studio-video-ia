@@ -62,7 +62,7 @@ SIMULATION = os.environ.get("PASSERELLE_SIMULATION") == "1"  # tests : pas de Do
 
 # Groupe = une image Docker = un conteneur. Plusieurs noms de serveur partagent une image (modes du worker vidéo).
 GROUPES = {
-    "worker": os.environ.get("IMAGE_WORKER", "ghcr.io/randnjara/studio-video-ia-worker:v12"),
+    "worker": os.environ.get("IMAGE_WORKER", "ghcr.io/randnjara/studio-video-ia-worker:v13"),
     "lipsync": os.environ.get("IMAGE_LIPSYNC", "ghcr.io/randnjara/studio-video-ia-worker:lipsync-v4"),
     "voix": os.environ.get("IMAGE_VOIX", "ghcr.io/randnjara/studio-video-ia-voix:v6"),
 }
@@ -176,6 +176,77 @@ def police(t, cle, defaut):
         return defaut
 
 
+# ---------------------------------------------------------------- LM Studio en pause
+
+# LM Studio garde ses modèles sur la carte (qwen3.8-27b : ≈ 24 Go sur 48). La vidéo et le lip-sync en ont besoin de 30
+# à 36 Go : sans place, Windows déborde sur la mémoire du PC et le calcul devient très lent, ou s'arrête (« out of
+# memory »). Avant ces conteneurs, les modèles chargés sont notés puis déchargés ; quand la carte est rendue (plus aucun
+# travail), ils sont rechargés avec les mêmes réglages. LMSTUDIO_PAUSE=0 coupe ce partage.
+LMSTUDIO_PAUSE = os.environ.get("LMSTUDIO_PAUSE", "1") != "0"
+LMS = os.environ.get("LMS", os.path.join(os.path.expanduser("~"), ".lmstudio", "bin", "lms.exe"))
+GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync").split(",") if g.strip()}
+FICHIER_PAUSE = os.path.join(DOSSIER_DONNEES, "lmstudio-en-pause.json")
+
+
+def _lms(*args, attendre=True):
+    cmd = [LMS, *args]
+    if not attendre:
+        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          creationflags=0x08000000, timeout=120)
+
+
+def lmstudio_pause(groupe):
+    """Décharge les modèles de LM Studio avant un conteneur gourmand ; ils sont notés pour être rechargés ensuite."""
+    if not LMSTUDIO_PAUSE or SIMULATION or groupe not in GROUPES_GOURMANDS or not os.path.isfile(LMS):
+        return
+    try:
+        r = _lms("ps", "--json")
+        charges = json.loads(r.stdout or "[]") if r.returncode == 0 else []
+        modeles = [m for m in charges if isinstance(m, dict) and m.get("type", "llm") in ("llm", "embedding")
+                   and m.get("modelKey")]
+        if not modeles:
+            return
+        deja = []
+        if os.path.isfile(FICHIER_PAUSE):
+            with open(FICHIER_PAUSE, encoding="utf-8") as f:
+                deja = json.load(f)
+        notes = {m["identifier"]: m for m in deja if isinstance(m, dict) and m.get("identifier")}
+        for m in modeles:
+            notes[m.get("identifier") or m["modelKey"]] = {
+                "identifier": m.get("identifier") or m["modelKey"], "modelKey": m["modelKey"],
+                "contextLength": m.get("contextLength"), "parallel": m.get("parallel"), "ttlMs": m.get("ttlMs"),
+            }
+        with open(FICHIER_PAUSE, "w", encoding="utf-8") as f:
+            json.dump(list(notes.values()), f)
+        r = _lms("unload", "--all")
+        journal.info(f"LM Studio en pause pour {groupe} : {', '.join(notes)} déchargé(s) ({'ok' if r.returncode == 0 else r.stderr.strip()[:200]})")
+    except Exception as e:
+        journal.warning(f"LM Studio non mis en pause : {e}")
+
+
+def lmstudio_reprise():
+    """Carte rendue : recharge les modèles de LM Studio déchargés par lmstudio_pause, avec leurs réglages."""
+    if SIMULATION or not os.path.isfile(FICHIER_PAUSE):
+        return
+    try:
+        with open(FICHIER_PAUSE, encoding="utf-8") as f:
+            modeles = json.load(f)
+        os.remove(FICHIER_PAUSE)
+        for m in modeles:
+            args = ["load", m["modelKey"], "--identifier", m["identifier"], "--gpu", "max", "-y"]
+            if m.get("contextLength"):
+                args += ["-c", str(m["contextLength"])]
+            if m.get("parallel"):
+                args += ["--parallel", str(m["parallel"])]
+            if m.get("ttlMs"):
+                args += ["--ttl", str(int(m["ttlMs"]) // 1000)]
+            _lms(*args, attendre=False)
+        journal.info(f"LM Studio repris : {', '.join(m['identifier'] for m in modeles)} rechargé(s)")
+    except Exception as e:
+        journal.warning(f"LM Studio non repris : {e}")
+
+
 # ---------------------------------------------------------------- conteneurs
 
 class Conteneurs:
@@ -223,6 +294,7 @@ class Conteneurs:
         if self.groupe == groupe and self.en_marche():
             return
         self.arreter(f"changement vers {groupe}")
+        lmstudio_pause(groupe)
         self.groupe = groupe
         self.dernier_travail = time.time()
         if SIMULATION:
@@ -279,6 +351,10 @@ def orchestrateur():
                     time.sleep(30)
             elif CONTENEURS.groupe and time.time() - CONTENEURS.dernier_travail > GARDER_CHAUD_S:
                 CONTENEURS.arreter("aucun travail depuis quelques minutes")
+                lmstudio_reprise()
+            elif not CONTENEURS.groupe and os.path.isfile(FICHIER_PAUSE):
+                # Passerelle relancée pendant une pause, ou conteneur arrêté autrement : la carte est libre
+                lmstudio_reprise()
             elif CONTENEURS.groupe and not CONTENEURS.en_marche():
                 journal.warning(f"Le conteneur {CONTENEURS.groupe} s'est arrêté tout seul")
                 CONTENEURS.groupe, CONTENEURS.nom = None, None

@@ -27,6 +27,14 @@ u.urlretrieve('https://huggingface.co/yzd-v/DWPose/resolve/main/yolox_l.onnx', '
 u.urlretrieve('https://huggingface.co/yzd-v/DWPose/resolve/main/dw-ll_ucoco_384.onnx', '/app/modeles/dwpose/dw-ll_ucoco_384.onnx')"
 # Attention plus rapide (voir attention.py) : SageAttention 1.0.6, noyaux Triton (licence BSD-3)
 RUN python3 -m pip install --no-cache-dir --break-system-packages sageattention==1.0.6
-COPY handler.py amelioration.py rife_arch.py progression.py gpu.py pose.py attention.py ./
+# Visages plus nets (voir visages.py) : facexlib (MIT, détection RetinaFace et masque du visage) et GFPGAN v1.4
+# (Apache 2.0 ; poids entraînés sur FFHQ, CC BY-NC-SA : effet sur l'usage commercial non tranché), lu par spandrel
+RUN python3 -m pip install --no-cache-dir --break-system-packages --no-deps facexlib==0.3.0 filterpy==1.4.5 \
+ && mkdir -p /app/modeles/visages \
+ && python3 -c "import urllib.request as u; d = '/app/modeles/visages/'; \
+u.urlretrieve('https://github.com/TencentARC/GFPGAN/releases/download/v1.3.4/GFPGANv1.4.pth', d + 'GFPGANv1.4.pth'); \
+u.urlretrieve('https://github.com/xinntao/facexlib/releases/download/v0.1.0/detection_Resnet50_Final.pth', d + 'detection_Resnet50_Final.pth'); \
+u.urlretrieve('https://github.com/xinntao/facexlib/releases/download/v0.2.2/parsing_parsenet.pth', d + 'parsing_parsenet.pth')"
+COPY handler.py amelioration.py rife_arch.py progression.py gpu.py pose.py attention.py visages.py ./
 
 CMD ["python3", "-u", "handler.py"]
