@@ -48,7 +48,7 @@ function Puces<T extends string>({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="w-24 shrink-0 text-sm font-semibold">{titre}</span>
+      <span className="w-28 shrink-0 text-sm font-semibold whitespace-nowrap">{titre}</span>
       {options.map((o) => (
         <button
           key={o.id}
@@ -487,7 +487,7 @@ export function CreationRapide({
             </div>
             <div className="flex flex-col gap-3 lg:border-l lg:border-ligne lg:pl-6">
               <label className="flex items-center gap-2">
-                <span className="w-24 shrink-0 text-sm font-semibold">Durée</span>
+                <span className="w-28 shrink-0 text-sm font-semibold">Durée</span>
                 <select value={duree} onChange={(e) => setDuree(e.target.value as "5" | "8" | "10")} className="champ max-w-52 rounded-full py-1.5 text-sm">
                   <option value="5">🕒 5 s</option>
                   <option value="8">🕒 8 s</option>

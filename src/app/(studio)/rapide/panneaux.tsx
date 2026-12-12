@@ -94,13 +94,13 @@ export function Apercu({ video }: { video: VideoRecente | null }) {
         </div>
       )}
       <div className="grid grid-cols-3 gap-2">
-        <a href={video?.url} download className={`bouton-discret px-2 text-sm ${video ? "" : "pointer-events-none opacity-40"}`}>
+        <a href={video?.url} download className={`bouton-discret px-2 text-sm whitespace-nowrap ${video ? "" : "pointer-events-none opacity-40"}`}>
           ⬇ Télécharger
         </a>
-        <button type="button" onClick={partager} disabled={!video} className="bouton-discret px-2 text-sm disabled:cursor-default disabled:opacity-40">
+        <button type="button" onClick={partager} disabled={!video} className="bouton-discret px-2 text-sm whitespace-nowrap disabled:cursor-default disabled:opacity-40">
           {copie ? "✓ Lien copié" : "↗ Partager"}
         </button>
-        <Link href={video ? `/projets/${video.projetId}/montage` : "#"} className={`bouton-discret px-2 text-sm ${video ? "" : "pointer-events-none opacity-40"}`}>
+        <Link href={video ? `/projets/${video.projetId}/montage` : "#"} className={`bouton-discret px-2 text-sm whitespace-nowrap ${video ? "" : "pointer-events-none opacity-40"}`}>
           ✂ Monter
         </Link>
       </div>
