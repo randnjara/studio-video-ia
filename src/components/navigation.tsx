@@ -16,11 +16,11 @@ export function Navigation({ entrees }: { entrees: Entree[] }) {
           <Link
             key={e.href}
             href={e.href}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
-              actif ? "bg-accent-doux text-accent" : "text-sourdine hover:bg-surface-2 hover:text-encre"
+            className={`flex items-center gap-3 rounded-xl px-4 py-2.5 text-[15px] font-medium transition ${
+              actif ? "degrade font-semibold shadow-md" : "text-sourdine hover:bg-surface-2 hover:text-encre"
             }`}
           >
-            <span aria-hidden className="text-base">
+            <span aria-hidden className="text-lg">
               {e.icone}
             </span>
             {e.libelle}

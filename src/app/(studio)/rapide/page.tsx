@@ -1,6 +1,7 @@
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
+import { Apercu, Conseils, EtapesProjet, type VideoRecente, VideosRecentes } from "./panneaux";
 
 export default async function PageRapide() {
   const { supabase } = await requireProfile();
@@ -20,13 +21,73 @@ export default async function PageRapide() {
   // premier : ce sont elles que les paroles prennent d'office, au lieu des voix de base rendues graves ou aiguës
   const naturelle = (v: { reglages?: unknown }) => Boolean((v.reglages as { naturelle?: boolean } | null)?.naturelle);
   const liste = [...(voix ?? [])].sort((a, b) => Number(naturelle(b)) - Number(naturelle(a)));
+
+  // Dernier projet (raccourcis vers ses étapes) et dernières vidéos terminées (aperçu, vidéos récentes)
+  const [{ data: dernier }, { data: prises }] = await Promise.all([
+    supabase
+      .from("projects")
+      .select("id, title, scenes!scenes_project_id_fkey(id, validated_take_id)")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("takes")
+      .select("id, video_path, finished_at, created_at, scenes!takes_scene_id_fkey(duration_s, project_id, projects(title))")
+      .eq("status", "terminee")
+      .not("video_path", "is", null)
+      .order("finished_at", { ascending: false, nullsFirst: false })
+      .limit(5),
+  ]);
+  type Prise = {
+    id: string;
+    video_path: string;
+    finished_at: string | null;
+    created_at: string;
+    scenes: { duration_s: number | null; project_id: string; projects: { title: string } | null } | null;
+  };
+  const liste5 = ((prises ?? []) as unknown as Prise[]).filter((p) => p.scenes);
+  const { data: liens } = liste5.length
+    ? await supabase.storage.from("medias").createSignedUrls(liste5.map((p) => p.video_path), 60 * 60 * 3)
+    : { data: [] };
+  const videos: VideoRecente[] = liste5.flatMap((p, i) => {
+    const url = liens?.[i]?.signedUrl;
+    return url
+      ? [{
+          id: p.id,
+          url,
+          titre: p.scenes?.projects?.title || "Vidéo",
+          date: p.finished_at ?? p.created_at,
+          duree: Number(p.scenes?.duration_s) || 5,
+          projetId: p.scenes!.project_id,
+        }]
+      : [];
+  });
+  const scenes = ((dernier as { scenes?: { validated_take_id: string | null }[] } | null)?.scenes ?? []);
+  const projet = dernier
+    ? { id: dernier.id as string, titre: String(dernier.title), plans: scenes.length, valides: scenes.filter((s) => s.validated_take_id).length }
+    : null;
+
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <div className="text-center">
-        <h1 className="text-3xl font-bold tracking-tight">Que voulez-vous créer ?</h1>
+        <h1 className="flex items-center justify-center gap-2 text-3xl font-bold tracking-tight">
+          <span aria-hidden className="text-accent">✦</span> Que voulez-vous créer ?
+        </h1>
         <p className="mt-1 text-sourdine">Une photo, une phrase : le studio fait la vidéo. Gratuit, sur votre PC.</p>
       </div>
-      <CreationRapide voix={liste.map(({ reglages: _, ...v }) => v) as VoixRapide[]} lipsync={Boolean(lipsync)} episodes={(episodes ?? []) as { id: string; title: string }[]} />
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+        <CreationRapide
+          voix={liste.map(({ reglages: _, ...v }) => v) as VoixRapide[]}
+          lipsync={Boolean(lipsync)}
+          episodes={(episodes ?? []) as { id: string; title: string }[]}
+          entete={<EtapesProjet projet={projet} />}
+        />
+        <div className="flex flex-col gap-6">
+          <Apercu video={videos[0] ?? null} />
+          <Conseils />
+        </div>
+      </div>
+      <VideosRecentes videos={videos} />
     </div>
   );
 }

@@ -10,7 +10,8 @@
   --fond: #f6f7fb;
   --surface: #ffffff;
   --surface-2: #f1f5f9;
-  --accent: #4f46e5;
+  --accent: #6d4aff;
+  --accent-2: #a855f7;
   --accent-texte: #ffffff;
   --accent-doux: #eef2ff;
   --succes: #059669;
@@ -22,20 +23,21 @@
 }
 
 [data-theme="dark"] {
-  --encre: #e2e8f0;
-  --sourdine: #94a3b8;
-  --ligne: #1e293b;
-  --fond: #0b1120;
-  --surface: #111827;
-  --surface-2: #1e293b;
-  --accent: #818cf8;
-  --accent-texte: #0b1120;
-  --accent-doux: #1e1b4b;
-  --succes: #34d399;
-  --succes-doux: #052e2b;
+  --encre: #ecebff;
+  --sourdine: #a7a3cf;
+  --ligne: #2e2763;
+  --fond: #0c0a24;
+  --surface: #16123a;
+  --surface-2: #221c52;
+  --accent: #7c5cff;
+  --accent-2: #b15cff;
+  --accent-texte: #ffffff;
+  --accent-doux: #2a2170;
+  --succes: #22c55e;
+  --succes-doux: #052e1a;
   --alerte: #f87171;
-  --alerte-doux: #3b0d0d;
-  --ombre: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
+  --alerte-doux: #3b0d1d;
+  --ombre: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 30px rgb(10 5 40 / 0.45);
   color-scheme: dark;
 }
 
@@ -58,6 +60,8 @@
 
 body {
   background: var(--fond);
+  background-image: radial-gradient(1200px 600px at 70% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent);
+  background-attachment: fixed;
   color: var(--encre);
 }
 
@@ -82,7 +86,7 @@ body {
 }
 
 .carte {
-  @apply rounded-xl border border-ligne bg-surface p-5;
+  @apply rounded-2xl border border-ligne bg-surface p-5;
   box-shadow: var(--ombre);
 }
 
@@ -100,4 +104,10 @@ body {
 
 .message-erreur {
   @apply rounded-lg bg-alerte-doux px-4 py-2 text-sm text-alerte;
+}
+
+/* Dégradé violet du studio : boutons principaux, puce choisie, menu actif */
+.degrade {
+  background-image: linear-gradient(90deg, var(--accent), var(--accent-2));
+  color: #fff;
 }
