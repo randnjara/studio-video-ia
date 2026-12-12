@@ -68,7 +68,8 @@ function Puces<T extends string>({
 // Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
 // 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
 function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "rapide" | "max", modele: boolean) {
-  const base = qualite === "480" || modele ? 75 : 160;
+  // Au-delà de 5 s, le 720p et le 1080p sont faits en 480p puis agrandis (voir tropLong720)
+  const base = qualite === "480" || modele || secondes > 5 ? 75 : 160;
   const longueur = secondes <= 5 ? 1 : secondes <= 8 ? 1.5 : 1.85;
   const finitions = qualite === "1080" ? 60 : 20;
   const total = base * longueur * (vitesse === "max" ? 6 : 1) + finitions;

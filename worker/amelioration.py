@@ -39,7 +39,9 @@ def en_tenseur(images):
 
 
 def en_images(tenseur):
-    """Tenseur (n, 3, h, w) de 0 à 1 → images PIL (l'écriture du MP4 de diffusers multiplie les tableaux par 255)."""
+    """Tenseur (n, 3, h, w) de 0 à 1 (ou déjà en octets, après plus_net) → images PIL."""
+    if tenseur.dtype == torch.uint8:
+        return [Image.fromarray(t) for t in tenseur.permute(0, 2, 3, 1).cpu().numpy()]
     tableau = (tenseur.clamp(0, 1).permute(0, 2, 3, 1).float().cpu().numpy() * 255).round().astype(np.uint8)
     return [Image.fromarray(t) for t in tableau]
 
@@ -106,7 +108,8 @@ def plus_net(images, facteur=2, par_lot=8):
             lot = images[i : i + par_lot]
             net = F.interpolate(modele(lot).clamp(0, 1), size=(h, w), mode="bicubic", antialias=True)
             simple = F.interpolate(lot, size=(h, w), mode="bicubic")
-            sortie.append((PART_NETTETE * net + (1 - PART_NETTETE) * simple).clamp(0, 1).cpu())
+            # En octets (0 à 255) : un clip de 10 s agrandi en 1080p pèse 2 Go au lieu de 8 en mémoire vive
+            sortie.append(((PART_NETTETE * net + (1 - PART_NETTETE) * simple).clamp(0, 1) * 255).round().to(torch.uint8).cpu())
     return torch.cat(sortie)
 
 
