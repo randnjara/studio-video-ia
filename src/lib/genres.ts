@@ -1,0 +1,178 @@
+// Genres de « Créer une vidéo » : la méthode d'un réalisateur professionnel pour chaque sorte de vidéo, apprise à l'IA
+// du PC (le « réalisateur », serie.ts). Comme un studio pro : on part d'une idée, pas d'un prompt parfait ; le genre
+// fixe l'accroche des premières secondes, le rythme, le jeu des visages, la caméra, la lumière et l'image de fin.
+// Tout reste une prise unique (chaque vidéo part de la dernière image de la précédente, même cadrage) : le genre règle
+// ce qui se passe DANS ce cadre, jamais un changement de plan.
+// Aucun appel réseau ici : ce fichier sert au navigateur comme au serveur (tests/genres.test.ts).
+
+export type Genre = "drame" | "action" | "publicite" | "mariage" | "temoignage" | "clip" | "vlog" | "explication" | "histoire";
+export type ChoixGenre = Genre | "auto";
+
+type Methode = {
+  libelle: string;
+  icone: string;
+  // Mots qui le trahissent dans le prompt (malagasy, français, anglais)
+  mots: RegExp;
+  // Ajouté au texte de chaque vidéo : la qualité de mouvement voulue (anglais, pour le modèle vidéo)
+  mouvement: string;
+  // La méthode donnée au réalisateur (anglais)
+  methode: string;
+};
+
+export const GENRES: Record<Genre, Methode> = {
+  drame: {
+    libelle: "Drame / série",
+    icone: "🎭",
+    mots: /\b(drama|drame|tantara|s[ée]rie|[ée]pisode|tomany|mitomany|mitomanie|larmes|pleure|trahi|trahison|fitiavana|jaloux|jalousie|sopera|sope|novela|vengeance|famaliana|tezitra|kivy|malahelo|crying|betray)/i,
+    mouvement: "cinematic drama, intense and believable acting, emotions clearly readable on the faces",
+    methode: [
+      "GENRE: SHORT DRAMA (episodic, emotional).",
+      "- Hook: the very first second already shows the conflict or the emotion (a slap stopped mid-air, tears, a shocked face, a door slammed); never a calm introduction.",
+      "- Each clip raises the tension one step: action, then a clear REACTION on the other face (shock, anger, tears, a trembling lip, eyes widening).",
+      "- Acting is the heart: describe micro-expressions precisely (jaw clenching, eyes filling with tears, a forced smile, a long silent stare), breathing, hands trembling.",
+      "- Pauses are allowed: a held look between two people is powerful.",
+      "- Ending: the last clip stops on a cliffhanger, an unresolved look or gesture held still during the final second, so the viewer wants the next episode.",
+      "- Mood: dramatic, the light of the photo kept but described with its contrast and shadows.",
+    ].join("\n"),
+  },
+  action: {
+    libelle: "Action / combat",
+    icone: "🥋",
+    mots: /\b(miady|ady|kung[\s-]?fu|karat[ée]|boxe|boxing|combat|fight|fighting|bagarre|se battent|kapoka|mamely|mandaka|tifitra|poursuite|course|mihazakazaka|explos|baston|duel|martial)/i,
+    mouvement: "dynamic martial arts fight choreography, powerful punches and kicks with real impact, quick dodges and blocks, full bodies visible, realistic weight and momentum",
+    methode: [
+      "GENRE: ACTION / FIGHT, like a real action film choreography.",
+      "- Hook: the first second is already in motion (a stance taken, a first attack launched).",
+      "- Choreography in clear exchanges: wind-up, strike, block or dodge, and a visible reaction to every impact (head snaps back, body staggers, step back to regain balance).",
+      "- Real physics: weight shifts, feet pushing the ground, clothes and hair whipping, dust, sand or water splashing where the place has it.",
+      "- Readable rhythm: fast but clear moves, short pauses where fighters circle and breathe hard; never a blurry flurry.",
+      "- Faces show effort and anger; after a fall the person gets up, face visible.",
+      "- Ending: a decisive final move, then a held pose (winner standing, the other on one knee) during the last second.",
+    ].join("\n"),
+  },
+  publicite: {
+    libelle: "Publicité / produit",
+    icone: "🛍",
+    mots: /\b(dokam[\s-]?barotra|doka|publicit[ée]|pub\b|promo|promotion|produit|product|vokatra|varotra|marque|brand|commercial|vente|lancement|bouteille|parfum|savon|cr[èe]me|boisson|restaurant|magasin|fivarotana|tolotra|offre)/i,
+    mouvement: "premium commercial look, smooth elegant motion, clean bright lighting, crisp details",
+    methode: [
+      "GENRE: COMMERCIAL / PRODUCT AD.",
+      "- The product is sacred: exactly the same shape, colours, label, logo and packaging text as in the first frame; never change, rewrite or hide the label.",
+      "- Hook in the first second: a motion reveal (a hand brings the product into light, the model turns it toward the camera, a light sweep across it).",
+      "- Show the benefit in use: someone uses, tastes, wears or applies it, with a genuine pleased expression.",
+      "- Premium feel: smooth slow motions, soft highlights gliding on surfaces, shallow depth of field, everything clean and appealing.",
+      "- Ending (hero end-frame): the product held still, centred, label facing the camera and readable, during the last second; a smile if a person is there.",
+    ].join("\n"),
+  },
+  mariage: {
+    libelle: "Mariage / événement",
+    icone: "💍",
+    mots: /\b(mariage|wedding|fanambadiana|manambady|mpivady|lanonana|fety|f[êe]te|anniversaire|fiangonana|[ée]glise|church|bride|mari[ée]e?|fiancailles|couple|vady|valentin|bapt[êe]me)/i,
+    mouvement: "elegant romantic slow motion, soft graceful movements, gentle breeze in hair and fabric",
+    methode: [
+      "GENRE: WEDDING / CELEBRATION film, romantic and elegant.",
+      "- Hook: a tender moment from the first second (the couple turns to each other, a hand reaches for the other's hand, the veil lifts in the breeze).",
+      "- Gentle, graceful motions only: looking into each other's eyes, smiles, laughter, forehead touch, holding hands, a slow turn of the dress, petals or light floating if they fit the place.",
+      "- Emotion: joy, happy tears, shy smiles described precisely.",
+      "- Camera: very slow glide sideways, never moving closer; nothing fast.",
+      "- Light: the warm light of the photo, glowing and soft.",
+      "- Ending: an embrace or both looking at the camera smiling, held during the last second.",
+    ].join("\n"),
+  },
+  temoignage: {
+    libelle: "Témoignage / face caméra",
+    icone: "🎤",
+    mots: /\b(interview|t[ée]moign|tafatafa|resaka|miresaka amin'ny|face cam|annonce|filazana|discours|kabary|message|hafatra|mitantara|raconte)/i,
+    mouvement: "natural talking-head delivery, subtle head and hand gestures, steady eye contact",
+    methode: [
+      "GENRE: TESTIMONY / SPEAKING TO CAMERA.",
+      "- The person speaks naturally to the camera: small nods, eyebrows rising on key words, hand gestures that follow the speech, natural blinks.",
+      "- Camera fixed or almost still; no big movement in the scene.",
+      "- Sincere, warm expression changing with what is said (smile on good news, serious on hard parts).",
+      "- Ending: a warm smile or a nod to the camera during the last second.",
+    ].join("\n"),
+  },
+  clip: {
+    libelle: "Clip musical / danse",
+    icone: "🎵",
+    mots: /\b(clip|hira|mihira|chant|chanson|song|music|musique|mozika|dihy|mandihy|danse|dance|dancing|salegy|tsapiky|rap|concert)/i,
+    mouvement: "energetic dance, full body moving to the rhythm, fluid steps and spins, full body visible",
+    methode: [
+      "GENRE: MUSIC VIDEO / DANCE.",
+      "- Hook: the first second is already on the beat (a strong pose that breaks into movement).",
+      "- Movements follow a steady rhythm: defined dance steps, body isolations, spins, synchronized moves when several people are there; energy builds clip after clip.",
+      "- Performers express the mood of the song with their faces (joy, attitude, passion); singers move lips as if singing.",
+      "- Hair and clothes swing with the moves.",
+      "- Ending: a final pose hit on the beat and held during the last second.",
+    ].join("\n"),
+  },
+  vlog: {
+    libelle: "Vlog / souvenirs",
+    icone: "📱",
+    mots: /\b(vlog|souvenir|fahatsiarovana|voyage|travel|fitsangatsanganana|vakansy|vacances|holiday|tourisme|dia any|journ[ée]e|weekend|famille|fianakaviana|namana|amis)/i,
+    mouvement: "authentic candid moments, natural relaxed movements, light handheld feel",
+    methode: [
+      "GENRE: VLOG / MEMORIES, true-to-life and warm.",
+      "- Candid, spontaneous moments: people laugh, look around, point at something, wave, share a look.",
+      "- Slight natural handheld feeling, never shaky.",
+      "- Natural daylight of the photo, happy atmosphere.",
+      "- Ending: a smile or a wave to the camera during the last second.",
+    ].join("\n"),
+  },
+  explication: {
+    libelle: "Tutoriel / explication",
+    icone: "📘",
+    mots: /\b(tuto|tutoriel|tutorial|explication|explique|fampianarana|ampianatra|mampianatra|toromarika|comment faire|how to|[ée]tape|demonstration|d[ée]monstration|recette|fahandro|fanazaran-tena|exercice|fitness)/i,
+    mouvement: "clear deliberate demonstration movements, hands clearly visible",
+    methode: [
+      "GENRE: TUTORIAL / DEMONSTRATION.",
+      "- One clear step per clip, in the right order; never two steps mixed.",
+      "- Slow, precise, deliberate movements; hands and the object always visible.",
+      "- Camera fixed so the viewer can follow.",
+      "- Ending: the finished result shown still during the last second.",
+    ].join("\n"),
+  },
+  histoire: {
+    libelle: "Histoire / cinéma",
+    icone: "🎬",
+    mots: /$^/,
+    mouvement: "",
+    methode: [
+      "GENRE: CINEMATIC STORY.",
+      "- Hook: something already happens in the first second.",
+      "- Classic arc: setup, turning point, ending; each clip one clear story beat.",
+      "- Emotions readable on the faces, precise body language.",
+      "- Ending: a strong final image held during the last second.",
+    ].join("\n"),
+  },
+};
+
+export const LISTE_GENRES = Object.keys(GENRES) as Genre[];
+
+// Le genre trahi par le prompt (le plus de mots reconnus) ; « histoire » quand rien ne ressort
+export function detecterGenre(texte: string): Genre {
+  let meilleur: Genre = "histoire";
+  let score = 0;
+  for (const g of LISTE_GENRES) {
+    const motif = new RegExp(GENRES[g].mots.source, "gi");
+    const n = texte.match(motif)?.length ?? 0;
+    if (n > score) {
+      meilleur = g;
+      score = n;
+    }
+  }
+  return meilleur;
+}
+
+export const genreChoisi = (choix: ChoixGenre | undefined, texte: string): Genre =>
+  choix && choix !== "auto" && choix in GENRES ? choix : detecterGenre(texte);
+
+// Règles communes de mise en scène pro, quel que soit le genre (anglais, pour le réalisateur)
+export const METHODE_PRO = [
+  "PROFESSIONAL DIRECTING (always):",
+  "- Hook: motion starts in the very first second of the first clip, never a still beginning.",
+  "- Every clip has ONE clear purpose in the story and shows it through bodies and faces.",
+  "- Write each action like a shot description for a cinematographer, in this order: who does what (precise body movement, in order), the facial expression and emotion, how hair, clothes or the surroundings react (wind, fabric, water, dust), then the camera movement. Concrete verbs, no vague words like \"interacts\" or \"does something\".",
+  "- Keep the light, colours and place of the first frame; describe them as they are, never add new lighting or objects.",
+  "- Ending: the last clip ends on a clear final image held still during its last second (the genre says which).",
+].join("\n");
