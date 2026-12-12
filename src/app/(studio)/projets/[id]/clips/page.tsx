@@ -11,6 +11,7 @@ import { ControleFile } from "../controle-file";
 import { refuserClips, regenerer, retirerValidation, supprimerClip, validerClip } from "./actions";
 import { SuiviEssais } from "./suivi-essais";
 import { FriseTravail } from "@/components/frise-travail";
+import { lienTelechargement } from "@/lib/telechargement";
 
 type Essai = {
   id: string;
@@ -317,7 +318,7 @@ export default async function PageClips({
                             </details>
                           ))}
                         {video && (
-                          <a href={video} download className="lien">
+                          <a href={lienTelechargement(video, `plan-${plan.position}`)} download className="lien">
                             Télécharger
                           </a>
                         )}

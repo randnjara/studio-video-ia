@@ -5,6 +5,7 @@ import { MOTEURS, estMoteur } from "@/lib/runpod";
 import { regenerer, retirerValidation, supprimerClip, validerClip } from "../clips/actions";
 import { FORMULAIRE } from "./constantes";
 import { BarreSelection } from "./selection";
+import { lienTelechargement } from "@/lib/telechargement";
 
 export type EssaiGalerie = {
   id: string;
@@ -118,7 +119,7 @@ export function GalerieVideos({ projectId, plans, lipsync }: { projectId: string
                           </form>
                         ))}
                       {e.video && (
-                        <a href={e.video} download className="lien text-xs">
+                        <a href={lienTelechargement(e.video, `plan-${plan.numero}`)} download className="lien text-xs">
                           Télécharger
                         </a>
                       )}
