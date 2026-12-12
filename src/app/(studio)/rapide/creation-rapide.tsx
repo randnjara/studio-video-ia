@@ -47,15 +47,15 @@ function Puces<T extends string>({
   choisir: (v: T) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-xs font-semibold text-sourdine">{titre}</span>
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="w-24 shrink-0 text-sm font-semibold">{titre}</span>
       {options.map((o) => (
         <button
           key={o.id}
           type="button"
           onClick={() => choisir(o.id)}
-          className={`rounded-full border px-3 py-1 text-sm transition ${
-            valeur === o.id ? "border-accent bg-accent text-accent-texte" : "border-ligne hover:border-accent"
+          className={`rounded-full border px-4 py-1.5 text-sm transition ${
+            valeur === o.id ? "degrade border-transparent font-semibold text-white shadow-sm" : "border-ligne bg-surface-2/60 hover:border-accent"
           }`}
         >
           {o.libelle}
@@ -85,10 +85,13 @@ export function CreationRapide({
   voix,
   lipsync,
   episodes = [],
+  entete,
 }: {
   voix: VoixRapide[];
   lipsync: boolean;
   episodes?: { id: string; title: string }[];
+  // Étapes du dernier projet, affichées en haut du panneau
+  entete?: React.ReactNode;
 }) {
   const router = useRouter();
   const entree = useRef<HTMLInputElement>(null);
@@ -253,19 +256,23 @@ export function CreationRapide({
 
   return (
     <div className="flex flex-col gap-4">
-      <div
-        className="carte flex flex-col gap-3 border-2 border-ligne focus-within:border-accent"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          choisirPhoto(e.dataTransfer.files?.[0]);
-        }}
-      >
-        <div className="flex gap-3">
+      <div className="carte flex flex-col gap-4">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <span aria-hidden className="text-accent">✦</span> Paramètres de votre vidéo
+        </h2>
+        {entete}
+        <div
+          className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-ligne bg-surface-2/40 p-3 transition focus-within:border-accent hover:border-accent"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            choisirPhoto(e.dataTransfer.files?.[0]);
+          }}
+        >
           <button
             type="button"
             onClick={() => entree.current?.click()}
-            className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-dashed border-ligne text-3xl text-sourdine hover:border-accent"
+            className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-ligne text-3xl text-sourdine hover:border-accent"
             title="Ajouter la photo de départ"
           >
             {apercu ? <img src={apercu} alt="Photo de départ" className="size-full object-cover" /> : "+"}
@@ -307,13 +314,23 @@ export function CreationRapide({
             className="hidden"
             onChange={(e) => choisirPhoto(e.target.files?.[0])}
           />
+          <div className="min-w-40 flex-1">
+            <p className="font-semibold">Glissez-déposez une image</p>
+            <p className="text-sm text-sourdine">ou cliquez pour parcourir</p>
+            <p className="text-xs text-sourdine">Formats : JPG, PNG · vidéo de gestes : MP4 · 50 Mo au plus</p>
+          </div>
+          <button type="button" onClick={() => entree.current?.click()} className="bouton degrade px-5">
+            {apercu ? "Changer la photo" : "Ajouter une photo"} →
+          </button>
+        </div>
+        <div className="flex">
           <textarea
             value={texte}
             onChange={(e) => setTexte(e.target.value)}
             rows={4}
             maxLength={enSerie ? 3000 : 1500}
             placeholder={enSerie ? `Racontez toute l'histoire de l'épisode, dans l'ordre (en malagasy, français ou anglais). L'IA la découpe en ${serie} vidéos de ${duree} s qui s'enchaînent : chacune reprend exactement là où la précédente s'arrête.` : `Une vidéo = ${duree} secondes, une seule prise : décrivez ${secondesClip >= 8 ? "2 ou 3 actions, dans l'ordre" : "1 ou 2 actions"}, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges.`}
-            className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
+            className="champ min-h-28 flex-1 resize-y text-base"
           />
         </div>
         {parler && !enSerie && (
@@ -440,55 +457,57 @@ export function CreationRapide({
             )}
           </div>
         )}
-        <div className="flex flex-col gap-2 border-t border-ligne pt-3">
-          <Puces titre="Mouvement" options={MOUVEMENTS} valeur={mouvement} choisir={setMouvement} />
-          <Puces titre="Caméra" options={CAMERAS} valeur={camera} choisir={setCamera} />
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Puces
-              titre="Vitesse"
-              options={[
-                { id: "rapide", libelle: "⚡ Rapide" },
-                { id: "max", libelle: "🎯 Mouvement max (lent)" },
-              ]}
-              valeur={vitesse}
-              choisir={setVitesse}
-            />
-            <span className="text-xs text-sourdine">≈ {tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Puces titre="Format" options={FORMATS} valeur={format} choisir={setFormat} />
-            <Puces
-              titre="Résolution"
-              options={[
-                { id: "480", libelle: "480p" },
-                { id: "720", libelle: "720p" },
-                { id: "1080", libelle: "1080p" },
-              ]}
-              valeur={qualite}
-              choisir={setQualite}
-            />
-            <Puces
-              titre="Durée"
-              options={[
-                { id: "5", libelle: "5 s" },
-                { id: "8", libelle: "8 s" },
-                { id: "10", libelle: "10 s" },
-              ]}
-              valeur={duree}
-              choisir={setDuree}
-            />
-            {!enSerie && (
+        <div className="flex flex-col gap-3 border-t border-ligne pt-4">
+          <Puces titre="🕺 Mouvement" options={MOUVEMENTS} valeur={mouvement} choisir={setMouvement} />
+          <Puces titre="🎥 Caméra" options={CAMERAS} valeur={camera} choisir={setCamera} />
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-x-6">
+            <div className="flex flex-col gap-3">
               <Puces
-                titre="Vidéos"
+                titre="Vitesse"
                 options={[
-                  { id: "1", libelle: "×1" },
-                  { id: "2", libelle: "×2" },
-                  { id: "4", libelle: "×4" },
+                  { id: "rapide", libelle: "⚡ Rapide" },
+                  { id: "max", libelle: "🎯 Mouvement max (lent)" },
                 ]}
-                valeur={nombre}
-                choisir={setNombre}
+                valeur={vitesse}
+                choisir={setVitesse}
               />
-            )}
+              <Puces titre="Format" options={FORMATS} valeur={format} choisir={setFormat} />
+              {!enSerie && (
+                <Puces
+                  titre="Vidéos"
+                  options={[
+                    { id: "1", libelle: "×1" },
+                    { id: "2", libelle: "×2" },
+                    { id: "4", libelle: "×4" },
+                  ]}
+                  valeur={nombre}
+                  choisir={setNombre}
+                />
+              )}
+            </div>
+            <div className="flex flex-col gap-3 lg:border-l lg:border-ligne lg:pl-6">
+              <label className="flex items-center gap-2">
+                <span className="w-24 shrink-0 text-sm font-semibold">Durée</span>
+                <select value={duree} onChange={(e) => setDuree(e.target.value as "5" | "8" | "10")} className="champ max-w-52 rounded-full py-1.5 text-sm">
+                  <option value="5">🕒 5 s</option>
+                  <option value="8">🕒 8 s</option>
+                  <option value="10">🕒 10 s</option>
+                </select>
+              </label>
+              <Puces
+                titre="Résolution"
+                options={[
+                  { id: "480", libelle: "480p" },
+                  { id: "720", libelle: "720p" },
+                  { id: "1080", libelle: "1080p" },
+                ]}
+                valeur={qualite}
+                choisir={setQualite}
+              />
+              <p className="text-xs text-sourdine">
+                ≈ {tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Puces
@@ -522,20 +541,20 @@ export function CreationRapide({
             <button
               type="button"
               onClick={() => setParler(!parler)}
-              className={`rounded-full border px-3 py-1 text-sm transition ${
-                parler ? "border-accent bg-accent text-accent-texte" : "border-ligne hover:border-accent"
+              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
+                parler ? "degrade border-transparent text-white" : "border-ligne bg-surface-2/60 hover:border-accent"
               }`}
               title="La personne parle pendant l'action : sa bouche suit la voix (lip-sync)"
             >
               🗣 Paroles
             </button>
           )}
-          <label className="flex items-center gap-2 text-xs text-sourdine">
-            <input type="checkbox" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
+          <label className="flex items-center gap-2 text-sm text-sourdine">
+            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
             J&apos;ai le droit d&apos;utiliser cette photo et l&apos;accord des personnes visibles.
           </label>
-          <button type="button" onClick={creer} disabled={!pret} className="bouton px-6 py-2 text-base disabled:opacity-40">
-            {etape ?? "Créer la vidéo ▶"}
+          <button type="button" onClick={creer} disabled={!pret} className="bouton degrade px-8 py-3 text-lg disabled:opacity-40">
+            {etape ?? "Créer ma vidéo ▶"}
           </button>
         </div>
       </div>
