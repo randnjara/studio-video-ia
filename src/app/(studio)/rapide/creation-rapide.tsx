@@ -6,6 +6,7 @@ import { envoyerPhoto } from "@/lib/envoi-photo";
 import { createClient } from "@/lib/supabase/client";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { promptRapide } from "@/lib/risques";
+import { parolesDuTexte } from "@/lib/serie";
 import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide } from "./actions";
 
 // Boutons qui complètent la phrase en anglais (le modèle vidéo comprend surtout l'anglais). « Action / combat » et
@@ -107,29 +108,15 @@ export function CreationRapide({
   const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
   // Vitesse : « rapide » (4 étapes) ou « max » (mouvement fort, 20 étapes, bien plus lent)
   const [vitesse, setVitesse] = useState<"rapide" | "max">("rapide");
-  const [nombre, setNombre] = useState<"1" | "2" | "4">("1");
   // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
   const [duree, setDuree] = useState<"5" | "8" | "10">("5");
   const secondesClip = Number(duree);
   const [accord, setAccord] = useState(false);
-  // Paroles : la personne dit ce texte pendant l'action (lip-sync posé sur le clip, vidéo avec sa voix)
-  const [parler, setParler] = useState(false);
-  const [parole, setParole] = useState("");
-  const [genre, setGenre] = useState<"homme" | "femme">("homme");
-  const [voixChoisie, setVoixChoisie] = useState("");
-  // Dialogue à deux dans le même plan : répliques d'un homme et d'une femme, chacun à son côté de l'image
-  const [adeux, setADeux] = useState(false);
-  const [lignes, setLignes] = useState<{ qui: "homme" | "femme"; texte: string }[]>([
-    { qui: "homme", texte: "" },
-    { qui: "femme", texte: "" },
-  ]);
+  // Paroles écrites dans le prompt : quand un homme et une femme se parlent, le côté de chacun sur la photo
   const [hommeA, setHommeA] = useState<"gauche" | "droite">("gauche");
-  const [voixHomme, setVoixHomme] = useState("");
-  const [voixFemme, setVoixFemme] = useState("");
-  // Série : une histoire, plusieurs vidéos qui s'enchaînent (chacune part de la dernière image de la précédente)
-  const [serie, setSerie] = useState<"1" | "3" | "6" | "12">("1");
+  // Nombre de vidéos enchaînées (chacune part de la dernière image de la précédente) : « auto » = l'IA décide
+  const [longueur, setLongueur] = useState<"auto" | "1" | "3" | "6" | "12">("auto");
   const [suiteDe, setSuiteDe] = useState("");
-  const enSerie = serie !== "1";
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -149,39 +136,28 @@ export function CreationRapide({
   const prompt = [promptRapide(texte), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
     .filter(Boolean)
     .join(", ");
-  // Voix proposée : même langue que les paroles, même genre que la personne (modifiable dans la liste)
-  const langue = langueDuTexte(parole);
-  const memeLangue = voix.filter((v) => v.langue === langue || v.langue.startsWith(`${langue}-`));
-  const voixAuto = memeLangue.find((v) => v.genre === genre) ?? memeLangue[0] ?? voix[0];
-  const voixId = voixChoisie || voixAuto?.id || "";
-  const secondes = parole.trim() ? parole.trim().split(/\s+/).length / MOTS_PAR_SECONDE : 0;
-  // Dialogue : voix proposée pour chacun, même langue que l'ensemble des répliques
-  const texteDialogue = lignes.map((l) => l.texte.trim()).filter(Boolean).join("\n");
-  const langueDialogue = langueDuTexte(texteDialogue);
-  const voixDe = (g: "homme" | "femme") => {
-    const meme = voix.filter((v) => v.langue === langueDialogue || v.langue.startsWith(`${langueDialogue}-`));
-    return (meme.find((v) => v.genre === g) ?? meme[0] ?? voix[0])?.id ?? "";
-  };
-  const idHomme = voixHomme || voixDe("homme");
-  const idFemme = voixFemme || voixDe("femme");
-  const repliques: RepliqueRapide[] = lignes
-    .filter((l) => l.texte.trim())
-    .map((l) => ({
-      texte: l.texte.trim(),
-      voixId: l.qui === "homme" ? idHomme : idFemme,
-      personne: (l.qui === "homme") === (hommeA === "gauche") ? "gauche" : "droite",
-    }));
-  const secondesDialogue = texteDialogue ? texteDialogue.split(/\s+/).length / MOTS_PAR_SECONDE + 0.6 * (repliques.length - 1) : 0;
-  const avecDialogue = parler && adeux && repliques.length > 0;
-  const avecParole = (parler && !adeux && Boolean(parole.trim())) || avecDialogue;
-  const pret = enSerie
-    ? Boolean((fichier || suiteDe) && texte.trim() && accord && !etape)
-    : Boolean(
-        fichier && texte.trim() && accord && !etape && (!parler || (adeux ? repliques.length > 0 && idHomme && idFemme : parole.trim() && voixId)),
-      );
   const suffixe = [MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte].filter(Boolean).join(", ");
+  // Paroles repérées dans le prompt (entre guillemets) : aperçu de qui parle ; l'IA du PC fait le vrai découpage
+  const { paroles } = parolesDuTexte(texte);
+  const pret = Boolean((fichier || suiteDe) && texte.trim() && accord && !etape);
 
-  async function creerSerie() {
+  // Vidéo modèle (gestes recopiés, VACE) : une seule vidéo, paroles du prompt posées dessus avec la voix de qui parle
+  function paroleModele() {
+    if (paroles.length === 0) return undefined;
+    const tout = paroles.map((x) => x.texte).join("\n");
+    const langue = langueDuTexte(tout);
+    const meme = voix.filter((v) => v.langue === langue || v.langue.startsWith(`${langue}-`));
+    const voixDe = (g: "homme" | "femme") => (meme.find((v) => v.genre === g) ?? meme[0] ?? voix[0])?.id ?? "";
+    if (new Set(paroles.map((x) => x.qui)).size === 1) return { texte: tout, voixId: voixDe(paroles[0].qui) };
+    const repliques: RepliqueRapide[] = paroles.map((x) => ({
+      texte: x.texte,
+      voixId: voixDe(x.qui),
+      personne: (x.qui === "homme") === (hommeA === "gauche") ? "gauche" : "droite",
+    }));
+    return { texte: tout, voixId: repliques[0].voixId, repliques };
+  }
+
+  async function creer() {
     if (!pret) return;
     setErreur(null);
     try {
@@ -195,59 +171,40 @@ export function CreationRapide({
         setEtape("Envoi de la photo…");
         photo = await envoyerPhoto(projet.id, fichier);
       }
-      setEtape("L'IA écrit les vidéos…");
-      const r = await lancerSerieRapide(projet.id, {
-        photo,
-        suiteDe: suiteDe || undefined,
-        histoire: texte,
-        suffixe,
-        clips: Number(serie),
-        qualite,
-        vitesse,
-        duree: secondesClip,
-      });
-      if ("erreur" in r) throw new Error(r.erreur);
-      router.push(`/projets/${projet.id}/clips?lances=${serie}`);
-    } catch (e) {
-      setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
-      setEtape(null);
-    }
-  }
-
-  async function creer() {
-    if (enSerie) return creerSerie();
-    if (!fichier || !pret) return;
-    setErreur(null);
-    try {
-      setEtape("Création du projet…");
-      const projet = await creerProjetRapide(texte.trim().split(/\s+/).slice(0, 6).join(" "), format);
-      if ("erreur" in projet) throw new Error(projet.erreur);
-      setEtape("Envoi de la photo…");
-      const photo = await envoyerPhoto(projet.id, fichier);
-      if (modele) {
+      if (modele && photo) {
         setEtape("Envoi de la vidéo modèle…");
         const { error } = await createClient()
           .storage.from("medias")
           .upload(`${projet.id}/mouvements/projet.mp4`, modele, { contentType: modele.type || "video/mp4", upsert: true });
         if (error) throw new Error(`Envoi de la vidéo modèle impossible : ${error.message}`);
+        setEtape("Lancement de la vidéo…");
+        const r = await lancerClipRapide(projet.id, {
+          photo,
+          prompt: promptRapide(parolesDuTexte(texte).reste || texte) + (suffixe ? `, ${suffixe}` : ""),
+          qualite,
+          vitesse,
+          nombre: 1,
+          duree: secondesClip,
+          modele: true,
+          parole: paroleModele(),
+        });
+        if ("erreur" in r) throw new Error(r.erreur);
+        return router.push(`/projets/${projet.id}/clips?lances=1`);
       }
-      setEtape("Lancement de la vidéo…");
-      const r = await lancerClipRapide(projet.id, {
+      setEtape("L'IA prépare les vidéos et les paroles…");
+      const r = await lancerSerieRapide(projet.id, {
         photo,
-        prompt,
+        suiteDe: suiteDe || undefined,
+        histoire: texte,
+        suffixe,
+        clips: longueur === "auto" ? "auto" : Number(longueur),
         qualite,
         vitesse,
-        nombre: Number(nombre),
         duree: secondesClip,
-        modele: Boolean(modele),
-        parole: avecDialogue
-          ? { texte: texteDialogue, voixId: repliques[0].voixId, repliques }
-          : avecParole
-            ? { texte: parole.trim(), voixId }
-            : undefined,
+        hommeA,
       });
       if ("erreur" in r) throw new Error(r.erreur);
-      router.push(`/projets/${projet.id}/clips?lances=${nombre}`);
+      router.push(`/projets/${projet.id}/clips?lances=${r.clips}`);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
       setEtape(null);
@@ -328,62 +285,22 @@ export function CreationRapide({
             value={texte}
             onChange={(e) => setTexte(e.target.value)}
             rows={4}
-            maxLength={enSerie ? 3000 : 1500}
-            placeholder={enSerie ? `Racontez toute l'histoire de l'épisode, dans l'ordre (en malagasy, français ou anglais). L'IA la découpe en ${serie} vidéos de ${duree} s qui s'enchaînent : chacune reprend exactement là où la précédente s'arrête.` : `Une vidéo = ${duree} secondes, une seule prise : décrivez ${secondesClip >= 8 ? "2 ou 3 actions, dans l'ordre" : "1 ou 2 actions"}, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges.`}
+            maxLength={3000}
+            placeholder={`Décrivez toute la vidéo en un seul texte (malagasy, français ou anglais) : ce qui se passe, dans l'ordre, et ce que disent les personnes entre guillemets. Ex. : Un homme et une femme se disputent près d'une cascade. La femme dit : « Tsy ho resinao aho ! » L'homme répond : « Andao hojerentsika ! » Puis ils se battent et finissent par se sourire.`}
             className="champ min-h-28 flex-1 resize-y text-base"
           />
         </div>
-        {parler && !enSerie && (
-          <div className="flex border-t border-ligne pt-3">
-            <Puces
-              titre="Paroles"
-              options={[
-                { id: "un", libelle: "Une personne" },
-                { id: "deux", libelle: "Deux personnes (dialogue)" },
-              ]}
-              valeur={adeux ? "deux" : "un"}
-              choisir={(v) => setADeux(v === "deux")}
-            />
-          </div>
-        )}
-        {parler && adeux && !enSerie && (
-          <div className="flex flex-col gap-2">
-            {lignes.map((l, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setLignes(lignes.map((x, j) => (j === i ? { ...x, qui: x.qui === "homme" ? "femme" : "homme" } : x)))}
-                  className="w-24 shrink-0 rounded-full border border-accent px-2 py-1 text-sm"
-                  title="Changer la personne qui dit cette réplique"
-                >
-                  {l.qui === "homme" ? "👨 Homme" : "👩 Femme"}
-                </button>
-                <input
-                  value={l.texte}
-                  onChange={(e) => setLignes(lignes.map((x, j) => (j === i ? { ...x, texte: e.target.value } : x)))}
-                  maxLength={200}
-                  placeholder={l.qui === "homme" ? "Ce que dit l'homme…" : "Ce que dit la femme…"}
-                  className="champ flex-1 py-1 text-sm"
-                />
-                {lignes.length > 1 && (
-                  <button type="button" onClick={() => setLignes(lignes.filter((_, j) => j !== i))} className="text-sourdine" title="Retirer">
-                    ×
-                  </button>
-                )}
-              </div>
+        {paroles.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-xl bg-surface-2/50 p-3 text-sm">
+            <p className="font-semibold">🗣 Paroles repérées (voix et bouches faites d&apos;office)</p>
+            {paroles.map((x, i) => (
+              <p key={i}>
+                <span className="font-semibold">{x.qui === "femme" ? "👩 Femme" : "👨 Homme"} :</span> {x.texte}
+              </p>
             ))}
-            {lignes.length < 8 && (
-              <button
-                type="button"
-                onClick={() => setLignes([...lignes, { qui: lignes[lignes.length - 1]?.qui === "homme" ? "femme" : "homme", texte: "" }])}
-                className="self-start text-sm text-accent"
-              >
-                + Ajouter une réplique
-              </button>
-            )}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {new Set(paroles.map((x) => x.qui)).size > 1 && (
               <Puces
-                titre="Sur la photo, l'homme est à"
+                titre="L'homme est à"
                 options={[
                   { id: "gauche", libelle: "gauche" },
                   { id: "droite", libelle: "droite" },
@@ -391,69 +308,6 @@ export function CreationRapide({
                 valeur={hommeA}
                 choisir={setHommeA}
               />
-              {(["homme", "femme"] as const).map((g) => (
-                <label key={g} className="flex items-center gap-2 text-sm">
-                  <span className="text-xs font-semibold text-sourdine">{g === "homme" ? "Voix de l'homme" : "Voix de la femme"}</span>
-                  <select
-                    value={g === "homme" ? idHomme : idFemme}
-                    onChange={(e) => (g === "homme" ? setVoixHomme : setVoixFemme)(e.target.value)}
-                    className="champ max-w-56 py-1 text-sm"
-                  >
-                    {voix.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.nom}
-                        {v.genre === "femme" ? " · femme" : v.genre === "homme" ? " · homme" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-            {secondesDialogue > secondesClip + 0.5 && (
-              <p className="text-xs text-alerte">
-                Environ {Math.round(secondesDialogue)} secondes de dialogue pour une vidéo de {secondesClip} secondes : raccourcissez, sinon les
-                gestes seront ralentis pour suivre les voix.
-              </p>
-            )}
-          </div>
-        )}
-        {parler && !adeux && !enSerie && (
-          <div className="flex flex-col gap-2">
-            <textarea
-              value={parole}
-              onChange={(e) => setParole(e.target.value)}
-              rows={2}
-              maxLength={300}
-              placeholder={`Ce que la personne dit pendant l'action (${secondesClip} secondes ≈ ${Math.round(secondesClip * MOTS_PAR_SECONDE)} mots). Ex. : Tsy hiala aho raha tsy resy ianao !`}
-              className="resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
-            />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              <Puces
-                titre="Qui parle"
-                options={[
-                  { id: "homme", libelle: "Un homme" },
-                  { id: "femme", libelle: "Une femme" },
-                ]}
-                valeur={genre}
-                choisir={(g) => (setGenre(g), setVoixChoisie(""))}
-              />
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-xs font-semibold text-sourdine">Voix</span>
-                <select value={voixId} onChange={(e) => setVoixChoisie(e.target.value)} className="champ max-w-64 py-1 text-sm">
-                  {voix.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.nom}
-                      {v.genre === "femme" ? " · femme" : v.genre === "homme" ? " · homme" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {secondes > secondesClip + 0.5 && (
-              <p className="text-xs text-alerte">
-                Environ {Math.round(secondes)} secondes de paroles pour une vidéo de {secondesClip} secondes : raccourcissez, sinon les gestes
-                seront ralentis pour suivre la voix.
-              </p>
             )}
           </div>
         )}
@@ -472,18 +326,6 @@ export function CreationRapide({
                 choisir={setVitesse}
               />
               <Puces titre="Format" options={FORMATS} valeur={format} choisir={setFormat} />
-              {!enSerie && (
-                <Puces
-                  titre="Vidéos"
-                  options={[
-                    { id: "1", libelle: "×1" },
-                    { id: "2", libelle: "×2" },
-                    { id: "4", libelle: "×4" },
-                  ]}
-                  valeur={nombre}
-                  choisir={setNombre}
-                />
-              )}
             </div>
             <div className="flex flex-col gap-3 lg:border-l lg:border-ligne lg:pl-6">
               <label className="flex items-center gap-2">
@@ -511,17 +353,18 @@ export function CreationRapide({
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Puces
-              titre="Série"
+              titre="Vidéos"
               options={[
-                { id: "1", libelle: "Une vidéo" },
+                { id: "auto", libelle: "✨ Auto" },
+                { id: "1", libelle: "1" },
                 { id: "3", libelle: "3 enchaînées" },
                 { id: "6", libelle: "6 enchaînées" },
                 { id: "12", libelle: "12 enchaînées" },
               ]}
-              valeur={serie}
-              choisir={setSerie}
+              valeur={modele ? "1" : longueur}
+              choisir={setLongueur}
             />
-            {enSerie && episodes.length > 0 && (
+            {!modele && episodes.length > 0 && (
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-xs font-semibold text-sourdine">Départ</span>
                 <select value={suiteDe} onChange={(e) => setSuiteDe(e.target.value)} className="champ max-w-64 py-1 text-sm">
@@ -537,18 +380,6 @@ export function CreationRapide({
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ligne pt-3">
-          {lipsync && !enSerie && (
-            <button
-              type="button"
-              onClick={() => setParler(!parler)}
-              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
-                parler ? "degrade border-transparent text-white" : "border-ligne bg-surface-2/60 hover:border-accent"
-              }`}
-              title="La personne parle pendant l'action : sa bouche suit la voix (lip-sync)"
-            >
-              🗣 Paroles
-            </button>
-          )}
           <label className="flex items-center gap-2 text-sm text-sourdine">
             <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
             J&apos;ai le droit d&apos;utiliser cette photo et l&apos;accord des personnes visibles.
@@ -559,15 +390,14 @@ export function CreationRapide({
         </div>
       </div>
       {erreur && <p className="text-sm text-alerte">{erreur}</p>}
-      {enSerie && (
-        <p className="text-xs text-sourdine">
-          Série : {serie} vidéos de {secondesClip} s, soit environ {Number(serie) * secondesClip} s d&apos;épisode. L&apos;IA du PC écrit
-          ce qui se passe dans chacune ; chaque vidéo part de la dernière image de la précédente, le mouvement continue
-          sans coupure. Elles se font l&apos;une après l&apos;autre (≈ {tempsEstime(qualite, secondesClip, vitesse, false)} chacune), puis
-          se montent ensemble dans Montage.{" "}
-          {suiteDe ? "Épisode suivant : il part de la dernière image du dernier clip de l'épisode choisi." : ""}
-        </p>
-      )}
+      <p className="text-xs text-sourdine">
+        Un seul texte suffit : l&apos;IA du PC choisit {longueur === "auto" ? "le nombre de vidéos" : `${longueur} vidéo${longueur === "1" ? "" : "s"}`} de{" "}
+        {secondesClip} s, écrit les gestes de chacune et répartit les paroles. Chaque vidéo part de la dernière image de la
+        précédente, sans coupure ; les voix (homme ou femme) et les bouches (lip-sync) sont faites d&apos;office. Les vidéos
+        se font l&apos;une après l&apos;autre (≈ {tempsEstime(qualite, secondesClip, vitesse, false)} chacune
+        {paroles.length ? ", plus quelques minutes pour les paroles" : ""}).
+        {suiteDe ? " Épisode suivant : il part de la dernière image de l'épisode choisi." : ""}
+      </p>
       {modele && (
         <p className="text-xs text-sourdine">
           Contrôle du mouvement : les personnes de la photo refont les gestes des {secondesClip} premières secondes de la vidéo modèle
@@ -579,19 +409,6 @@ export function CreationRapide({
         <p className="text-xs text-sourdine">
           Vidéo de {secondesClip} s en une seule prise : calcul environ {secondesClip === 8 ? "2" : "3"} fois plus long qu&apos;une
           vidéo de 5 s. Décrivez les actions dans l&apos;ordre où elles se passent.
-        </p>
-      )}
-      {avecDialogue && (
-        <p className="text-xs text-sourdine">
-          Dialogue : chaque réplique est dite avec la voix de sa personne, puis la bouche de l&apos;homme bouge quand il parle
-          et celle de la femme quand elle parle (deux passages de lip-sync, les gestes ne changent pas). Les deux visages
-          doivent être bien visibles sur la photo.
-        </p>
-      )}
-      {avecParole && !avecDialogue && (
-        <p className="text-xs text-sourdine">
-          Paroles : la vidéo d&apos;action est faite d&apos;abord, puis la voix, puis seule la bouche est redessinée pour
-          suivre la voix (les gestes ne changent pas). La vidéo finale sort avec le son. Comptez quelques minutes de plus.
         </p>
       )}
       {vitesse === "max" && (

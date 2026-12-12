@@ -10,7 +10,8 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { CLIPS_SERIE, promptsSerie } from "@/lib/serie";
+import { type Longueur, type Parole, planifier } from "@/lib/serie";
+import { langueDuTexte } from "@/lib/langue-texte";
 
 // Création rapide : une photo + une phrase = un clip, sans passer par le script, le tableau ni ChatGPT.
 // Le clip est rangé dans un petit projet (catégorie « clip ») : on peut l'ouvrir ensuite pour le prolonger ou le monter.
@@ -38,6 +39,75 @@ export async function creerProjetRapide(titre: string, format: string): Promise<
   if (error || !data) return { erreur: "Le projet n'a pas pu être créé. Réessayez." };
   await journaliser(supabase, profile.id, "creation", "projet", data.id, { title: titre, rapide: true });
   return { id: data.id };
+}
+
+type Supa = Awaited<ReturnType<typeof requireProfile>>["supabase"];
+type ParoleClip = { texte: string; voixId: string; repliques?: RepliqueRapide[] };
+
+// Paroles d'un ou plusieurs plans : la voix part tout de suite (serveur voix), puis un morceau de voix par plan
+// (rempli quand la voix est prête) et un clip lip-sync qui attend le clip d'action. Un seul chemin pour la vidéo
+// unique et pour les vidéos enchaînées.
+async function poserParoles(
+  supabase: Supa,
+  auteurId: string,
+  projectId: string,
+  sceneIds: string[],
+  parole: ParoleClip,
+  qualite: "480" | "720" | "1080",
+): Promise<string | null> {
+  const texte = parole.texte.trim().slice(0, 300);
+  const repliques = (parole.repliques ?? [])
+    .map((r) => ({ texte: r.texte.trim().slice(0, 300), voixId: r.voixId, personne: r.personne === "droite" ? "droite" : "gauche" }))
+    .filter((r) => r.texte && r.voixId)
+    .slice(0, 12);
+  const v = await lancerCreation(supabase, auteurId, projectId, {
+    voixId: repliques[0]?.voixId ?? parole.voixId,
+    texte,
+    emotion: 0.5,
+    nom: repliques.length ? "Création · dialogue" : "Création · paroles",
+    ...(repliques.length ? { repliques } : {}),
+  });
+  if (v.erreur || !v.id) return `Voix : ${v.erreur ?? "création impossible."}`;
+  const { data: morceaux, error } = await supabase
+    .from("voice_clips")
+    .insert(sceneIds.map((id) => ({ scene_id: id, source: "ia", voix_creation_id: v.id, audio_path: "", texte })))
+    .select("id, scene_id");
+  if (error || !morceaux?.length) return "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées.";
+  const echec = await demanderParoles(
+    supabase,
+    auteurId,
+    morceaux.map((m) => ({ sceneId: m.scene_id, voiceClipId: m.id })),
+    // 720p / 1080p : seule la bouche est posée, la vidéo garde sa résolution (sinon le lip-sync la ramenait en 480p)
+    qualite === "480" ? undefined : { resolution: qualite === "1080" ? "1080p" : "720p" },
+  );
+  return echec ? "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." : null;
+}
+
+// Voix du studio pour un homme ou une femme qui parle cette langue : les voix naturelles d'abord
+async function voixPour(supabase: Supa) {
+  const { data } = await supabase.from("voix").select("id, langue, genre, reglages").order("par_defaut", { ascending: false });
+  const liste = (data ?? []) as { id: string; langue: string; genre: string; reglages: { naturelle?: boolean } | null }[];
+  return (qui: Parole["qui"], texte: string) => {
+    const langue = langueDuTexte(texte);
+    const meme = liste
+      .filter((v) => v.langue === langue || v.langue.startsWith(`${langue}-`))
+      .sort((a, b) => Number(Boolean(b.reglages?.naturelle)) - Number(Boolean(a.reglages?.naturelle)));
+    return (meme.find((v) => v.genre === qui) ?? meme[0] ?? liste[0])?.id ?? "";
+  };
+}
+
+// Paroles d'un plan planifié par l'IA : une personne (sa voix), ou un homme et une femme (dialogue, chacun à son côté)
+function paroleDuPlan(paroles: Parole[], voixDe: (qui: Parole["qui"], texte: string) => string, hommeA: "gauche" | "droite"): ParoleClip | null {
+  if (paroles.length === 0) return null;
+  const texte = paroles.map((p) => p.texte).join("\n");
+  const deux = new Set(paroles.map((p) => p.qui)).size > 1;
+  if (!deux) return { texte, voixId: voixDe(paroles[0].qui, texte) };
+  const repliques: RepliqueRapide[] = paroles.map((p) => ({
+    texte: p.texte,
+    voixId: voixDe(p.qui, texte),
+    personne: (p.qui === "homme") === (hommeA === "gauche") ? "gauche" : "droite",
+  }));
+  return { texte, voixId: repliques[0].voixId, repliques };
 }
 
 // Dialogue à deux dans le même plan : chaque réplique avec la voix et le côté de l'image de la personne qui la dit
@@ -70,24 +140,6 @@ export async function lancerClipRapide(
   const serveur = await endpointDuMoteur(moteur);
   if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
 
-  // Paroles : la voix part tout de suite (serveur voix), en même temps que le clip d'action
-  let voixCreation: string | null = null;
-  if (parole && p.parole) {
-    const repliques = (p.parole.repliques ?? [])
-      .map((r) => ({ texte: r.texte.trim().slice(0, 300), voixId: r.voixId, personne: r.personne === "droite" ? "droite" : "gauche" }))
-      .filter((r) => r.texte && r.voixId)
-      .slice(0, 12);
-    const r = await lancerCreation(supabase, profile.id, projectId, {
-      voixId: repliques[0]?.voixId ?? p.parole.voixId,
-      texte: parole,
-      emotion: 0.5,
-      nom: repliques.length ? "Création rapide · dialogue" : "Création rapide",
-      ...(repliques.length ? { repliques } : {}),
-    });
-    if (r.erreur || !r.id) return { erreur: `Voix : ${r.erreur ?? "création impossible."}` };
-    voixCreation = r.id;
-  }
-
   // Plusieurs variantes : un plan par variante, même photo et même phrase, graines différentes
   const nombre = Math.max(1, Math.min(4, Math.round(p.nombre) || 1));
   const { data: plans, error } = await supabase
@@ -113,21 +165,9 @@ export async function lancerClipRapide(
     ...([5, 8, 10].includes(Number(p.duree)) ? { duree: Number(p.duree) } : {}),
   });
   if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
-  // Paroles : un morceau de voix par plan (rempli quand la voix est prête) et un clip lip-sync qui attend le clip d'action
-  if (parole && voixCreation) {
-    const { data: morceaux, error: errMorceaux } = await supabase
-      .from("voice_clips")
-      .insert(plans.map((pl) => ({ scene_id: pl.id, source: "ia", voix_creation_id: voixCreation, audio_path: "", texte: parole })))
-      .select("id, scene_id");
-    if (errMorceaux || !morceaux?.length) return { erreur: "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." };
-    const echec = await demanderParoles(
-      supabase,
-      profile.id,
-      morceaux.map((m) => ({ sceneId: m.scene_id, voiceClipId: m.id })),
-      // 720p / 1080p : seule la bouche est posée, la vidéo garde sa résolution (sinon le lip-sync la ramenait en 480p)
-      p.qualite === "480" ? undefined : { resolution: p.qualite === "1080" ? "1080p" : "720p" },
-    );
-    if (echec) return { erreur: "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." };
+  if (parole && p.parole) {
+    const echec = await poserParoles(supabase, profile.id, projectId, plans.map((pl) => pl.id), { ...p.parole, texte: parole }, p.qualite);
+    if (echec) return { erreur: echec };
   }
   await marquerEnProduction(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
@@ -139,13 +179,13 @@ export async function lancerClipRapide(
 // « suiteDe » : épisode suivant d'une série déjà faite, il part de la dernière image de son dernier clip.
 export async function lancerSerieRapide(
   projectId: string,
-  p: { photo?: string; suiteDe?: string; histoire: string; suffixe: string; clips: number; qualite: "480" | "720" | "1080";
-    vitesse?: "rapide" | "max"; duree?: number },
-): Promise<{ ok: true; parIA: boolean } | { erreur: string }> {
+  p: { photo?: string; suiteDe?: string; histoire: string; suffixe: string; clips: Longueur; qualite: "480" | "720" | "1080";
+    vitesse?: "rapide" | "max"; duree?: number; hommeA?: "gauche" | "droite" },
+): Promise<{ ok: true; parIA: boolean; clips: number } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   const histoire = p.histoire.trim().slice(0, 3000);
   if (!histoire) return { erreur: "Racontez ce qui doit se passer dans la série." };
-  const clips = (CLIPS_SERIE as readonly number[]).includes(Number(p.clips)) ? Number(p.clips) : 3;
+  const clips: Longueur = p.clips === "auto" ? "auto" : Math.max(1, Math.min(12, Math.round(Number(p.clips)) || 1));
   const duree = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5;
 
   // Photo de départ : celle envoyée, ou la dernière image de l'épisode précédent (copiée dans ce projet)
@@ -182,8 +222,10 @@ export async function lancerSerieRapide(
   if ((await lireEtatFile(supabase, projectId)).serveurArrete) return { erreur: "Les générations sont en pause (page Clips)." };
 
   // Le texte de chaque vidéo, avant de lancer les vidéos (pendant une vidéo, l'IA texte du PC est en pause)
-  const { parties, parIA } = await promptsSerie(histoire, clips, duree, avant);
+  const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant);
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
+  const avecParoles = parties.some((x) => x.paroles.length > 0);
+  if (avecParoles && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };
   const suffixe = p.suffixe.trim().slice(0, 300);
 
   const serveur = await endpointDuMoteur(moteur);
@@ -191,13 +233,14 @@ export async function lancerSerieRapide(
   const { data: plans, error } = await supabase
     .from("scenes")
     .insert(
-      parties.map((texte, i) => ({
+      parties.map((x, i) => ({
         project_id: projectId,
         position: i + 1,
-        motion_prompt: promptRapide([texte, suffixe].filter(Boolean).join(", ")).slice(0, 2000),
+        motion_prompt: promptRapide([x.action, suffixe].filter(Boolean).join(", ")).slice(0, 2000),
         image_path: photo,
         duration_s: duree,
         consent_confirmed: true,
+        ...(x.paroles.length ? { voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 300) } : {}),
       })),
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id");
@@ -207,9 +250,20 @@ export async function lancerSerieRapide(
     ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
     duree,
   });
-  if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La série n'a pas pu partir." };
-  await journaliser(supabase, profile.id, "generation", "projet", projectId, { serie: clips, parIA, suite: p.suiteDe ?? null });
+  if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+  // Paroles de chaque vidéo : voix d'homme ou de femme choisie d'office, puis bouche posée sur le clip d'action
+  if (avecParoles) {
+    const voixDe = await voixPour(supabase);
+    const ordre = [...plans].sort((a, b) => Number(a.position) - Number(b.position));
+    for (const [i, x] of parties.entries()) {
+      const parole = paroleDuPlan(x.paroles, voixDe, p.hommeA === "droite" ? "droite" : "gauche");
+      if (!parole || !ordre[i]) continue;
+      const echec = await poserParoles(supabase, profile.id, projectId, [ordre[i].id], parole, p.qualite);
+      if (echec) return { erreur: echec };
+    }
+  }
+  await journaliser(supabase, profile.id, "generation", "projet", projectId, { serie: parties.length, parIA, suite: p.suiteDe ?? null });
   await marquerEnProduction(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
-  return { ok: true, parIA };
+  return { ok: true, parIA, clips: parties.length };
 }

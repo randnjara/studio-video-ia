@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { NouveauProjet } from "@/components/nouveau-projet";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
@@ -10,8 +9,8 @@ const ERREURS: Record<string, string> = {
   "projet-refuse": "Le projet n'a pas pu être créé. Réessayez dans un instant.",
 };
 
-// « Créer une vidéo » : vidéo rapide (une photo, une phrase) ou nouveau projet (film en plusieurs plans), et les étapes
-// d'un projet en raccourcis. La page « Projets » ne fait plus que lister les projets enregistrés.
+// « Créer une vidéo » : un seul formulaire, un seul prompt (gestes, nombre de vidéos, paroles, voix, lip-sync), et les
+// étapes d'un projet en raccourcis. « ?mode=projet » (depuis « Mes projets ») : projet manuel, plan par plan.
 export default async function PageRapide({
   searchParams,
 }: {
@@ -94,22 +93,6 @@ export default async function PageRapide({
           <span aria-hidden className="text-accent">✦</span> Que voulez-vous créer ?
         </h1>
         <p className="mt-1 text-sourdine">Une photo, une phrase : le studio fait la vidéo. Gratuit, sur votre PC.</p>
-      </div>
-      <div className="flex justify-center gap-2">
-        {[
-          { href: "/rapide", libelle: "⚡ Vidéo rapide", actif: !enProjet },
-          { href: "/rapide?mode=projet", libelle: "🎬 Nouveau projet (film)", actif: enProjet },
-        ].map((o) => (
-          <Link
-            key={o.href}
-            href={o.href}
-            className={`rounded-full border px-5 py-2 text-sm font-semibold transition ${
-              o.actif ? "degrade border-transparent shadow-md" : "border-ligne bg-surface hover:border-accent"
-            }`}
-          >
-            {o.libelle}
-          </Link>
-        ))}
       </div>
       {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
