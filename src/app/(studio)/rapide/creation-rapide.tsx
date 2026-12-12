@@ -7,22 +7,11 @@ import { createClient } from "@/lib/supabase/client";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { promptRapide } from "@/lib/risques";
 import { parolesDuTexte } from "@/lib/serie";
+import { type ChoixGenre, GENRES, LISTE_GENRES, detecterGenre } from "@/lib/genres";
 import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide } from "./actions";
 
-// Boutons qui complètent la phrase en anglais (le modèle vidéo comprend surtout l'anglais). « Action / combat » et
-// « Danse » font partir le clip en mouvement fort (voir risques.ts : mouvementFort).
-const MOUVEMENTS = [
-  { id: "naturel", libelle: "Naturel", texte: "" },
-  {
-    id: "action",
-    libelle: "Action / combat",
-    texte:
-      "dynamic martial arts fight choreography, fast powerful punches and kicks, quick dodges and blocks, full bodies visible, realistic weight and momentum",
-  },
-  { id: "danse", libelle: "Danse", texte: "energetic dance, full body moving to the rhythm, fluid spins and steps, full body visible" },
-  { id: "course", libelle: "Course", texte: "running fast, dynamic sprint, arms and legs pumping, hair and clothes moving with speed" },
-  { id: "doux", libelle: "Doux", texte: "slow gentle natural movement, calm breathing, subtle expressions" },
-] as const;
+// Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
+// la caméra complète la phrase en anglais (le modèle vidéo comprend surtout l'anglais).
 const CAMERAS = [
   { id: "auto", libelle: "Auto", texte: "" },
   { id: "fixe", libelle: "Fixe", texte: "static camera, locked-off shot" },
@@ -102,7 +91,7 @@ export function CreationRapide({
   const [fichier, setFichier] = useState<File | null>(null);
   const [apercu, setApercu] = useState<string | null>(null);
   const [texte, setTexte] = useState("");
-  const [mouvement, setMouvement] = useState<(typeof MOUVEMENTS)[number]["id"]>("naturel");
+  const [genre, setGenre] = useState<ChoixGenre>("auto");
   const [camera, setCamera] = useState<(typeof CAMERAS)[number]["id"]>("auto");
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
   const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
@@ -133,10 +122,16 @@ export function CreationRapide({
     img.src = URL.createObjectURL(f);
   };
 
-  const prompt = [promptRapide(texte), MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte]
-    .filter(Boolean)
-    .join(", ");
-  const suffixe = [MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte].filter(Boolean).join(", ");
+  // Genre deviné d'après le texte en mode Auto : affiché sur la puce pour que l'on voie ce que l'IA va suivre
+  const genreVu = genre === "auto" ? detecterGenre(texte) : genre;
+  const optionsGenre = [
+    { id: "auto" as const, libelle: texte.trim() ? `✨ Auto · ${GENRES[genreVu].icone} ${GENRES[genreVu].libelle}` : "✨ Auto" },
+    ...LISTE_GENRES.map((g) => ({ id: g, libelle: `${GENRES[g].icone} ${GENRES[g].libelle}` })),
+  ];
+  const cameraTexte = CAMERAS.find((c) => c.id === camera)?.texte ?? "";
+  const prompt = [promptRapide(texte), GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
+  // Vidéo modèle (une seule vidéo, sans le réalisateur) : la qualité de mouvement du genre est ajoutée au texte
+  const suffixeModele = [GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
   // Paroles repérées dans le prompt (entre guillemets) : aperçu de qui parle ; l'IA du PC fait le vrai découpage
   const { paroles } = parolesDuTexte(texte);
   const pret = Boolean((fichier || suiteDe) && texte.trim() && accord && !etape);
@@ -180,7 +175,7 @@ export function CreationRapide({
         setEtape("Lancement de la vidéo…");
         const r = await lancerClipRapide(projet.id, {
           photo,
-          prompt: promptRapide(parolesDuTexte(texte).reste || texte) + (suffixe ? `, ${suffixe}` : ""),
+          prompt: promptRapide(parolesDuTexte(texte).reste || texte) + (suffixeModele ? `, ${suffixeModele}` : ""),
           qualite,
           vitesse,
           nombre: 1,
@@ -196,7 +191,8 @@ export function CreationRapide({
         photo,
         suiteDe: suiteDe || undefined,
         histoire: texte,
-        suffixe,
+        suffixe: cameraTexte,
+        genre,
         clips: longueur === "auto" ? "auto" : Number(longueur),
         qualite,
         vitesse,
@@ -312,7 +308,7 @@ export function CreationRapide({
           </div>
         )}
         <div className="flex flex-col gap-3 border-t border-ligne pt-4">
-          <Puces titre="🕺 Mouvement" options={MOUVEMENTS} valeur={mouvement} choisir={setMouvement} />
+          <Puces titre="🎬 Genre" options={optionsGenre} valeur={genre} choisir={setGenre} />
           <Puces titre="🎥 Caméra" options={CAMERAS} valeur={camera} choisir={setCamera} />
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-x-6">
             <div className="flex flex-col gap-3">
@@ -420,7 +416,7 @@ export function CreationRapide({
       {qualite === "1080" && (
         <p className="text-xs text-sourdine">1080p : le clip est fait en 720p puis agrandi et affiné (Real-ESRGAN).</p>
       )}
-      {(mouvement === "action" || mouvement === "danse" || mouvement === "course") && (
+      {(genreVu === "action" || genreVu === "clip") && (
         <p className="text-xs text-sourdine">
           Pour un combat, une photo où les deux corps sont entiers donne le meilleur résultat.
         </p>

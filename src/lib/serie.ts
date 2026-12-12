@@ -9,7 +9,10 @@ export const CLIPS_SERIE = [3, 6, 12] as const;
 
 // Ajouté à chaque vidéo d'une série : les mêmes personnes et le même lieu du début à la fin, image nette
 export const TENUE_SERIE =
-  "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame. Same wide framing, whole bodies visible head to feet, no zoom. Sharp, clear image, no motion blur.";
+  "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame. Same framing as the first frame (bodies visible head to feet stay visible), no zoom. Sharp, clear image, no motion blur.";
+
+// Méthode du genre (genres.ts), passée en texte pour garder ce fichier sans import
+export type Mise = { methode?: string; mouvement?: string };
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
 export type Parole = { qui: "homme" | "femme"; texte: string };
@@ -20,7 +23,7 @@ export const MOTS_PAR_SECONDE = 2.2;
 
 // Consigne donnée à l'IA texte, « réalisateur » : à partir d'un seul prompt, les vidéos qui s'enchaînent (chacune
 // commence exactement où la précédente s'arrête, rien ne se répète) et, pour chacune, les paroles et qui les dit.
-export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] = []): { systeme: string; demande: string } {
+export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] = [], mise: Mise = {}): { systeme: string; demande: string } {
   const actions = secondes >= 8 ? "2 or 3 short actions" : "1 or 2 short actions";
   const mots = Math.floor(secondes * MOTS_PAR_SECONDE);
   const combien =
@@ -31,7 +34,8 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "You are the director of a short film made with an image-to-video model (Wan). The film is a sequence of clips, one single continuous shot per clip, all starting from the same first frame (a photo).",
     `Each clip lasts ${secondes} seconds and starts EXACTLY on the last frame of the previous clip.`,
     combien,
-    `For each clip give: "action", one English prompt (25 to 60 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
+    `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
+    ...(mise.methode ? [mise.methode] : []),
     "Lines:",
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
     "- Each line: {\"speaker\": \"man\" or \"woman\", \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
@@ -45,7 +49,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- The story may be written in Malagasy or French: translate the actions faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), an advert stays bright and appealing, a sad scene stays sad.",
     "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
     "- Moderate, readable pace: clear movements that a camera can follow, no frantic flurries. Camera steady or moving slowly (slow pan, gentle sideways tracking); never orbit, swing or spin around the people.",
-    "- Keep the SAME WIDE FRAMING as the first frame in every clip: whole bodies visible from head to feet. Never zoom in, never push in, never a close-up, never let the people walk closer to the camera (otherwise their clothes and bodies get reinvented).",
+    "- Keep the SAME FRAMING as the first frame in every clip (whole bodies visible from head to feet when they are in the first frame). Never zoom in, never push in, never a close-up, never let the people walk closer to the camera (otherwise their clothes and bodies get reinvented).",
     "- Faces stay visible: nobody turns their back for long, lies face down or hides behind the other one; a fall ends with the person getting up or sitting, face visible.",
     "- No text, no subtitles, no scene numbers inside the actions.",
     'Answer ONLY with a JSON array, one object per clip, nothing else: [{"action": "...", "lines": [{"speaker": "woman", "text": "..."}]}]',
@@ -149,11 +153,12 @@ export async function planifier(
   secondes: number,
   suiteDe: string[] = [],
   env: Env = process.env,
+  mise: Mise = {},
 ): Promise<{ plans: PlanCree[]; parIA: boolean }> {
-  const { systeme, demande } = consigneSerie(n, secondes, suiteDe);
+  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, mise);
   const reponse = await texteLocal(systeme, demande + histoire, env);
   const parIA = reponse ? partiesDeReponse(reponse, n) : null;
-  const avecTenue = (p: PlanCree) => ({ ...p, action: `${p.action} ${TENUE_SERIE}` });
+  const avecTenue = (p: PlanCree) => ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
   if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
   const { reste, paroles } = parolesDuTexte(histoire);
   const mots = paroles.reduce((t, p) => t + p.texte.split(/\s+/).length, 0);

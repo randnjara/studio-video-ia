@@ -12,6 +12,7 @@ import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
 import { type Longueur, type Parole, planifier } from "@/lib/serie";
 import { langueDuTexte } from "@/lib/langue-texte";
+import { type ChoixGenre, GENRES, METHODE_PRO, genreChoisi } from "@/lib/genres";
 
 // Création rapide : une photo + une phrase = un clip, sans passer par le script, le tableau ni ChatGPT.
 // Le clip est rangé dans un petit projet (catégorie « clip ») : on peut l'ouvrir ensuite pour le prolonger ou le monter.
@@ -180,7 +181,7 @@ export async function lancerClipRapide(
 export async function lancerSerieRapide(
   projectId: string,
   p: { photo?: string; suiteDe?: string; histoire: string; suffixe: string; clips: Longueur; qualite: "480" | "720" | "1080";
-    vitesse?: "rapide" | "max"; duree?: number; hommeA?: "gauche" | "droite" },
+    vitesse?: "rapide" | "max"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre },
 ): Promise<{ ok: true; parIA: boolean; clips: number } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   const histoire = p.histoire.trim().slice(0, 3000);
@@ -222,7 +223,12 @@ export async function lancerSerieRapide(
   if ((await lireEtatFile(supabase, projectId)).serveurArrete) return { erreur: "Les générations sont en pause (page Clips)." };
 
   // Le texte de chaque vidéo, avant de lancer les vidéos (pendant une vidéo, l'IA texte du PC est en pause)
-  const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant);
+  // Méthode du genre (drame, publicité, mariage…) : accroche, rythme, jeu, caméra, image de fin
+  const genre = GENRES[genreChoisi(p.genre, histoire)];
+  const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
+    methode: `${METHODE_PRO}\n${genre.methode}`,
+    mouvement: genre.mouvement,
+  });
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
   const avecParoles = parties.some((x) => x.paroles.length > 0);
   if (avecParoles && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };
