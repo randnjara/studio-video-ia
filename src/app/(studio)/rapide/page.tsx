@@ -1,10 +1,24 @@
+import Link from "next/link";
+import { NouveauProjet } from "@/components/nouveau-projet";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
 import { Apercu, Conseils, EtapesProjet, type VideoRecente, VideosRecentes } from "./panneaux";
 
-export default async function PageRapide() {
-  const { supabase } = await requireProfile();
+const ERREURS: Record<string, string> = {
+  "projet-incomplet": "Donnez un titre au projet et choisissez un espace.",
+  "projet-refuse": "Le projet n'a pas pu être créé. Réessayez dans un instant.",
+};
+
+// « Créer une vidéo » : vidéo rapide (une photo, une phrase) ou nouveau projet (film en plusieurs plans), et les étapes
+// d'un projet en raccourcis. La page « Projets » ne fait plus que lister les projets enregistrés.
+export default async function PageRapide({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string; projet?: string; erreur?: string }>;
+}) {
+  const { mode, projet: projetChoisi, erreur } = await searchParams;
+  const { supabase, profile } = await requireProfile();
   // Paroles (lip-sync) : les voix du studio, et si le serveur lip-sync existe
   const [{ data: voix }, lipsync] = await Promise.all([
     supabase.from("voix").select("id, nom, langue, genre, reglages").order("par_defaut", { ascending: false }).order("nom"),
@@ -23,13 +37,14 @@ export default async function PageRapide() {
   const liste = [...(voix ?? [])].sort((a, b) => Number(naturelle(b)) - Number(naturelle(a)));
 
   // Dernier projet (raccourcis vers ses étapes) et dernières vidéos terminées (aperçu, vidéos récentes)
-  const [{ data: dernier }, { data: prises }] = await Promise.all([
+  const [{ data: projetsListe }, { data: espacesBruts }, { data: prises }] = await Promise.all([
     supabase
       .from("projects")
       .select("id, title, scenes!scenes_project_id_fkey(id, validated_take_id)")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: false })
+      .limit(40),
+    supabase.from("workspaces").select("id, kind, owner_id"),
     supabase
       .from("takes")
       .select("id, video_path, finished_at, created_at, scenes!takes_scene_id_fkey(duration_s, project_id, projects(title))")
@@ -62,6 +77,11 @@ export default async function PageRapide() {
         }]
       : [];
   });
+  const dernier = (projetsListe ?? []).find((p) => p.id === projetChoisi) ?? projetsListe?.[0] ?? null;
+  const espaces = ((espacesBruts ?? []) as { id: string; kind: "personnel" | "equipe"; owner_id: string | null }[])
+    .filter((e) => e.kind === "equipe" || e.owner_id === profile.id)
+    .sort((a, b) => (a.kind === "personnel" ? -1 : 1) - (b.kind === "personnel" ? -1 : 1));
+  const enProjet = mode === "projet";
   const scenes = ((dernier as { scenes?: { validated_take_id: string | null }[] } | null)?.scenes ?? []);
   const projet = dernier
     ? { id: dernier.id as string, titre: String(dernier.title), plans: scenes.length, valides: scenes.filter((s) => s.validated_take_id).length }
@@ -75,13 +95,39 @@ export default async function PageRapide() {
         </h1>
         <p className="mt-1 text-sourdine">Une photo, une phrase : le studio fait la vidéo. Gratuit, sur votre PC.</p>
       </div>
+      <div className="flex justify-center gap-2">
+        {[
+          { href: "/rapide", libelle: "⚡ Vidéo rapide", actif: !enProjet },
+          { href: "/rapide?mode=projet", libelle: "🎬 Nouveau projet (film)", actif: enProjet },
+        ].map((o) => (
+          <Link
+            key={o.href}
+            href={o.href}
+            className={`rounded-full border px-5 py-2 text-sm font-semibold transition ${
+              o.actif ? "degrade border-transparent shadow-md" : "border-ligne bg-surface hover:border-accent"
+            }`}
+          >
+            {o.libelle}
+          </Link>
+        ))}
+      </div>
+      {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+        {enProjet ? (
+          <div className="flex flex-col gap-6">
+            <div className="carte">
+              <EtapesProjet projet={projet} projets={(projetsListe ?? []).map((p) => ({ id: p.id as string, titre: String(p.title) }))} />
+            </div>
+            <NouveauProjet espaces={espaces} />
+          </div>
+        ) : (
         <CreationRapide
           voix={liste.map(({ reglages: _, ...v }) => v) as VoixRapide[]}
           lipsync={Boolean(lipsync)}
           episodes={(episodes ?? []) as { id: string; title: string }[]}
-          entete={<EtapesProjet projet={projet} />}
+          entete={<EtapesProjet projet={projet} projets={(projetsListe ?? []).map((p) => ({ id: p.id as string, titre: String(p.title) }))} />}
         />
+        )}
         <div className="flex flex-col gap-6">
           <Apercu video={videos[0] ?? null} />
           <Conseils />
