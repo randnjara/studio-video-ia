@@ -8,7 +8,8 @@ import { MOTEURS, type Moteur, endpointLipsync, estMoteur, moteurParDefaut } fro
 import { lireEtatFile } from "@/lib/file-attente";
 import { requireProfile } from "@/lib/session";
 import { ControleFile } from "../controle-file";
-import { refuserClips, regenerer, retirerValidation, supprimerClip, validerClip } from "./actions";
+import { refaireFilm, refuserClips, regenerer, retirerValidation, supprimerClip, validerClip } from "./actions";
+import { lireFilm } from "@/lib/film";
 import { SuiviEssais } from "./suivi-essais";
 import { FriseTravail } from "@/components/frise-travail";
 import { lienTelechargement } from "@/lib/telechargement";
@@ -85,7 +86,7 @@ export default async function PageClips({
       .order("position")
       .order("created_at", { referencedTable: "takes", ascending: false });
 
-  const [premiere, defaut, etat, lipsync] = await Promise.all([lire(), moteurParDefaut(), lireEtatFile(supabase, id), endpointLipsync()]);
+  const [premiere, defaut, etat, lipsync, film] = await Promise.all([lire(), moteurParDefaut(), lireEtatFile(supabase, id), endpointLipsync(), lireFilm(supabase, id)]);
   let plans = (premiere.data ?? []) as Plan[];
 
   // Range d'abord les vidéos qui ont fini pendant que la page était fermée (seulement s'il y en a en cours)
@@ -140,6 +141,38 @@ export default async function PageClips({
         <p className="message-ok">
           Clip validé. Il est maintenant disponible dans <Link href={`/projets/${id}/montage`} className="underline">Montage</Link>.
         </p>
+      )}
+      {sp.film && (
+        <p className={sp.film === "lance" ? "message-ok" : "message-erreur"}>
+          {sp.film === "lance" ? "Le PC refait le film : il apparaît ici dans une à deux minutes (actualisez la page)." : sp.film}
+        </p>
+      )}
+      {/* Film fini : toutes les vidéos bout à bout avec les voix, fait par le PC dès la dernière vidéo terminée */}
+      {(film || (enCours === 0 && plans.some((p) => p.takes.some((t) => t.status === "terminee")))) && (
+        <section className="carte flex flex-col gap-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold">🎬 Film fini</h2>
+            <div className="flex items-center gap-3 text-sm">
+              {film && (
+                <a href={lienTelechargement(film.url, "film")} download className="lien">
+                  ⬇ Télécharger le film
+                </a>
+              )}
+              <form action={refaireFilm.bind(null, id)}>
+                <BoutonEnvoi className="bouton-discret px-3 py-1 text-sm">{film ? "↻ Refaire le film" : "Faire le film"}</BoutonEnvoi>
+              </form>
+            </div>
+          </div>
+          {film ? (
+            <video src={film.url} controls playsInline preload="metadata" className="max-h-[60vh] w-full rounded-xl bg-black object-contain" />
+          ) : (
+            <p className="text-sm text-sourdine">Le film se fait tout seul sur le PC quand la dernière vidéo est finie (une à deux minutes), ou avec « Faire le film ». Actualisez la page pour le voir.</p>
+          )}
+          <p className="text-xs text-sourdine">
+            Toutes les vidéos bout à bout, dans l&apos;ordre, avec les voix (la vidéo qui parle passe avant la muette). Pour couper, ajouter
+            musique ou transitions : <Link href={`/projets/${id}/montage`} className="underline">Montage</Link>.
+          </p>
+        </section>
       )}
       <SuiviEssais projectId={id} enCours={enCours} enPause={etat.enPause || etat.serveurArrete} />
       <ControleFile
