@@ -624,7 +624,11 @@ def generer(entree):
         if entree.get("source_video_url"):
             # Gestes et corps du clip VACE, bouche du lip-sync : voir bouche.py et raccord.py
             signaler("calcul", None, "bouche du lip-sync posée sur le clip Visage fidèle", forcer=True)
-            images = doubler_sur_source(list(images), image, nombre, cote, cadre if cote else None)
+            if entree.get("bouche_seule"):
+                # Résolution 720p / 1080p choisie : seule la bouche vient du lip-sync, le clip source garde sa taille
+                images = bouche_seule(list(images), image, nombre, cote, cadre if cote else None, secours=True)
+            else:
+                images = doubler_sur_source(list(images), image, nombre, cote, cadre if cote else None)
             hauteur, largeur = images[0].shape[:2]
         chemin = os.path.join(dossier, "clip.mp4")
         derniere = ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, chemin)

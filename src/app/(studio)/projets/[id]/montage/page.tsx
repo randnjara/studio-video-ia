@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { STATUTS_MONTAGE, couleurStatut, dateCourte, dureeLisible } from "@/lib/libelles";
 import { type Media, type Timeline, lireTimeline, placer, timelineParDefaut } from "@/lib/montage";
-import { signerLiens } from "@/lib/production";
+import { dureeChoisie, signerLiens } from "@/lib/production";
 import { getClient } from "@/lib/session";
 import { changerStatutMontage, creerMontage, renommerMontage, supprimerMontage } from "./actions";
 import { Editeur } from "./editeur";
@@ -35,6 +35,7 @@ type Essai = {
   audio_debut_s?: number | string | null;
   audio_fin_s?: number | string | null;
   video_muette?: boolean;
+  controle?: unknown;
   voice_clips?: { voix_creation_id: string | null } | null;
 };
 
@@ -64,7 +65,7 @@ export default async function PageMontage({
     supabase
       .from("scenes")
       .select(
-        "id, position, duration_s, voiceover_text, image_path, validated_take_id, takes!takes_scene_id_fkey(id, video_path, moteur, audio_debut_s, audio_fin_s, video_muette, voice_clips!takes_voice_clip_id_fkey(voix_creation_id))",
+        "id, position, duration_s, voiceover_text, image_path, validated_take_id, takes!takes_scene_id_fkey(id, video_path, moteur, audio_debut_s, audio_fin_s, video_muette, controle, voice_clips!takes_voice_clip_id_fkey(voix_creation_id))",
       )
       .eq("project_id", id)
       .order("position"),
@@ -118,8 +119,11 @@ export default async function PageMontage({
       const clip: Clip = {
         takeId: t.id,
         planNumero: i + 1,
-        // Lip-sync : le clip dure exactement son morceau de voix
-        duree: lipsync?.fin !== null && lipsync?.fin !== undefined ? lipsync.fin - lipsync.debut : Number(s.duration_s || 5),
+        // Lip-sync : le clip dure exactement son morceau de voix, sauf durée imposée plus longue à l'envoi (voix + silence)
+        duree:
+          lipsync?.fin !== null && lipsync?.fin !== undefined
+            ? Math.max(lipsync.fin - lipsync.debut, dureeChoisie(t.controle) ?? 0)
+            : Number(s.duration_s || 5),
         videoPath: t.video_path,
         voix: s.voiceover_text,
         lipsync,

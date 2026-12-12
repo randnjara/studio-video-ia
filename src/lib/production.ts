@@ -8,7 +8,7 @@ import { modeLocal } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
-import { MOTEURS, type Moteur, annulerJob, estMoteur, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
+import { MOTEURS, type Moteur, type Resolution, annulerJob, estMoteur, estResolution, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
 
 // Outils côté serveur partagés par les pages Plans, Clips et Montage.
 
@@ -405,7 +405,7 @@ export async function demanderEssais(
   const { data: inseres, error } = await supabase.from("takes").insert(
     prets.map((plan) => {
       const morceau = morceaux.get(plan.id);
-      const duree = morceau ? dureeMorceau(morceau) : Number(plan.duration_s) || 5;
+      const duree = (!lipsync && choix?.duree) || (morceau ? dureeMorceau(morceau) : Number(plan.duration_s) || 5);
       return {
         ...(morceau && lipsync ? champsLipsync(morceau) : {}),
         scene_id: plan.id,
@@ -414,7 +414,7 @@ export async function demanderEssais(
         // Le coût estimé est compté tout de suite, pour que le plafond du mois bloque à temps
         cost_usd: (MOTEURS[moteur].prix5s * duree) / 5,
         moteur,
-        resolution: resolutionDe(moteur),
+        resolution: choix?.resolution ?? resolutionDe(moteur),
         created_by: auteurId,
         ...(choix && Object.keys(choix).length ? { controle: choix } : {}),
       };
@@ -472,13 +472,20 @@ async function echecEssai(supabase: SupabaseClient, essai: EssaiEnCours, erreur:
 
 // « Création rapide » : choix de l'utilisateur noté dans takes.controle à l'inscription (sans migration ; la
 // validation du clip remplace ensuite cette valeur). mouvement : « normal » (rapide, 4 étapes) ou « fort » (lent).
-export type ChoixRapide = { mouvement?: "fort" | "normal"; finale?: "1080p" };
-function choixRapide(controle: unknown): ChoixRapide {
+// Page Plans : résolution de sortie (480p, 720p, 1080p) et durée imposée (5, 8 ou 10 s, au lieu de celle du plan).
+export type ChoixRapide = { mouvement?: "fort" | "normal"; finale?: "1080p"; resolution?: Resolution; duree?: number };
+function choixRapide(controle: unknown): Omit<ChoixRapide, "duree"> {
   const c = (controle && typeof controle === "object" ? controle : {}) as Record<string, unknown>;
   return {
     ...(c.mouvement === "fort" || c.mouvement === "normal" ? { mouvement: c.mouvement } : {}),
     ...(c.finale === "1080p" ? { finale: "1080p" as const } : {}),
+    ...(estResolution(c.resolution) ? { resolution: c.resolution } : {}),
   };
+}
+// Durée imposée à l'envoi (page Plans) : 5, 8 ou 10 s
+export function dureeChoisie(controle: unknown): number | undefined {
+  const d = Number((controle && typeof controle === "object" ? (controle as Record<string, unknown>) : {}).duree);
+  return [5, 8, 10].includes(d) ? d : undefined;
 }
 
 // Son d'un clip lip-sync, lu à l'envoi. video_muette = false : « Création rapide » avec paroles.
@@ -532,6 +539,7 @@ export async function demanderParoles(
   supabase: SupabaseClient,
   auteurId: string,
   morceaux: { sceneId: string; voiceClipId: string }[],
+  choix?: ChoixRapide,
 ): Promise<string | null> {
   const { error } = await supabase.from("takes").insert(
     morceaux.map((m) => ({
@@ -540,10 +548,11 @@ export async function demanderParoles(
       seed: Math.floor(Math.random() * 2_000_000_000),
       cost_usd: MOTEURS.lipsync.prix5s,
       moteur: "lipsync",
-      resolution: resolutionDe("lipsync"),
+      resolution: choix?.resolution ?? resolutionDe("lipsync"),
       created_by: auteurId,
       voice_clip_id: m.voiceClipId,
       video_muette: false,
+      ...(choix && Object.keys(choix).length ? { controle: choix } : {}),
     })),
   );
   return error ? (error.code === "P0001" ? "budget" : "essai") : null;
@@ -654,7 +663,12 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       if (essai.moteur === "lipsync" && !son?.audio_path) throw new Error("Ce plan n'a pas de morceau de voix off : découpez la voix off.");
       // Lip-sync : la vidéo dure exactement le morceau de voix (le serveur la recale à l'image près)
       const morceau = plan ? morceaux.get(plan.id) : undefined;
-      const duree = son
+      const controle = (choix ?? []).find((c) => c.id === essai.id)?.controle;
+      // Durée choisie dans « Plans » : le clip d'action la prend ; le lip-sync garde celle du clip qu'il double
+      const dureeVoulue = dureeChoisie(controle);
+      const duree = dureeVoulue && essai.moteur !== "lipsync"
+        ? dureeVoulue
+        : son
         ? Math.max(0.5, Number(son.audio_fin_s) - Number(son.audio_debut_s)) || Number(plan.duration_s) || 5
         : morceau
           ? dureeMorceau(morceau)
@@ -708,7 +722,8 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         poseUrl,
         avecSon: parle,
         parties,
-        ...choixRapide((choix ?? []).find((c) => c.id === essai.id)?.controle),
+        ...choixRapide(controle),
+        garderDureeSource: essai.moteur === "lipsync" && Boolean(dureeVoulue),
         serveur,
       });
       // Le numéro du travail est noté sur l'essai, avec quelques reprises : une coupure réseau à ce moment laissait

@@ -270,11 +270,29 @@ async function rallumer(id: string) {
 // sur celles de la première image (la dérive ne passe plus au clip suivant), RIFE 16 → 32 images/s, Real-ESRGAN.
 // En 720p, pas d'agrandissement (le clip passerait en 1440p, lourd et lent) ; en 480p, le clip sort en 960p.
 // « 1080p » (Création rapide) : le clip 720p est agrandi ×1,5 par Real-ESRGAN.
-const finitionsDe = (moteur: Moteur, finale?: "1080p") => ({
+const finitionsDe = (moteur: Moteur, finale?: "1080p", resolution?: Resolution) => ({
   couleurs: 0.5,
   fluidite: true,
-  nettete: moteur === "eco-720" ? (finale === "1080p" ? 1.5 : 0) : 2,
+  nettete:
+    resolution && resolution !== "480p"
+      ? // Résolution choisie dans « Plans » : la vidéo sort à cette hauteur (720 ou 1080 lignes)
+        moteur === "eco-720"
+        ? resolution === "1080p"
+          ? 1.5
+          : 0
+        : resolution === "1080p"
+          ? 2.25
+          : 1.5
+      : moteur === "eco-720"
+        ? finale === "1080p"
+          ? 1.5
+          : 0
+        : 2,
 });
+
+// Résolution de sortie choisie par l'utilisateur (page Plans, Création rapide)
+export type Resolution = "480p" | "720p" | "1080p";
+export const estResolution = (v: unknown): v is Resolution => v === "480p" || v === "720p" || v === "1080p";
 
 export async function lancerGeneration(p: {
   moteur: Moteur;
@@ -308,8 +326,14 @@ export async function lancerGeneration(p: {
   // Choix fait dans « Création rapide » : mouvement fort ou non (sinon deviné sur le prompt), et sortie en 1080p
   mouvement?: "fort" | "normal";
   finale?: "1080p";
+  // Résolution choisie (page Plans) : hauteur de la vidéo finie. Lip-sync en 720p ou 1080p : InfiniteTalk en 720p, et
+  // sur un clip source seule la bouche est posée (le clip garde sa résolution au lieu de redescendre en 480p)
+  resolution?: Resolution;
+  // Durée choisie plus longue que la voix : la voix est complétée par du silence, le clip source garde toute sa durée
+  garderDureeSource?: boolean;
   serveur?: string;
 }): Promise<string> {
+  const lipsyncHaut = p.moteur === "lipsync" && p.resolution !== undefined && p.resolution !== "480p";
   const input =
     p.moteur === "lipsync"
       ? {
@@ -322,8 +346,10 @@ export async function lancerGeneration(p: {
           ...(p.departUrl ? { depart_url: p.departUrl } : {}),
           ...(p.avecSon ? { avec_son: true, garder_duree_source: true } : {}),
           ...(p.parties?.length ? { parties: p.parties } : {}),
+          ...(p.garderDureeSource && p.sourceVideoUrl ? { garder_duree_source: true } : {}),
+          ...(lipsyncHaut && p.sourceVideoUrl ? { bouche_seule: true } : {}),
           negative_prompt: PROMPT_NEGATIF,
-          resolution: "480p",
+          resolution: lipsyncHaut ? "720p" : "480p",
           format: p.format,
           duration: p.duree,
           seed: p.seed,
@@ -360,7 +386,7 @@ export async function lancerGeneration(p: {
           ...(p.moteur === "fidele-480" && p.poseUrl ? { pose_url: p.poseUrl } : {}),
           // Combat, course, danse… : le serveur fait le mouvement sans LoRA rapide (plus long, mouvement bien plus vivant)
           ...((p.mouvement ? p.mouvement === "fort" : mouvementFort(p.prompt)) ? { mouvement: "fort" } : {}),
-          finitions: finitionsDe(p.moteur, p.finale),
+          finitions: finitionsDe(p.moteur, p.finale, p.resolution),
         };
   // Notre serveur : RunPod coupe lui-même un calcul bloqué, même page fermée (le service tout prêt a ses propres limites)
   const policy = p.moteur === "qualite" ? undefined : modeLocal() ? POLICE_VIDEO_LOCAL : POLICE_VIDEO;

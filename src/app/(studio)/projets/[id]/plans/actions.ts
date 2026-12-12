@@ -8,10 +8,10 @@ import { journaliser } from "@/lib/journal";
 import { MOUVEMENT_PAR_DEFAUT } from "@/lib/libelles";
 import { segmentValide } from "@/lib/minutage";
 import { type RepliqueAudio, verifierLignesAudio } from "@/lib/audio-d-abord";
-import { demanderEssais, marquerEnProduction, quiParle } from "@/lib/production";
+import { type ChoixRapide, demanderEssais, marquerEnProduction, quiParle } from "@/lib/production";
 import { demanderPhotos, garderLieu, propagerPhoto, suivrePhotos } from "@/lib/photos";
 import { agrandirStockage, mettreAJourServeur } from "@/lib/runpod-admin";
-import { endpointDuMoteur, endpointLipsync, endpointPhoto, estMoteur, moteursDisponibles } from "@/lib/runpod";
+import { type Moteur, type Resolution, endpointDuMoteur, endpointLipsync, endpointPhoto, estMoteur, estResolution, moteursDisponibles } from "@/lib/runpod";
 import { risquesPlans } from "@/lib/risques";
 import { VACE_PUIS_LIPSYNC } from "@/lib/source-lipsync";
 import { requireProfile } from "@/lib/session";
@@ -221,7 +221,22 @@ export async function envoyerALaGeneration(projectId: string, formData: FormData
   // « Visage fidèle puis lip-sync » : un clip VACE par plan (visage, tenue, décor, gestes), puis le lip-sync le double
   const enDeuxTemps = demande === VACE_PUIS_LIPSYNC && disponibles.includes("fidele-480") && disponibles.includes("lipsync");
   const voulu = demande === VACE_PUIS_LIPSYNC ? "lipsync" : demande;
-  const moteur = estMoteur(voulu) && disponibles.includes(voulu) ? voulu : disponibles[0];
+  const premier = estMoteur(voulu) && disponibles.includes(voulu) ? voulu : disponibles[0];
+  // Résolution et durée choisies dans la barre d'envoi, pour tous les plans envoyés (voir ChoixRapide)
+  const resolution = estResolution(formData.get("resolution")) ? (formData.get("resolution") as Resolution) : undefined;
+  const dureeVoulue = [5, 8, 10].includes(Number(formData.get("duree"))) ? Number(formData.get("duree")) : undefined;
+  // Moteur économique : la résolution choisie décide du serveur (480p, ou 720p, agrandi en 1080p)
+  const moteur: Moteur =
+    resolution && (premier === "eco-480" || premier === "eco-720")
+      ? resolution === "480p" || !disponibles.includes("eco-720")
+        ? "eco-480"
+        : "eco-720"
+      : premier;
+  const choix: ChoixRapide = {
+    ...(resolution ? { resolution } : {}),
+    ...(resolution === "1080p" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
+    ...(dureeVoulue ? { duree: dureeVoulue } : {}),
+  };
   if (moteur !== "qualite" && (await lireEtatFile(supabase, projectId)).serveurArrete) retour(projectId, "?erreur=serveur-arrete");
   for (const m of enDeuxTemps ? (["fidele-480", "lipsync"] as const) : [moteur]) {
     const serveur = await endpointDuMoteur(m);
@@ -264,9 +279,11 @@ export async function envoyerALaGeneration(projectId: string, formData: FormData
   // Les essais sont inscrits dans la file ; la page Clips les envoie quelques-uns à la fois (limite d'appels de
   // Cloudflare) et RunPod les traite en parallèle
   // En deux temps : les clips VACE d'abord ; les lip-sync attendent qu'ils soient tous finis (voir production.ts)
-  const vace = enDeuxTemps ? await demanderEssais(supabase, profile.id, projectId, aLancer, "fidele-480") : null;
+  // Durée imposée : elle devient celle des plans envoyés (montage, frise), comme si on l'avait changée plan par plan
+  if (dureeVoulue) await supabase.from("scenes").update({ duration_s: dureeVoulue }).in("id", aLancer.map((s) => s.id));
+  const vace = enDeuxTemps ? await demanderEssais(supabase, profile.id, projectId, aLancer, "fidele-480", choix) : null;
   if (vace && vace.inscrits === 0) retour(projectId, `?erreur=${vace.erreur ?? "essai"}`);
-  const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, aLancer, moteur);
+  const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, aLancer, moteur, choix);
 
   revalidatePath(`/projets/${projectId}`, "layout");
   if (inscrits === 0) retour(projectId, `?erreur=${erreur ?? "essai"}`);
