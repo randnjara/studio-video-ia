@@ -524,6 +524,55 @@ async def resultat(id_: str, requete: Request):
     return {"ok": True}
 
 
+# ------------------------------------------------- texte (LM Studio)
+
+# Le site demande parfois un texte à l'IA du PC (série : l'histoire découpée en vidéos qui s'enchaînent). LM Studio
+# répond sur ce PC seulement ; la passerelle relaie. Pendant une vidéo ou un lip-sync, LM Studio est en pause (carte
+# prise) : réponse 503, le site se débrouille sans lui.
+LMSTUDIO_URL = os.environ.get("LMSTUDIO_URL", "http://127.0.0.1:1234").rstrip("/")
+
+
+@app.post("/texte", dependencies=[Depends(autorise)])
+async def texte(requete: Request):
+    import re
+    import urllib.request
+
+    corps = await requete.json()
+    if os.path.isfile(FICHIER_PAUSE) or CONTENEURS.groupe in GROUPES_GOURMANDS:
+        raise HTTPException(status_code=503, detail="IA texte en pause (vidéo en cours)")
+
+    def demander():
+        with urllib.request.urlopen(f"{LMSTUDIO_URL}/v1/models", timeout=10) as r:
+            modeles = [m["id"] for m in json.load(r).get("data", []) if "embed" not in m.get("id", "")]
+        if not modeles:
+            raise RuntimeError("aucun modèle de texte chargé dans LM Studio")
+        donnees = json.dumps({
+            "model": modeles[0],
+            "messages": [{"role": "system", "content": str(corps.get("systeme") or "")[:8000]},
+                         {"role": "user", "content": str(corps.get("demande") or "")[:8000] + "\n/no_think"}],
+            "temperature": 0.7,
+            "max_tokens": min(int(corps.get("max_tokens") or 3000), 16000),
+        }).encode()
+        req = urllib.request.Request(f"{LMSTUDIO_URL}/v1/chat/completions", data=donnees,
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=280) as r:
+            choix = json.load(r)["choices"][0]
+        reponse = choix["message"].get("content") or ""
+        if not reponse.strip():
+            raise RuntimeError(f"réponse vide ({choix.get('finish_reason')}) : la réflexion a pris toute la place")
+        return re.sub(r"<think>.*?</think>", "", reponse, flags=re.S).strip()
+
+    try:
+        import asyncio
+
+        sortie = await asyncio.to_thread(demander)
+    except Exception as e:
+        journal.warning(f"Texte non écrit par LM Studio : {e}")
+        raise HTTPException(status_code=503, detail=f"IA texte indisponible : {e}")
+    journal.info(f"Texte écrit par LM Studio ({len(sortie)} caractères)")
+    return {"texte": sortie}
+
+
 @app.get("/sante")
 def sante_simple():
     """Sans jeton : la passerelle répond-elle ? (aucune donnée sur les travaux)"""

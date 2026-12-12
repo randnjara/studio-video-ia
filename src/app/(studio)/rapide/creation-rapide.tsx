@@ -6,7 +6,7 @@ import { envoyerPhoto } from "@/lib/envoi-photo";
 import { createClient } from "@/lib/supabase/client";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { promptRapide } from "@/lib/risques";
-import { type RepliqueRapide, creerProjetRapide, lancerClipRapide } from "./actions";
+import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide } from "./actions";
 
 // Boutons qui complètent la phrase en anglais (le modèle vidéo comprend surtout l'anglais). « Action / combat » et
 // « Danse » font partir le clip en mouvement fort (voir risques.ts : mouvementFort).
@@ -81,7 +81,15 @@ export type VoixRapide = { id: string; nom: string; langue: string; genre: "femm
 // Paroles : environ 2,5 mots par seconde ; au-delà de 5 s, la vidéo est ralentie pour suivre la voix
 const MOTS_PAR_SECONDE = 2.5;
 
-export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync: boolean }) {
+export function CreationRapide({
+  voix,
+  lipsync,
+  episodes = [],
+}: {
+  voix: VoixRapide[];
+  lipsync: boolean;
+  episodes?: { id: string; title: string }[];
+}) {
   const router = useRouter();
   const entree = useRef<HTMLInputElement>(null);
   const entreeModele = useRef<HTMLInputElement>(null);
@@ -115,6 +123,10 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
   const [hommeA, setHommeA] = useState<"gauche" | "droite">("gauche");
   const [voixHomme, setVoixHomme] = useState("");
   const [voixFemme, setVoixFemme] = useState("");
+  // Série : une histoire, plusieurs vidéos qui s'enchaînent (chacune part de la dernière image de la précédente)
+  const [serie, setSerie] = useState<"1" | "3" | "6" | "12">("1");
+  const [suiteDe, setSuiteDe] = useState("");
+  const enSerie = serie !== "1";
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -159,11 +171,48 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
   const secondesDialogue = texteDialogue ? texteDialogue.split(/\s+/).length / MOTS_PAR_SECONDE + 0.6 * (repliques.length - 1) : 0;
   const avecDialogue = parler && adeux && repliques.length > 0;
   const avecParole = (parler && !adeux && Boolean(parole.trim())) || avecDialogue;
-  const pret = Boolean(
-    fichier && texte.trim() && accord && !etape && (!parler || (adeux ? repliques.length > 0 && idHomme && idFemme : parole.trim() && voixId)),
-  );
+  const pret = enSerie
+    ? Boolean((fichier || suiteDe) && texte.trim() && accord && !etape)
+    : Boolean(
+        fichier && texte.trim() && accord && !etape && (!parler || (adeux ? repliques.length > 0 && idHomme && idFemme : parole.trim() && voixId)),
+      );
+  const suffixe = [MOUVEMENTS.find((m) => m.id === mouvement)?.texte, CAMERAS.find((c) => c.id === camera)?.texte].filter(Boolean).join(", ");
+
+  async function creerSerie() {
+    if (!pret) return;
+    setErreur(null);
+    try {
+      setEtape("Création du projet…");
+      const ancien = episodes.find((e) => e.id === suiteDe);
+      const titre = ancien ? `${ancien.title.replace(/^Suite · /, "")} · suite` : texte.trim().split(/\s+/).slice(0, 6).join(" ");
+      const projet = await creerProjetRapide(titre, format);
+      if ("erreur" in projet) throw new Error(projet.erreur);
+      let photo: string | undefined;
+      if (!suiteDe && fichier) {
+        setEtape("Envoi de la photo…");
+        photo = await envoyerPhoto(projet.id, fichier);
+      }
+      setEtape("L'IA écrit les vidéos…");
+      const r = await lancerSerieRapide(projet.id, {
+        photo,
+        suiteDe: suiteDe || undefined,
+        histoire: texte,
+        suffixe,
+        clips: Number(serie),
+        qualite,
+        vitesse,
+        duree: secondesClip,
+      });
+      if ("erreur" in r) throw new Error(r.erreur);
+      router.push(`/projets/${projet.id}/clips?lances=${serie}`);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
+      setEtape(null);
+    }
+  }
 
   async function creer() {
+    if (enSerie) return creerSerie();
     if (!fichier || !pret) return;
     setErreur(null);
     try {
@@ -262,12 +311,12 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
             value={texte}
             onChange={(e) => setTexte(e.target.value)}
             rows={4}
-            maxLength={1500}
-            placeholder={`Une vidéo = ${duree} secondes, une seule prise : décrivez ${secondesClip >= 8 ? "2 ou 3 actions, dans l'ordre" : "1 ou 2 actions"}, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges.`}
+            maxLength={enSerie ? 3000 : 1500}
+            placeholder={enSerie ? `Racontez toute l'histoire de l'épisode, dans l'ordre (en malagasy, français ou anglais). L'IA la découpe en ${serie} vidéos de ${duree} s qui s'enchaînent : chacune reprend exactement là où la précédente s'arrête.` : `Une vidéo = ${duree} secondes, une seule prise : décrivez ${secondesClip >= 8 ? "2 ou 3 actions, dans l'ordre" : "1 ou 2 actions"}, de préférence en anglais ou en français. Ex. : She throws a high kick, he blocks it with his forearms and steps back, then punches and she dodges.`}
             className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-sourdine"
           />
         </div>
-        {parler && (
+        {parler && !enSerie && (
           <div className="flex border-t border-ligne pt-3">
             <Puces
               titre="Paroles"
@@ -280,7 +329,7 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
             />
           </div>
         )}
-        {parler && adeux && (
+        {parler && adeux && !enSerie && (
           <div className="flex flex-col gap-2">
             {lignes.map((l, i) => (
               <div key={i} className="flex items-center gap-2">
@@ -351,7 +400,7 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
             )}
           </div>
         )}
-        {parler && !adeux && (
+        {parler && !adeux && !enSerie && (
           <div className="flex flex-col gap-2">
             <textarea
               value={parole}
@@ -428,20 +477,48 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
               valeur={duree}
               choisir={setDuree}
             />
+            {!enSerie && (
+              <Puces
+                titre="Vidéos"
+                options={[
+                  { id: "1", libelle: "×1" },
+                  { id: "2", libelle: "×2" },
+                  { id: "4", libelle: "×4" },
+                ]}
+                valeur={nombre}
+                choisir={setNombre}
+              />
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Puces
-              titre="Vidéos"
+              titre="Série"
               options={[
-                { id: "1", libelle: "×1" },
-                { id: "2", libelle: "×2" },
-                { id: "4", libelle: "×4" },
+                { id: "1", libelle: "Une vidéo" },
+                { id: "3", libelle: "3 enchaînées" },
+                { id: "6", libelle: "6 enchaînées" },
+                { id: "12", libelle: "12 enchaînées" },
               ]}
-              valeur={nombre}
-              choisir={setNombre}
+              valeur={serie}
+              choisir={setSerie}
             />
+            {enSerie && episodes.length > 0 && (
+              <label className="flex items-center gap-2 text-sm">
+                <span className="text-xs font-semibold text-sourdine">Départ</span>
+                <select value={suiteDe} onChange={(e) => setSuiteDe(e.target.value)} className="champ max-w-64 py-1 text-sm">
+                  <option value="">La photo (nouvel épisode)</option>
+                  {episodes.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      Suite de : {e.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ligne pt-3">
-          {lipsync && (
+          {lipsync && !enSerie && (
             <button
               type="button"
               onClick={() => setParler(!parler)}
@@ -463,6 +540,15 @@ export function CreationRapide({ voix, lipsync }: { voix: VoixRapide[]; lipsync:
         </div>
       </div>
       {erreur && <p className="text-sm text-alerte">{erreur}</p>}
+      {enSerie && (
+        <p className="text-xs text-sourdine">
+          Série : {serie} vidéos de {secondesClip} s, soit environ {Number(serie) * secondesClip} s d&apos;épisode. L&apos;IA du PC écrit
+          ce qui se passe dans chacune ; chaque vidéo part de la dernière image de la précédente, le mouvement continue
+          sans coupure. Elles se font l&apos;une après l&apos;autre (≈ {tempsEstime(qualite, secondesClip, vitesse, false)} chacune), puis
+          se montent ensemble dans Montage.{" "}
+          {suiteDe ? "Épisode suivant : il part de la dernière image du dernier clip de l'épisode choisi." : ""}
+        </p>
+      )}
       {modele && (
         <p className="text-xs text-sourdine">
           Contrôle du mouvement : les personnes de la photo refont les gestes des {secondesClip} premières secondes de la vidéo modèle

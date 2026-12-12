@@ -10,6 +10,7 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
+import { CLIPS_SERIE, promptsSerie } from "@/lib/serie";
 
 // Création rapide : une photo + une phrase = un clip, sans passer par le script, le tableau ni ChatGPT.
 // Le clip est rangé dans un petit projet (catégorie « clip ») : on peut l'ouvrir ensuite pour le prolonger ou le monter.
@@ -131,4 +132,84 @@ export async function lancerClipRapide(
   await marquerEnProduction(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
   return { ok: true };
+}
+
+// Série : une histoire (un seul prompt) → plusieurs vidéos qui s'enchaînent. Chaque vidéo part de la dernière image de
+// la précédente (prise unique, voir photoDeDepart) ; l'IA du PC écrit ce qui se passe dans chacune (voir serie.ts).
+// « suiteDe » : épisode suivant d'une série déjà faite, il part de la dernière image de son dernier clip.
+export async function lancerSerieRapide(
+  projectId: string,
+  p: { photo?: string; suiteDe?: string; histoire: string; suffixe: string; clips: number; qualite: "480" | "720" | "1080";
+    vitesse?: "rapide" | "max"; duree?: number },
+): Promise<{ ok: true; parIA: boolean } | { erreur: string }> {
+  const { supabase, profile } = await requireProfile();
+  const histoire = p.histoire.trim().slice(0, 3000);
+  if (!histoire) return { erreur: "Racontez ce qui doit se passer dans la série." };
+  const clips = (CLIPS_SERIE as readonly number[]).includes(Number(p.clips)) ? Number(p.clips) : 3;
+  const duree = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5;
+
+  // Photo de départ : celle envoyée, ou la dernière image de l'épisode précédent (copiée dans ce projet)
+  let photo = p.photo ?? "";
+  let avant: string[] = [];
+  if (p.suiteDe) {
+    const { data: scenes } = await supabase
+      .from("scenes")
+      .select("position, motion_prompt, validated_take_id, takes!takes_scene_id_fkey(id, status, moteur, last_frame_path, created_at)")
+      .eq("project_id", p.suiteDe)
+      .order("position");
+    type E = { id: string; status: string; moteur: string | null; last_frame_path: string | null; created_at: string };
+    const liste = scenes ?? [];
+    avant = liste.map((s) => String(s.motion_prompt ?? "")).filter(Boolean).slice(-12);
+    let fin: string | null = null;
+    for (const s of [...liste].reverse()) {
+      const essais = ((s.takes ?? []) as E[])
+        .filter((t) => t.status === "terminee" && t.last_frame_path && t.moteur !== "lipsync")
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      fin = (essais.find((t) => t.id === s.validated_take_id) ?? essais[0])?.last_frame_path ?? null;
+      if (fin) break;
+    }
+    if (!fin) return { erreur: "L'épisode précédent n'a pas encore de vidéo terminée : sa dernière image manque." };
+    photo = `${projectId}/photos/suite-${Date.now()}.jpg`;
+    const { error } = await supabase.storage.from("medias").copy(fin, photo);
+    if (error) return { erreur: `Dernière image de l'épisode précédent introuvable : ${error.message}` };
+  }
+  if (!photo.startsWith(`${projectId}/photos/`) || photo.includes("..")) return { erreur: "Photo invalide." };
+
+  const disponibles = await moteursDisponibles();
+  const voulu = p.qualite === "480" ? "eco-480" : "eco-720";
+  const moteur = disponibles.includes(voulu) ? voulu : (disponibles.find((m) => m.startsWith("eco")) ?? disponibles[0]);
+  if (!moteur) return { erreur: "Aucun moteur vidéo disponible." };
+  if ((await lireEtatFile(supabase, projectId)).serveurArrete) return { erreur: "Les générations sont en pause (page Clips)." };
+
+  // Le texte de chaque vidéo, avant de lancer les vidéos (pendant une vidéo, l'IA texte du PC est en pause)
+  const { parties, parIA } = await promptsSerie(histoire, clips, duree, avant);
+  if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
+  const suffixe = p.suffixe.trim().slice(0, 300);
+
+  const serveur = await endpointDuMoteur(moteur);
+  if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
+  const { data: plans, error } = await supabase
+    .from("scenes")
+    .insert(
+      parties.map((texte, i) => ({
+        project_id: projectId,
+        position: i + 1,
+        motion_prompt: promptRapide([texte, suffixe].filter(Boolean).join(", ")).slice(0, 2000),
+        image_path: photo,
+        duration_s: duree,
+        consent_confirmed: true,
+      })),
+    )
+    .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id");
+  if (error || !plans?.length) return { erreur: "Les plans de la série n'ont pas pu être créés." };
+  const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
+    mouvement: p.vitesse === "max" ? "fort" : "normal",
+    ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
+    duree,
+  });
+  if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La série n'a pas pu partir." };
+  await journaliser(supabase, profile.id, "generation", "projet", projectId, { serie: clips, parIA, suite: p.suiteDe ?? null });
+  await marquerEnProduction(supabase, projectId);
+  revalidatePath(`/projets/${projectId}`, "layout");
+  return { ok: true, parIA };
 }
