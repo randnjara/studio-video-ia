@@ -11,26 +11,44 @@ export const CLIPS_SERIE = [3, 6, 12] as const;
 export const TENUE_SERIE =
   "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame. Same wide framing, whole bodies visible head to feet, no zoom. Sharp, clear image, no motion blur.";
 
-// Consigne donnée à l'IA texte : N morceaux en anglais (le modèle vidéo comprend mieux l'anglais), chacun commence
-// exactement où le précédent s'arrête : seule la fin d'une vidéo se raccorde au début de la suivante, rien ne se répète.
-export function consigneSerie(n: number, secondes: number, suiteDe: string[] = []): { systeme: string; demande: string } {
+// Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
+export type Parole = { qui: "homme" | "femme"; texte: string };
+export type PlanCree = { action: string; paroles: Parole[] };
+// Nombre de vidéos : imposé, ou « auto » (l'IA le choisit d'après l'histoire et les paroles)
+export type Longueur = number | "auto";
+export const MOTS_PAR_SECONDE = 2.2;
+
+// Consigne donnée à l'IA texte, « réalisateur » : à partir d'un seul prompt, les vidéos qui s'enchaînent (chacune
+// commence exactement où la précédente s'arrête, rien ne se répète) et, pour chacune, les paroles et qui les dit.
+export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] = []): { systeme: string; demande: string } {
   const actions = secondes >= 8 ? "2 or 3 short actions" : "1 or 2 short actions";
+  const mots = Math.floor(secondes * MOTS_PAR_SECONDE);
+  const combien =
+    n === "auto"
+      ? `Choose the number of clips yourself (1 to 12): enough to tell the whole story and say every line, no more.`
+      : `Split the story into exactly ${n} clip${n > 1 ? "s" : ""}.`;
   const systeme = [
-    "You write prompts for an image-to-video model (Wan). A story is filmed as consecutive video clips, one single continuous shot per clip.",
+    "You are the director of a short film made with an image-to-video model (Wan). The film is a sequence of clips, one single continuous shot per clip, all starting from the same first frame (a photo).",
     `Each clip lasts ${secondes} seconds and starts EXACTLY on the last frame of the previous clip.`,
-    `Split the story into exactly ${n} clips. For each clip write one English prompt (25 to 60 words) describing only what happens during that clip: ${actions}, in order, with concrete body movements, facial expressions and camera movement.`,
-    "Rules:",
+    combien,
+    `For each clip give: "action", one English prompt (25 to 60 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
+    "Lines:",
+    "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
+    "- Each line: {\"speaker\": \"man\" or \"woman\", \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
+    `- At most ${mots} words of lines per clip (${secondes} s). Longer speech goes on to the next clips, cut between sentences.`,
+    "- When someone speaks, the action says it: \"the woman speaks to the man, ...\" while the rest of the movement goes on.",
+    "Actions:",
     "- Never repeat an action of a previous clip: each clip continues the story from where the previous one stopped.",
     "- The last movement of a clip may still be in progress when the clip ends; the next clip begins by finishing it.",
     "- The people and the place already exist in the first frame: never invent clothes, hair, colours, time of day or setting details. Call them simply \"the man\", \"the woman\", \"the boy\"…, the same way in every clip.",
     "- Same place and light, unless the story moves; then the move happens by walking or by the camera following, never a cut.",
-    "- The story may be written in Malagasy or French: translate it faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), a sad scene stays sad.",
+    "- The story may be written in Malagasy or French: translate the actions faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), an advert stays bright and appealing, a sad scene stays sad.",
     "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
     "- Moderate, readable pace: clear movements that a camera can follow, no frantic flurries. Camera steady or moving slowly (slow pan, gentle sideways tracking); never orbit, swing or spin around the people.",
     "- Keep the SAME WIDE FRAMING as the first frame in every clip: whole bodies visible from head to feet. Never zoom in, never push in, never a close-up, never let the people walk closer to the camera (otherwise their clothes and bodies get reinvented).",
     "- Faces stay visible: nobody turns their back for long, lies face down or hides behind the other one; a fall ends with the person getting up or sitting, face visible.",
-    "- No text, no subtitles, no scene numbers inside the prompts.",
-    `Answer ONLY with a JSON array of ${n} strings, nothing else.`,
+    "- No text, no subtitles, no scene numbers inside the actions.",
+    'Answer ONLY with a JSON array, one object per clip, nothing else: [{"action": "...", "lines": [{"speaker": "woman", "text": "..."}]}]',
   ].join("\n");
   const avant = suiteDe.length
     ? `Previous episode (already filmed; the first new clip starts on its last frame):\n${suiteDe.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n\n`
@@ -38,23 +56,53 @@ export function consigneSerie(n: number, secondes: number, suiteDe: string[] = [
   return { systeme, demande: `${avant}Story to film${suiteDe.length ? " (next episode)" : ""}:\n` };
 }
 
-// Réponse de l'IA → n prompts (null si elle n'est pas utilisable)
-export function partiesDeReponse(reponse: string, n: number): string[] | null {
+const genre = (x: unknown): Parole["qui"] =>
+  /^(woman|femme|vehivavy|girl|she|f)/i.test(String(x ?? "").trim()) ? "femme" : "homme";
+
+// Réponse de l'IA → les vidéos (null si elle n'est pas utilisable). n : nombre imposé, ou « auto »
+export function partiesDeReponse(reponse: string, n: Longueur): PlanCree[] | null {
   const debut = reponse.indexOf("[");
   const fin = reponse.lastIndexOf("]");
   if (debut < 0 || fin <= debut) return null;
   try {
     const liste = JSON.parse(reponse.slice(debut, fin + 1));
     if (!Array.isArray(liste)) return null;
-    const parties = liste
-      .map((x) => (typeof x === "string" ? x : typeof x === "object" && x ? String(Object.values(x).find((v) => typeof v === "string") ?? "") : ""))
-      .map((x) => x.replace(/\s+/g, " ").trim())
-      .filter(Boolean);
-    if (parties.length < n) return null;
-    return parties.slice(0, n);
+    const plans = liste
+      .map((x): PlanCree => {
+        if (typeof x === "string") return { action: x, paroles: [] };
+        const o = (x ?? {}) as { action?: unknown; prompt?: unknown; lines?: unknown };
+        const action = String(o.action ?? o.prompt ?? Object.values(o).find((v) => typeof v === "string") ?? "");
+        const paroles = (Array.isArray(o.lines) ? o.lines : [])
+          .map((l: { speaker?: unknown; text?: unknown }) => ({ qui: genre(l?.speaker), texte: String(l?.text ?? "").trim() }))
+          .filter((l: Parole) => l.texte);
+        return { action, paroles };
+      })
+      .map((p) => ({ ...p, action: p.action.replace(/\s+/g, " ").trim() }))
+      .filter((p) => p.action);
+    if (n === "auto") return plans.length ? plans.slice(0, 12) : null;
+    if (plans.length < n) return null;
+    return plans.slice(0, n);
   } catch {
     return null;
   }
+}
+
+// Paroles écrites dans le prompt (« … » ou "…"), avec qui les dit (le dernier homme / la dernière femme nommés avant)
+export function parolesDuTexte(texte: string): { reste: string; paroles: Parole[] } {
+  const paroles: Parole[] = [];
+  let qui: Parole["qui"] = "homme";
+  const motif = /(«[^»]+»|"[^"]+"|“[^”]+”)/g;
+  let dernier = 0;
+  let m: RegExpExecArray | null;
+  while ((m = motif.exec(texte))) {
+    const avant = texte.slice(dernier, m.index).toLowerCase();
+    const f = Math.max(...["vehivavy", "femme", "woman", "she ", "elle "].map((x) => avant.lastIndexOf(x)));
+    const h = Math.max(...["lehilahy", "homme", "man ", " he ", " il "].map((x) => avant.lastIndexOf(x)));
+    if (f >= 0 || h >= 0) qui = f > h ? "femme" : "homme";
+    paroles.push({ qui, texte: m[1].slice(1, -1).trim() });
+    dernier = m.index + m[1].length;
+  }
+  return { reste: texte.replace(motif, " ").replace(/\s+/g, " ").trim(), paroles };
 }
 
 // Sans IA texte (occupée par une vidéo, ou réponse inutilisable) : les phrases de l'histoire réparties dans l'ordre
@@ -93,16 +141,28 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
   }
 }
 
-// Les n prompts de la série, et qui les a écrits
-export async function promptsSerie(
+// Les vidéos de la création (actions et paroles), et si l'IA du PC les a écrites. Sans elle : les phrases réparties
+// dans l'ordre, et les paroles entre guillemets posées sur les vidéos dans l'ordre aussi.
+export async function planifier(
   histoire: string,
-  n: number,
+  n: Longueur,
   secondes: number,
   suiteDe: string[] = [],
   env: Env = process.env,
-): Promise<{ parties: string[]; parIA: boolean }> {
+): Promise<{ plans: PlanCree[]; parIA: boolean }> {
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe);
   const reponse = await texteLocal(systeme, demande + histoire, env);
-  const parties = reponse ? partiesDeReponse(reponse, n) : null;
-  return { parties: (parties ?? decouperHistoire(histoire, n)).map((p) => `${p} ${TENUE_SERIE}`), parIA: Boolean(parties) };
+  const parIA = reponse ? partiesDeReponse(reponse, n) : null;
+  const avecTenue = (p: PlanCree) => ({ ...p, action: `${p.action} ${TENUE_SERIE}` });
+  if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
+  const { reste, paroles } = parolesDuTexte(histoire);
+  const mots = paroles.reduce((t, p) => t + p.texte.split(/\s+/).length, 0);
+  const combien =
+    n === "auto" ? Math.max(1, Math.min(12, Math.ceil(mots / (secondes * MOTS_PAR_SECONDE)), Math.ceil((reste.match(/[.!?]/g)?.length ?? 1) / 2))) : n;
+  const actions = decouperHistoire(reste || histoire, combien);
+  const plans = actions.map((action, i) => ({
+    action,
+    paroles: paroles.filter((_, j) => Math.min(combien - 1, Math.floor((j * combien) / Math.max(1, paroles.length))) === i),
+  }));
+  return { plans: plans.map(avecTenue), parIA: false };
 }
