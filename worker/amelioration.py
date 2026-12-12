@@ -133,4 +133,14 @@ def finitions(images, reglages):
             tenseur = plus_net(tenseur, float(reglages["nettete"]))
         except Exception as e:
             print(f"Netteté non améliorée : {e}")
-    return en_images(tenseur), derniere
+    video = en_images(tenseur)
+    # Visages plus nets (voir visages.py) : sur la vidéo finie, à sa taille de sortie
+    force = float(reglages.get("visages") or 0)
+    if force > 0:
+        try:
+            from visages import restaurer_visages
+
+            video = [Image.fromarray(i) for i in restaurer_visages([np.asarray(v) for v in video], force)]
+        except Exception as e:
+            print(f"Visages non restaurés : {e}")
+    return video, derniere

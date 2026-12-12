@@ -273,6 +273,8 @@ async function rallumer(id: string) {
 const finitionsDe = (moteur: Moteur, finale?: "1080p", resolution?: Resolution) => ({
   couleurs: 0.5,
   fluidite: true,
+  // Visages restaurés (GFPGAN, worker/visages.py) : 60 % restauré, 40 % du clip, pour garder la ressemblance
+  visages: 0.6,
   nettete:
     resolution && resolution !== "480p"
       ? // Résolution choisie dans « Plans » : la vidéo sort à cette hauteur (720 ou 1080 lignes)

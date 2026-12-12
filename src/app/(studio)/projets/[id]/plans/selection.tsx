@@ -82,6 +82,12 @@ export function BarreSelection({
               ? "Lip-sync : seuls les plans cochés qui ont leur morceau de voix off partent (bouton « Découper la voix off » plus haut)."
               : "Cochez les plans à transformer en clips, ou envoyez d'un coup tous ceux qui n'ont pas encore de vidéo."}
         </p>
+        {(moteur.id === "fidele-480" || moteur.id === "vace-lipsync") && resolution !== "480p" && (
+          <p className="mt-1 text-xs font-semibold text-amber-700">
+            Visage fidèle est calculé en 480p puis agrandi : dans un plan large, les visages restent moins nets. Pour une
+            image bien nette (comme vos meilleurs clips d&apos;action), choisissez « Économique 720p » en 5 s.
+          </p>
+        )}
         {duree && voixDecoupee && (
           <p className="mt-1 text-xs text-sourdine">
             Durée {duree} s : chaque plan envoyé prend cette durée. Quand la réplique est plus courte, la personne parle au
