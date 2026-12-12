@@ -71,6 +71,31 @@ def couleurs_stables(images, force=0.5):
     return sortie
 
 
+def plus_nette_de_la_fin(images, n=4):
+    """Indice de l'image la plus nette parmi les n dernières (variance du laplacien), la dernière à égalité."""
+    try:
+        fin = images[-n:].float().mean(1, keepdim=True)
+        noyau = torch.tensor([[0, 1, 0], [1, -4, 1], [0, 1, 0]], dtype=fin.dtype, device=fin.device).view(1, 1, 3, 3)
+        nettete = F.conv2d(fin, noyau).flatten(1).var(1)
+        meilleure = int(torch.argmax(nettete))
+        if nettete[-1] >= 0.85 * nettete[meilleure]:
+            meilleure = len(nettete) - 1
+        return len(images) - len(nettete) + meilleure
+    except Exception as e:
+        print(f"Netteté de la fin non mesurée : {e}")
+        return len(images) - 1
+
+
+def caler_couleurs(image, ancre):
+    """Couleurs (moyenne et contraste en Lab) de l'image ramenées à celles de l'ancre (photo d'origine de la série) :
+    d'un clip enchaîné à l'autre, les couleurs ne dérivent plus (image délavée, blanchie)."""
+    a, r = en_tenseur([image]), en_tenseur([ancre])
+    la, lr = _vers_lab(a), _vers_lab(r)
+    moy, ecart = la.mean((2, 3), keepdim=True), la.std((2, 3), keepdim=True) + 1e-4
+    corrige = (la - moy) * ((lr.std((2, 3), keepdim=True) + 1e-4) / ecart) + lr.mean((2, 3), keepdim=True)
+    return en_images(_depuis_lab(corrige))[0]
+
+
 def fluidifier(images, par_lot=8):
     """Une image RIFE entre chaque paire : n images → 2n - 1."""
     if EN_MEMOIRE["rife"] is None:
@@ -122,7 +147,9 @@ def finitions(images, reglages):
             tenseur = couleurs_stables(tenseur, float(reglages["couleurs"]))
         except Exception as e:
             print(f"Couleurs non corrigées : {e}")
-    derniere = en_images(tenseur[-1:])[0]
+    # Photo de départ du clip suivant : la plus nette des 4 dernières images (0,2 s), pas une image floue ou fantôme
+    # d'un geste rapide : sinon le flou passe au clip suivant et s'aggrave d'un clip à l'autre
+    derniere = en_images(tenseur[plus_nette_de_la_fin(tenseur):][:1])[0]
     if reglages.get("fluidite"):
         try:
             tenseur = fluidifier(tenseur)

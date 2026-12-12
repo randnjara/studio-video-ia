@@ -7,6 +7,10 @@ type Env = Record<string, string | undefined>;
 
 export const CLIPS_SERIE = [3, 6, 12] as const;
 
+// Ajouté à chaque vidéo d'une série : les mêmes personnes et le même lieu du début à la fin, image nette
+export const TENUE_SERIE =
+  "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame. Same wide framing, whole bodies visible head to feet, no zoom. Sharp, clear image, no motion blur.";
+
 // Consigne donnée à l'IA texte : N morceaux en anglais (le modèle vidéo comprend mieux l'anglais), chacun commence
 // exactement où le précédent s'arrête : seule la fin d'une vidéo se raccorde au début de la suivante, rien ne se répète.
 export function consigneSerie(n: number, secondes: number, suiteDe: string[] = []): { systeme: string; demande: string } {
@@ -21,7 +25,10 @@ export function consigneSerie(n: number, secondes: number, suiteDe: string[] = [
     "- The people and the place already exist in the first frame: never invent clothes, hair, colours, time of day or setting details. Call them simply \"the man\", \"the woman\", \"the boy\"…, the same way in every clip.",
     "- Same place and light, unless the story moves; then the move happens by walking or by the camera following, never a cut.",
     "- The story may be written in Malagasy or French: translate it faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), a sad scene stays sad.",
-    "- No new person appears suddenly: they enter the frame.",
+    "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
+    "- Moderate, readable pace: clear movements that a camera can follow, no frantic flurries. Camera steady or moving slowly (slow pan, gentle sideways tracking); never orbit, swing or spin around the people.",
+    "- Keep the SAME WIDE FRAMING as the first frame in every clip: whole bodies visible from head to feet. Never zoom in, never push in, never a close-up, never let the people walk closer to the camera (otherwise their clothes and bodies get reinvented).",
+    "- Faces stay visible: nobody turns their back for long, lies face down or hides behind the other one; a fall ends with the person getting up or sitting, face visible.",
     "- No text, no subtitles, no scene numbers inside the prompts.",
     `Answer ONLY with a JSON array of ${n} strings, nothing else.`,
   ].join("\n");
@@ -97,5 +104,5 @@ export async function promptsSerie(
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe);
   const reponse = await texteLocal(systeme, demande + histoire, env);
   const parties = reponse ? partiesDeReponse(reponse, n) : null;
-  return parties ? { parties, parIA: true } : { parties: decouperHistoire(histoire, n), parIA: false };
+  return { parties: (parties ?? decouperHistoire(histoire, n)).map((p) => `${p} ${TENUE_SERIE}`), parIA: Boolean(parties) };
 }
