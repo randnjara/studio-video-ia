@@ -290,6 +290,11 @@ const finitionsDe = (moteur: Moteur, finale?: "1080p", resolution?: Resolution) 
         : 2,
 });
 
+// Au-delà de 5 s, un clip calculé directement en 720p ne tient pas dans les 48 Go de la carte (« CUDA out of memory »,
+// essayé à 10 s : même en découpant les calculs, il faudrait sortir un expert de la carte et le calcul devient très lent).
+// Ces clips sont faits en 480p puis agrandis par Real-ESRGAN : même durée, sortie en 720p ou 1080p, bien plus rapide.
+export const tropLong720 = (duree: number) => duree > 5.5;
+
 // Résolution de sortie choisie par l'utilisateur (page Plans, Création rapide)
 export type Resolution = "480p" | "720p" | "1080p";
 export const estResolution = (v: unknown): v is Resolution => v === "480p" || v === "720p" || v === "1080p";
@@ -375,7 +380,7 @@ export async function lancerGeneration(p: {
           prompt: p.prompt,
           image_url: p.imageUrl,
           negative_prompt: mouvementFort(p.prompt) ? PROMPT_NEGATIF_ACTION : PROMPT_NEGATIF,
-          resolution: p.moteur === "eco-720" ? "720p" : "480p",
+          resolution: p.moteur === "eco-720" && !tropLong720(p.duree) ? "720p" : "480p",
           format: p.format,
           duration: p.duree,
           seed: p.seed,
@@ -386,7 +391,10 @@ export async function lancerGeneration(p: {
           ...(p.moteur === "fidele-480" && p.poseUrl ? { pose_url: p.poseUrl } : {}),
           // Combat, course, danse… : le serveur fait le mouvement sans LoRA rapide (plus long, mouvement bien plus vivant)
           ...((p.mouvement ? p.mouvement === "fort" : mouvementFort(p.prompt)) ? { mouvement: "fort" } : {}),
-          finitions: finitionsDe(p.moteur, p.finale, p.resolution),
+          finitions: tropLong720(p.duree) && p.moteur === "eco-720"
+            ? // Clip long en 720p : fait en 480p puis agrandi (720p ×1,5, 1080p ×2,25), sinon la carte manque de mémoire
+              { ...finitionsDe(p.moteur, p.finale, p.resolution), nettete: p.finale === "1080p" || p.resolution === "1080p" ? 2.25 : 1.5 }
+            : finitionsDe(p.moteur, p.finale, p.resolution),
         };
   // Notre serveur : RunPod coupe lui-même un calcul bloqué, même page fermée (le service tout prêt a ses propres limites)
   const policy = p.moteur === "qualite" ? undefined : modeLocal() ? POLICE_VIDEO_LOCAL : POLICE_VIDEO;
