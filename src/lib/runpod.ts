@@ -356,7 +356,9 @@ export async function lancerGeneration(p: {
           ...(p.garderDureeSource && p.sourceVideoUrl ? { garder_duree_source: true } : {}),
           ...(lipsyncHaut && p.sourceVideoUrl ? { bouche_seule: true } : {}),
           negative_prompt: PROMPT_NEGATIF,
-          resolution: lipsyncHaut ? "720p" : "480p",
+          // InfiniteTalk toujours en 480p : en 720p, il manquait de mémoire (« CUDA out of memory »). En 720p / 1080p,
+          // seule sa bouche est posée sur le clip (bouche_seule), qui garde sa résolution.
+          resolution: "480p",
           format: p.format,
           duration: p.duree,
           seed: p.seed,

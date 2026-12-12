@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { lireEtatFile } from "@/lib/file-attente";
 import { journaliser } from "@/lib/journal";
 import { CONTROLES_CLIP } from "@/lib/libelles";
-import { lancerPlan, serveurDuMoteur, suivreEssais } from "@/lib/production";
+import { demanderParoles, lancerPlan, serveurDuMoteur, suivreEssais } from "@/lib/production";
 import { modeLocal } from "@/lib/gpu-local";
 import { endpointDuMoteur, estMoteur, moteurParDefaut } from "@/lib/runpod";
 import { mettreAJourServeur } from "@/lib/runpod-admin";
@@ -147,13 +147,20 @@ async function relancer(supabase: Client, auteurId: string, projectId: string, s
     // Un nouvel essai part avec le même moteur que le précédent
     supabase
       .from("takes")
-      .select("moteur")
+      .select("moteur, video_muette, voice_clip_id, controle")
       .eq("scene_id", sceneId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
   ]);
   if (!plan) return "plan";
+  // Paroles de « Création rapide » (vidéo avec sa voix, dialogue) : la parole repart sur le clip d'action, avec la même
+  // voix et la même résolution (sinon un lip-sync ordinaire, sans voix ni dialogue, partait de la photo)
+  if (!estMoteur(demande) && dernier?.moteur === "lipsync" && dernier.video_muette === false && dernier.voice_clip_id) {
+    const c = (dernier.controle ?? {}) as Record<string, unknown>;
+    const resolution = c.resolution === "720p" || c.resolution === "1080p" ? c.resolution : undefined;
+    return await demanderParoles(supabase, auteurId, [{ sceneId, voiceClipId: dernier.voice_clip_id }], resolution ? { resolution } : undefined);
+  }
   const choisi = estMoteur(demande) ? demande : estMoteur(dernier?.moteur) ? dernier.moteur : await moteurParDefaut();
   // Serveur local : « Qualité max » est un service de RunPod, le clip repart sur le moteur par défaut
   const moteur = choisi === "qualite" && modeLocal() ? await moteurParDefaut() : choisi;
