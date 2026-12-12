@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 // Panneaux de la page « Créer une vidéo » autour du formulaire : étapes du dernier projet, aperçu de la dernière
@@ -20,7 +21,14 @@ const date = (iso: string) => {
 const temps = (s: number) => `0:${String(Math.round(s)).padStart(2, "0")}`;
 
 // Les 5 étapes d'un projet, en raccourcis vers le dernier projet (tout est là, sans chercher)
-export function EtapesProjet({ projet }: { projet: { id: string; titre: string; plans: number; valides: number } | null }) {
+export function EtapesProjet({
+  projet,
+  projets = [],
+}: {
+  projet: { id: string; titre: string; plans: number; valides: number } | null;
+  projets?: { id: string; titre: string }[];
+}) {
+  const router = useRouter();
   const base = projet ? `/projets/${projet.id}` : null;
   const etapes = [
     { n: 1, titre: "Infos", sous: "Étape actuelle · Photo du personnage", href: null, actif: true },
@@ -30,6 +38,28 @@ export function EtapesProjet({ projet }: { projet: { id: string; titre: string; 
     { n: 5, titre: "Montage", sous: "À assembler", href: base && `${base}/montage` },
   ];
   return (
+    <div className="flex flex-col gap-2">
+    {projets.length > 0 && (
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-semibold">Projet</span>
+        <select
+          value={projet?.id ?? ""}
+          onChange={(e) => router.push(`/rapide?projet=${e.target.value}${location.search.includes("mode=projet") ? "&mode=projet" : ""}`)}
+          className="champ max-w-80 rounded-full py-1 text-sm"
+        >
+          {projets.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.titre}
+            </option>
+          ))}
+        </select>
+        {projet && (
+          <Link href={`/projets/${projet.id}`} className="lien">
+            Ouvrir →
+          </Link>
+        )}
+      </label>
+    )}
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
       {etapes.map((e) => {
         const contenu = (
@@ -60,6 +90,7 @@ export function EtapesProjet({ projet }: { projet: { id: string; titre: string; 
           </div>
         );
       })}
+    </div>
     </div>
   );
 }

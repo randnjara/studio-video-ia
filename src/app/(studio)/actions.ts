@@ -12,7 +12,7 @@ export async function creerProjet(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const workspaceId = String(formData.get("workspace_id") ?? "");
   const format = String(formData.get("aspect_ratio") ?? "9:16");
-  if (!title || !workspaceId) redirect("/?erreur=projet-incomplet");
+  if (!title || !workspaceId) redirect("/rapide?mode=projet&erreur=projet-incomplet");
 
   const { data, error } = await supabase
     .from("projects")
@@ -26,7 +26,7 @@ export async function creerProjet(formData: FormData) {
     .select("id")
     .single();
 
-  if (error || !data) redirect("/?erreur=projet-refuse");
+  if (error || !data) redirect("/rapide?mode=projet&erreur=projet-refuse");
 
   await journaliser(supabase, profile.id, "creation", "projet", data.id, { title });
   revalidatePath("/");

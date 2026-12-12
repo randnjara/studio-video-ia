@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { getClient, requireProfile } from "@/lib/session";
-import { FORMATS, LIBELLES_FORMAT, STATUTS_PROJET, couleurStatut, dateCourte } from "@/lib/libelles";
-import { creerProjet, restaurerProjet, supprimerProjet, viderCorbeille } from "./actions";
+import { STATUTS_PROJET, couleurStatut, dateCourte } from "@/lib/libelles";
+import { restaurerProjet, supprimerProjet, viderCorbeille } from "./actions";
 
 type Espace = { id: string; name: string; kind: "personnel" | "equipe"; owner_id: string | null };
 type Projet = {
@@ -17,17 +17,12 @@ type Projet = {
   scenes: { count: number }[];
 };
 
-const ERREURS: Record<string, string> = {
-  "projet-incomplet": "Donnez un titre au projet et choisissez un espace.",
-  "projet-refuse": "Le projet n'a pas pu être créé. Réessayez dans un instant.",
-};
-
 export default async function Accueil({
   searchParams,
 }: {
-  searchParams: Promise<{ erreur?: string; corbeille?: string; supprime?: string; vide?: string }>;
+  searchParams: Promise<{ corbeille?: string; supprime?: string; vide?: string }>;
 }) {
-  const { erreur, corbeille, supprime, vide } = await searchParams;
+  const { corbeille, supprime, vide } = await searchParams;
   const supabase = await getClient();
 
   const [{ profile }, { data: espacesBruts }, { data: projetsBruts }] = await Promise.all([
@@ -51,66 +46,20 @@ export default async function Accueil({
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Projets</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Mes projets</h1>
           <p className="text-sourdine">
-            {projets.length} projet{projets.length > 1 ? "s" : ""} en cours
+            {projets.length} projet{projets.length > 1 ? "s" : ""} · tout est enregistré : ouvrez un projet pour le reprendre ou le
+            modifier, même après un arrêt du PC.
           </p>
         </div>
+        <Link href="/rapide?mode=projet" className="bouton degrade">
+          + Nouveau projet
+        </Link>
       </div>
 
       {supprime && <p className="message-ok">Projet mis à la corbeille. Vous pouvez le restaurer en bas de la page.</p>}
       {vide && <p className="message-ok">Corbeille vidée.</p>}
-      {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
 
-      <details className="carte group" open={projets.length === 0}>
-        <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-accent text-accent-texte">+</span>
-          Nouveau projet
-        </summary>
-        <form action={creerProjet} className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label htmlFor="title" className="etiquette">
-              Titre
-            </label>
-            <input id="title" name="title" required className="champ" placeholder="Pub Hôtel Anjary" />
-          </div>
-          <div>
-            <label htmlFor="client_name" className="etiquette">
-              Client
-            </label>
-            <input id="client_name" name="client_name" className="champ" />
-          </div>
-          <div>
-            <label htmlFor="aspect_ratio" className="etiquette">
-              Format
-            </label>
-            <select id="aspect_ratio" name="aspect_ratio" className="champ" defaultValue="9:16">
-              {FORMATS.map((f) => (
-                <option key={f} value={f}>
-                  {LIBELLES_FORMAT[f]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="workspace_id" className="etiquette">
-              Espace
-            </label>
-            <select id="workspace_id" name="workspace_id" className="champ">
-              {espaces.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.kind === "personnel" ? "Mon espace (privé)" : "Équipe (partagé)"}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-end">
-            <BoutonEnvoi enCours="Création…" className="bouton w-full sm:w-auto">
-              Créer le projet
-            </BoutonEnvoi>
-          </div>
-        </form>
-      </details>
 
       {espaces.map((espace) => {
         const liste = projets.filter((p) => p.workspace_id === espace.id);
