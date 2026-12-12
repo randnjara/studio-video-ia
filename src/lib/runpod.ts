@@ -133,7 +133,7 @@ const TAILLES: Record<string, string> = {
 // Le modèle comprend surtout l'anglais
 // Plans d'action : le mouvement vif est voulu ; ce qui rate, ce sont les membres qui disparaissent ou se mélangent
 export const PROMPT_NEGATIF_ACTION =
-  "blurry, distorted, text, watermark, deformed face, deformed hands, extra fingers, extra limbs, missing limbs, disappearing arms, disappearing legs, merged bodies, fused bodies, limbs passing through bodies, floating, frozen pose, static frame, slow motion, morphing face, changing clothes, flickering, low quality";
+  "blurry, distorted, text, watermark, deformed face, deformed hands, extra fingers, extra limbs, missing limbs, disappearing arms, disappearing legs, merged bodies, fused bodies, limbs passing through bodies, floating, frozen pose, static frame, slow motion, morphing face, changing clothes, flickering, low quality, ghosting, double exposure, afterimages, smeared limbs, washed out colors, person changing into another person, changing gender";
 
 export const PROMPT_NEGATIF =
   "blurry, distorted, text, watermark, deformed face, deformed hands, extra fingers, static frame, oversaturated, low quality, morphing face, shifting facial features, changing hair colour, younger face, flickering, jitter, sudden movements, fast hand movements, motion blur, blurry hands";
@@ -313,6 +313,8 @@ export async function lancerGeneration(p: {
   uploadUrl: string;
   // Plan continu : notre serveur dépose aussi la dernière image du clip, photo de départ du clip suivant
   dernierePhoto?: { chemin: string; uploadUrl: string };
+  // Clip enchaîné (départ = dernière image du clip d'avant) : photo d'origine du plan, sur laquelle les couleurs sont calées
+  ancreUrl?: string;
   // « Visage fidèle » : photos des personnages cités, regardées pendant tout le clip
   referenceUrls?: string[];
   // Lip-sync : le morceau de voix off (WAV 16 kHz mono) qui guide la bouche ; « duree » est alors sa durée exacte
@@ -391,6 +393,7 @@ export async function lancerGeneration(p: {
           video_path: p.videoPath,
           upload_url: p.uploadUrl,
           ...(p.dernierePhoto ? { last_frame_path: p.dernierePhoto.chemin, last_frame_upload_url: p.dernierePhoto.uploadUrl } : {}),
+          ...(p.ancreUrl && p.moteur !== "fidele-480" ? { ancre_url: p.ancreUrl } : {}),
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
           ...(p.moteur === "fidele-480" && p.poseUrl ? { pose_url: p.poseUrl } : {}),
           // Combat, course, danse… : le serveur fait le mouvement sans LoRA rapide (plus long, mouvement bien plus vivant)

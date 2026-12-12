@@ -695,6 +695,11 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       ]);
       if (source && !lienSource?.data?.signedUrl) throw new Error("Clip Visage fidèle introuvable dans le stockage.");
       const poseUrl = essai.moteur === "fidele-480" ? await videoModele(supabase, projectId, plan.id) : undefined;
+      // Clip enchaîné : la photo d'origine du plan, pour que les couleurs ne dérivent pas de clip en clip
+      const ancreUrl =
+        notreServeur && depart.chemin !== plan.image_path
+          ? ((await supabase.storage.from(BUCKET).createSignedUrl(plan.image_path, 60 * 60)).data?.signedUrl ?? undefined)
+          : undefined;
       const referenceUrls = (liensVisages ?? []).map((l) => l.signedUrl).filter((u): u is string => Boolean(u));
       if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
       if (envoi && (envoi.error || !envoi.data)) throw new Error("Impossible de préparer l'envoi de la vidéo.");
@@ -714,6 +719,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         videoPath,
         uploadUrl: envoi?.data?.signedUrl ?? "",
         dernierePhoto,
+        ancreUrl,
         referenceUrls,
         audioUrl: lienSon?.data?.signedUrl,
         sourceVideoUrl: lienSource?.data?.signedUrl,

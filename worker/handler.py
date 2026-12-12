@@ -454,6 +454,14 @@ def generer_video(pipe, entree):
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["480p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
     photo = ImageOps.fit(photo, (largeur, hauteur), Image.LANCZOS)
+    # Clip enchaîné (série, prise unique) : couleurs calées sur la photo d'origine, sinon elles dérivent de clip en clip
+    if entree.get("ancre_url"):
+        try:
+            from amelioration import caler_couleurs
+
+            photo = caler_couleurs(photo, ImageOps.fit(telecharger_image(entree["ancre_url"]), (largeur, hauteur), Image.LANCZOS))
+        except Exception as e:
+            print(f"Couleurs de départ non calées : {e}")
 
     etapes, g1, g2 = reglages(pipe)
     debut = time.time()
