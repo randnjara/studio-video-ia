@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { lienTelechargement } from "@/lib/telechargement";
 
 // Panneaux de la page « Créer une vidéo » autour du formulaire : étapes du dernier projet, aperçu de la dernière
 // vidéo, conseils et vidéos récentes. Rien ne change dans la fabrication des vidéos.
@@ -125,7 +126,7 @@ export function Apercu({ video }: { video: VideoRecente | null }) {
         </div>
       )}
       <div className="grid grid-cols-3 gap-2">
-        <a href={video?.url} download className={`bouton-discret px-2 text-sm whitespace-nowrap ${video ? "" : "pointer-events-none opacity-40"}`}>
+        <a href={lienTelechargement(video?.url, video?.titre)} download className={`bouton-discret px-2 text-sm whitespace-nowrap ${video ? "" : "pointer-events-none opacity-40"}`}>
           ⬇ Télécharger
         </a>
         <button type="button" onClick={partager} disabled={!video} className="bouton-discret px-2 text-sm whitespace-nowrap disabled:cursor-default disabled:opacity-40">
@@ -189,7 +190,7 @@ export function VideosRecentes({ videos }: { videos: VideoRecente[] }) {
                 <p className="truncate text-sm font-semibold">{v.titre}</p>
                 <p className="text-xs text-sourdine">{date(v.date)}</p>
               </div>
-              <a href={v.url} download className="shrink-0 text-sourdine hover:text-accent" title="Télécharger">
+              <a href={lienTelechargement(v.url, v.titre)} download className="shrink-0 text-sourdine hover:text-accent" title="Télécharger">
                 ⬇
               </a>
             </div>
