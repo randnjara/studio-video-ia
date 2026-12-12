@@ -161,7 +161,7 @@ def poser_depart(chemin_source, chemin_image, sortie, nombre=3):
     return sortie
 
 
-def bouche_seule(images, chemin_source, nombre, cote=None, cadre=None):
+def bouche_seule(images, chemin_source, nombre, cote=None, cadre=None, secours=False):
     """« Création rapide » avec paroles : le clip d'action garde TOUTES ses images (gestes, coups, décor) ; seul le bas
     du visage de la personne qui parle vient du lip-sync (« cote » / « cadre » : elle a été recadrée quand elles sont
     plusieurs). Visage introuvable ou mal aligné : le clip d'action est gardé tel quel, jamais les gestes inventés par
@@ -183,6 +183,10 @@ def bouche_seule(images, chemin_source, nombre, cote=None, cadre=None):
     else:
         petites = [recadrer(im, largeur, hauteur) for im in action]
     final = incruster_bouche(corriger_couleurs(images, petites), action, cote, boites_visage(action, cote))
+    if final is None and secours:
+        # Page Plans en 720p / 1080p : visage introuvable, on garde le doublage habituel (bouche qui bouge, en 480p)
+        print(f"Bouche non posée ({cote or 'visage principal'}) : doublage habituel")
+        return doubler_sur_source(images, chemin_source, nombre, cote, cadre)
     if final is None:
         print(f"Bouche non posée ({cote or 'visage principal'}) : clip d'action gardé tel quel")
         return action

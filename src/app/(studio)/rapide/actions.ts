@@ -108,6 +108,8 @@ export async function lancerClipRapide(
   const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
     mouvement: p.vitesse === "max" ? "fort" : "normal",
     ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
+    // La durée choisie reste celle du clip, même quand la voix des paroles est plus courte
+    ...([5, 8, 10].includes(Number(p.duree)) ? { duree: Number(p.duree) } : {}),
   });
   if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
   // Paroles : un morceau de voix par plan (rempli quand la voix est prête) et un clip lip-sync qui attend le clip d'action
@@ -121,6 +123,8 @@ export async function lancerClipRapide(
       supabase,
       profile.id,
       morceaux.map((m) => ({ sceneId: m.scene_id, voiceClipId: m.id })),
+      // 720p / 1080p : seule la bouche est posée, la vidéo garde sa résolution (sinon le lip-sync la ramenait en 480p)
+      p.qualite === "480" ? undefined : { resolution: p.qualite === "1080" ? "1080p" : "720p" },
     );
     if (echec) return { erreur: "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." };
   }

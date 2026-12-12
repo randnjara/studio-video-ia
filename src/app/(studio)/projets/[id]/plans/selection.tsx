@@ -33,6 +33,15 @@ export function BarreSelection({
       moteurs[0],
   );
   const lipsyncPossible = voixDecoupee && moteurs.some((m) => surLaVoix(m.id));
+  // Résolution et durée de sortie, pour tous les plans envoyés ; gardées d'une visite à l'autre
+  const [resolution, setResolution] = useState("720p");
+  const [duree, setDuree] = useState("");
+  useEffect(() => {
+    const r = localStorage.getItem("plans-resolution");
+    if (r === "480p" || r === "720p" || r === "1080p") setResolution(r);
+    const d = localStorage.getItem("plans-duree");
+    if (d === "" || d === "5" || d === "8" || d === "10") setDuree(d);
+  }, []);
   // Voix découpée pendant que la page était ouverte : le choix passe à « Visage fidèle puis lip-sync » (avant, il restait
   // sur le moteur choisi au chargement et seuls les clips VACE partaient)
   useEffect(() => {
@@ -73,6 +82,12 @@ export function BarreSelection({
               ? "Lip-sync : seuls les plans cochés qui ont leur morceau de voix off partent (bouton « Découper la voix off » plus haut)."
               : "Cochez les plans à transformer en clips, ou envoyez d'un coup tous ceux qui n'ont pas encore de vidéo."}
         </p>
+        {duree && voixDecoupee && (
+          <p className="mt-1 text-xs text-sourdine">
+            Durée {duree} s : chaque plan envoyé prend cette durée. Quand la réplique est plus courte, la personne parle au
+            début puis l&apos;action continue en silence.
+          </p>
+        )}
         {lipsyncPossible && !surLaVoix(moteur.id) && (
           <p className="mt-1 font-semibold text-amber-700">
             ⚠ Ce moteur n&apos;entend pas la voix off : la bouche ne suivra pas les paroles
@@ -98,6 +113,31 @@ export function BarreSelection({
       ) : (
         <input type="hidden" name="moteur" value={moteur.id} />
       )}
+      <select
+        name="resolution"
+        aria-label="Résolution de la vidéo"
+        title="Résolution de la vidéo finie. 1080p : faite en 720p ou 480p puis agrandie et rendue plus nette."
+        className="champ w-auto text-sm"
+        value={resolution}
+        onChange={(e) => (setResolution(e.target.value), localStorage.setItem("plans-resolution", e.target.value))}
+      >
+        <option value="480p">480p (le plus rapide)</option>
+        <option value="720p">720p</option>
+        <option value="1080p">1080p</option>
+      </select>
+      <select
+        name="duree"
+        aria-label="Durée des clips"
+        title="Durée de chaque clip. « Durée du plan » : celle écrite sur le plan (calée sur la voix off si elle a été découpée)."
+        className="champ w-auto text-sm"
+        value={duree}
+        onChange={(e) => (setDuree(e.target.value), localStorage.setItem("plans-duree", e.target.value))}
+      >
+        <option value="">Durée du plan</option>
+        <option value="5">5 s</option>
+        <option value="8">8 s</option>
+        <option value="10">10 s</option>
+      </select>
       <button type="button" className="bouton-discret px-3 py-1.5 text-sm" onClick={() => toutCocher(coches === 0)}>
         {coches === 0 ? "Tout cocher" : "Tout décocher"}
       </button>

@@ -59,7 +59,12 @@ export async function actualiserEssais(projectId: string): Promise<{ restants: n
 export async function validerClip(projectId: string, sceneId: string, takeId: string, formData: FormData) {
   const { supabase, profile } = await requireProfile();
   // Points à améliorer la prochaine fois : facultatifs, gardés avec le clip
+  // Durée et résolution choisies à l'envoi : gardées (le montage lit la durée d'un lip-sync allongé)
+  const { data: avant } = await supabase.from("takes").select("controle").eq("id", takeId).maybeSingle();
+  const envoi = (avant?.controle ?? {}) as Record<string, unknown>;
   const controle = {
+    ...(envoi.duree !== undefined ? { duree: envoi.duree } : {}),
+    ...(envoi.resolution !== undefined ? { resolution: envoi.resolution } : {}),
     a_ameliorer: Object.keys(CONTROLES_CLIP).filter((c) => formData.get(c) === "on"),
     note: String(formData.get("note") ?? "").trim().slice(0, 500),
   };
