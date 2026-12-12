@@ -58,5 +58,11 @@ RUN python3 -c "from huggingface_hub import snapshot_download as s, hf_hub_downl
 s('TencentGameMate/chinese-wav2vec2-base', local_dir='/app/poids/chinese-wav2vec2-base'); \
 h('TencentGameMate/chinese-wav2vec2-base', 'model.safetensors', revision='refs/pr/1', local_dir='/app/poids/chinese-wav2vec2-base')"
 
+# Visages de profil (voir bouche.py) : RetinaFace de facexlib (licence MIT), poids rangés dans l'image
+RUN python3 -m pip install --no-cache-dir --no-deps facexlib==0.3.0 filterpy==1.4.5 \
+ && mkdir -p /app/modeles/visages \
+ && python3 -c "import urllib.request as u; \
+u.urlretrieve('https://github.com/xinntao/facexlib/releases/download/v0.1.0/detection_Resnet50_Final.pth', '/app/modeles/visages/detection_Resnet50_Final.pth')"
+
 COPY handler.py video.py raccord.py bouche.py progression.py gpu.py ./
 CMD ["python3", "-u", "handler.py"]
