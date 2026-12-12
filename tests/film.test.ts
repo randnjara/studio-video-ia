@@ -1,5 +1,5 @@
 // Film fini : la bonne vidéo de chaque plan, dans l'ordre. Lancer : npm run test:lipsync
-import { videosDuFilm } from "../src/lib/film.ts";
+import { videosDuFilm } from "../src/lib/film-choix.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);

@@ -65,6 +65,7 @@ GROUPES = {
     "worker": os.environ.get("IMAGE_WORKER", "ghcr.io/randnjara/studio-video-ia-worker:v13"),
     "lipsync": os.environ.get("IMAGE_LIPSYNC", "ghcr.io/randnjara/studio-video-ia-worker:lipsync-v5"),
     "voix": os.environ.get("IMAGE_VOIX", "ghcr.io/randnjara/studio-video-ia-voix:v6"),
+    "musique": os.environ.get("IMAGE_MUSIQUE", "ghcr.io/randnjara/studio-video-ia-musique:v1"),
 }
 SERVEURS = {
     "local-video": {"groupe": "worker", "mode": None},
@@ -72,12 +73,13 @@ SERVEURS = {
     "local-vace": {"groupe": "worker", "mode": "vace"},
     "local-lipsync": {"groupe": "lipsync", "mode": None},
     "local-voix": {"groupe": "voix", "mode": None},
+    "local-musique": {"groupe": "musique", "mode": None},
 }
 # Code des serveurs pris dans ce dépôt plutôt que dans l'image : les fichiers .py du dossier (sauf test_*) sont montés
 # par-dessus /app, ce qui fait tourner tout de suite le code du dépôt (ex. MODE_LOCAL) sans republier d'image.
 # CODE_DEPOT=aucun : seulement le code de l'image.
 CODE_DEPOT = os.environ.get("CODE_DEPOT", os.path.dirname(ICI))
-DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix"}
+DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique"}
 
 
 def montages_code(groupe):
@@ -573,6 +575,38 @@ async def texte(requete: Request):
     return {"texte": sortie}
 
 
+def musique_du_film(consigne, duree, dossier):
+    """Musique de fond faite sur mesure (serveur musique, ACE-Step) : un travail de la file comme les autres, attendu
+    ici. Fichier MP3 dans le dossier du film, ou None (le film se fait alors sans musique)."""
+    import base64
+
+    id_ = f"local-{uuid.uuid4()}"
+    entree = {"caption": consigne[:500], "duree": round(duree + 1.5, 1)}
+    with VERROU, closing(connexion()) as c, c:
+        c.execute(
+            "INSERT INTO travaux (id, serveur, groupe, statut, entree, police, cree_ms) VALUES (?,?,?,?,?,?,?)",
+            (id_, "local-musique", "musique", "IN_QUEUE", json.dumps(entree), json.dumps({"executionTimeout": 900000}), maintenant_ms()),
+        )
+    journal.info(f"Musique demandée pour le film ({id_}, {duree:.0f} s)")
+    fin = time.time() + 3 * 60 * 60
+    while time.time() < fin:
+        time.sleep(3)
+        with closing(connexion()) as c:
+            t = c.execute("SELECT statut, sortie, erreur FROM travaux WHERE id=?", (id_,)).fetchone()
+        if t["statut"] in ("IN_QUEUE", "IN_PROGRESS"):
+            continue
+        sortie = json.loads(t["sortie"]) if t["sortie"] else {}
+        if t["statut"] != "COMPLETED" or not sortie.get("audio_b64"):
+            journal.warning(f"Film sans musique : {t['erreur'] or sortie.get('error') or t['statut']}")
+            return None
+        chemin = os.path.join(dossier, "musique.mp3")
+        with open(chemin, "wb") as f:
+            f.write(base64.b64decode(sortie["audio_b64"]))
+        return chemin
+    journal.warning("Film sans musique : attente trop longue")
+    return None
+
+
 # Film fini (film.py) : les vidéos d'une création mises bout à bout avec leurs voix, sur le processeur (la carte
 # graphique reste aux vidéos). Lancé en arrière-plan : le studio voit le film apparaître dans le stockage.
 FILMS = {}
@@ -591,7 +625,9 @@ async def film(requete: Request):
     def faire():
         debut = time.time()
         try:
-            duree = assemblage.film_depuis_liens(corps)
+            consigne = str(corps.get("musique") or "").strip()
+            sur_mesure = (lambda d, dossier: musique_du_film(consigne, d, dossier)) if consigne else None
+            duree = assemblage.film_depuis_liens(corps, sur_mesure)
             FILMS[cle] = "fini"
             journal.info(f"Film {cle} assemblé : {len(corps.get('videos') or [])} vidéo(s), {duree:.1f} s, en {time.time() - debut:.0f} s")
         except Exception as e:
