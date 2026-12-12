@@ -12,6 +12,8 @@ enchaînement exact avec les plans voisins) ; seul le bas du visage (bouche, men
 4. le bas du visage aligné est fondu dans l'image VACE sous un masque ovale adouci, couleurs égalisées.
 """
 
+import os
+
 import cv2
 import numpy as np
 
@@ -49,8 +51,44 @@ def _lisser(valeurs, a=LISSAGE):
     return retour
 
 
+# RetinaFace (facexlib, licence MIT) : trouve aussi les visages de trois quarts et de profil, ceux d'une scène d'action.
+# Le détecteur d'OpenCV ne voit que les visages de face : dans un combat, la bouche n'était presque jamais posée.
+RETINA = {}
+
+
+def _retina():
+    if "modele" not in RETINA:
+        RETINA["modele"] = None
+        if os.environ.get("DETECTEUR_VISAGE", "retinaface") == "retinaface":
+            try:
+                import torch
+                from facexlib.detection import init_detection_model
+
+                RETINA["modele"] = init_detection_model(
+                    "retinaface_resnet50", half=False, device="cuda" if torch.cuda.is_available() else "cpu",
+                    model_rootpath=os.environ.get("VISAGES_MODELES", "/app/modeles/visages"),
+                )
+            except Exception as e:
+                print(f"RetinaFace indisponible ({e}) : détecteur d'OpenCV")
+    return RETINA["modele"]
+
+
 def detections(images):
     """Visages trouvés dans chaque image : liste de boîtes (x, y, l, h)."""
+    modele = _retina()
+    if modele is not None:
+        import torch
+
+        sortie = []
+        with torch.no_grad():
+            for image in images:
+                mini = max(16, min(image.shape[:2]) // 24)
+                trouves = modele.detect_faces(np.ascontiguousarray(image[:, :, ::-1]), 0.6)
+                boites = [np.array([b[0], b[1], b[2] - b[0], b[3] - b[1]], dtype=np.float64) for b in trouves]
+                boites = [b for b in boites if b[2] >= mini and b[3] >= mini]
+                grand = max((b[2] for b in boites), default=0)
+                sortie.append([b for b in boites if b[2] >= 0.6 * grand])
+        return sortie
     detecteur = cv2.CascadeClassifier(CASCADE)
     sortie = []
     for image in images:
