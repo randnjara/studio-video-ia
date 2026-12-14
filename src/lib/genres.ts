@@ -186,6 +186,14 @@ export const METHODE_PRO = [
   "- Write each action like a shot description for a cinematographer, in this order: who does what (precise body movement, in order), the facial expression and emotion, how hair, clothes or the surroundings react (wind, fabric, water, dust), then the camera movement. Concrete verbs, no vague words like \"interacts\" or \"does something\".",
   "- Keep the light, colours and place of the first frame; describe them as they are, never add new lighting or objects.",
   "- Ending: the last clip ends on a clear final image held still during its last second (the genre says which).",
+  // Leçons des guides de prompt de PixVerse (agent-plugin, licence MIT) qui manquaient au studio
+  "- Motion discipline: in one clip, ONE main subject action plus at most ONE camera movement. Several actions or camera moves at once turn into mush; give a bigger story more clips instead.",
+  "- Timeline: write the clip as contiguous time ranges covering its whole duration (\"0-2s: … 2-4s: … 4-5s: …\"), each with an achievable action, the expression and the camera behaviour; no gap, no overlap.",
+  "- Continuity anchors: repeat the same concrete words for each recurring person in every clip (face, hair, outfit, accessory) and for the place and its light; name the opening state when a clip follows another (\"already standing by the water\").",
+  "- Visible direction, not taste words: never \"cinematic\", \"beautiful\", \"epic\" or long adjective chains on their own; say what the camera sees (light direction, distance, angle, texture, what moves).",
+  "- Respect the wanted look: if the story asks for something rough, amateur, old or deliberately imperfect, write that imperfection precisely instead of polishing it.",
+  "- Listen first: keep every event of the story in its order and its exact ending (who does what at the end), adding only how it is filmed. Invent nothing it does not contain: no extra people, faces, props, logos or scenes, and no readable text, signs or subtitles in the picture.",
+  "- One emotional turn per short clip; a short story follows hook → tension → reveal → final image, and the viewer must see what changed.",
 ].join("\n");
 
 // Scènes où l'on parle (lip-sync) : la méthode des vidéos « qui parlent » professionnelles (PixVerse, publicités, séries
