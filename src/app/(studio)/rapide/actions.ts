@@ -6,13 +6,14 @@ import { FORMATS } from "@/lib/libelles";
 import { demanderEssais, demanderParoles, marquerEnProduction } from "@/lib/production";
 import { mettreAJourServeur } from "@/lib/runpod-admin";
 import { endpointDuMoteur, moteursDisponibles } from "@/lib/runpod";
+import { parleEnUnePasse } from "@/lib/gpu-local";
 import { lireEtatFile } from "@/lib/file-attente";
 import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
 import { type Longueur, type Parole, planifier } from "@/lib/serie";
 import { langueDuTexte } from "@/lib/langue-texte";
-import { type ChoixGenre, GENRES, METHODE_PRO, genreChoisi } from "@/lib/genres";
+import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
 
 // Création rapide : une photo + une phrase = un clip, sans passer par le script, le tableau ni ChatGPT.
 // Le clip est rangé dans un petit projet (catégorie « clip ») : on peut l'ouvrir ensuite pour le prolonger ou le monter.
@@ -55,6 +56,7 @@ async function poserParoles(
   sceneIds: string[],
   parole: ParoleClip,
   qualite: "480" | "720" | "1080",
+  duree?: number,
 ): Promise<string | null> {
   const texte = parole.texte.trim().slice(0, 300);
   const repliques = (parole.repliques ?? [])
@@ -79,7 +81,11 @@ async function poserParoles(
     auteurId,
     morceaux.map((m) => ({ sceneId: m.scene_id, voiceClipId: m.id })),
     // 720p / 1080p : seule la bouche est posée, la vidéo garde sa résolution (sinon le lip-sync la ramenait en 480p)
-    qualite === "480" ? undefined : { resolution: qualite === "1080" ? "1080p" : "720p" },
+    {
+      ...(qualite === "480" ? {} : { resolution: qualite === "1080" ? ("1080p" as const) : ("720p" as const) }),
+      // Vidéo qui parle en une passe (LongCat) : elle dure au moins la durée choisie, même si la voix est plus courte
+      ...(duree ? { duree } : {}),
+    },
   );
   return echec ? "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." : null;
 }
@@ -159,15 +165,20 @@ export async function lancerClipRapide(
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status");
   if (error || !plans?.length) return { erreur: "Le plan n'a pas pu être créé." };
-  const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
-    mouvement: p.vitesse === "max" ? "fort" : "normal",
-    ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
-    // La durée choisie reste celle du clip, même quand la voix des paroles est plus courte
-    ...([5, 8, 10].includes(Number(p.duree)) ? { duree: Number(p.duree) } : {}),
-  });
-  if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+  // Avec paroles et LongCat : une seule vidéo qui parle, faite depuis la photo (pas de clip d'action avant)
+  const unePasse = Boolean(parole) && parleEnUnePasse(await endpointDuMoteur("lipsync"));
+  const dureeChoisie = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : undefined;
+  if (!unePasse) {
+    const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
+      mouvement: p.vitesse === "max" ? "fort" : "normal",
+      ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
+      // La durée choisie reste celle du clip, même quand la voix des paroles est plus courte
+      ...(dureeChoisie ? { duree: dureeChoisie } : {}),
+    });
+    if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+  }
   if (parole && p.parole) {
-    const echec = await poserParoles(supabase, profile.id, projectId, plans.map((pl) => pl.id), { ...p.parole, texte: parole }, p.qualite);
+    const echec = await poserParoles(supabase, profile.id, projectId, plans.map((pl) => pl.id), { ...p.parole, texte: parole }, p.qualite, dureeChoisie);
     if (echec) return { erreur: echec };
   }
   await marquerEnProduction(supabase, projectId);
@@ -226,7 +237,7 @@ export async function lancerSerieRapide(
   // Méthode du genre (drame, publicité, mariage…) : accroche, rythme, jeu, caméra, image de fin
   const genre = GENRES[genreChoisi(p.genre, histoire)];
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
-    methode: `${METHODE_PRO}\n${genre.methode}`,
+    methode: `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
     mouvement: genre.mouvement,
   });
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
@@ -252,20 +263,27 @@ export async function lancerSerieRapide(
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id");
   if (error || !plans?.length) return { erreur: "Les plans de la série n'ont pas pu être créés." };
-  const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
-    mouvement: p.vitesse === "max" ? "fort" : "normal",
-    ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
-    duree,
-  });
-  if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+  // Vidéos qui parlent avec LongCat : faites en une passe depuis la photo (ou la fin de la vidéo d'avant). Les autres
+  // vidéos de la série gardent le clip d'action.
+  const ordre = [...plans].sort((a, b) => Number(a.position) - Number(b.position));
+  const unePasse = avecParoles && parleEnUnePasse(await endpointDuMoteur("lipsync"));
+  const parlants = new Set(unePasse ? ordre.filter((_, i) => parties[i]?.paroles.length).map((pl) => pl.id) : []);
+  const muets = plans.filter((pl) => !parlants.has(pl.id));
+  if (muets.length) {
+    const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, muets, moteur, {
+      mouvement: p.vitesse === "max" ? "fort" : "normal",
+      ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
+      duree,
+    });
+    if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+  }
   // Paroles de chaque vidéo : voix d'homme ou de femme choisie d'office, puis bouche posée sur le clip d'action
   if (avecParoles) {
     const voixDe = await voixPour(supabase);
-    const ordre = [...plans].sort((a, b) => Number(a.position) - Number(b.position));
     for (const [i, x] of parties.entries()) {
       const parole = paroleDuPlan(x.paroles, voixDe, p.hommeA === "droite" ? "droite" : "gauche");
       if (!parole || !ordre[i]) continue;
-      const echec = await poserParoles(supabase, profile.id, projectId, [ordre[i].id], parole, p.qualite);
+      const echec = await poserParoles(supabase, profile.id, projectId, [ordre[i].id], parole, p.qualite, duree);
       if (echec) return { erreur: echec };
     }
   }

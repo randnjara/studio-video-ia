@@ -9,9 +9,14 @@ export const SERVEURS_LOCAUX = {
   video: "local-video",
   photo: "local-photo",
   vace: "local-vace",
-  lipsync: "local-lipsync",
+  // Vidéo qui parle : LongCat-Video-Avatar, en une passe depuis la photo et la voix (corps, visage et bouche). L'ancien
+  // lip-sync InfiniteTalk posé sur un clip VACE reste sur « local-lipsync ».
+  lipsync: "local-longcat",
   voix: "local-voix",
 } as const;
+
+// Le serveur de la vidéo qui parle la fait en une passe depuis la photo : pas de clip d'action à faire avant
+export const parleEnUnePasse = (serveur: string | null | undefined) => serveur === "local-longcat";
 
 // Clé de la table reglages → serveur de la passerelle. En mode local, ces clés sont lues comme le serveur local, quelle
 // que soit leur valeur (l'identifiant RunPod reste enregistré, prêt pour le retour à RunPod).

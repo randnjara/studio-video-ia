@@ -38,7 +38,7 @@ export const MOTEURS: Record<Moteur, { libelle: string; prix5s: number }> = {
   "eco-480": { libelle: "Économique 480p", prix5s: LOCAL ? local5s(180) : 0.05 },
   "eco-720": { libelle: "Économique 720p", prix5s: LOCAL ? local5s(420) : 0.12 },
   "fidele-480": { libelle: "Visage fidèle 480p (VACE)", prix5s: LOCAL ? local5s(300) : 0.08 },
-  lipsync: { libelle: "Lip-sync (voix off)", prix5s: LOCAL ? local5s(600) : 0.12 },
+  lipsync: { libelle: "Vidéo qui parle (lip-sync)", prix5s: LOCAL ? local5s(600) : 0.12 },
   qualite: { libelle: "Qualité max 720p", prix5s: 0.3 },
 };
 

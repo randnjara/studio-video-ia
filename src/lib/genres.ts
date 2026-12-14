@@ -188,6 +188,20 @@ export const METHODE_PRO = [
   "- Ending: the last clip ends on a clear final image held still during its last second (the genre says which).",
 ].join("\n");
 
+// Scènes où l'on parle (lip-sync) : la méthode des vidéos « qui parlent » professionnelles (PixVerse, publicités, séries
+// courtes). La bouche est refaite d'après la voix sur le visage du clip : elle n'est belle que si le visage est bien
+// visible (face ou 3/4, jamais de profil), calme pendant la réplique, et si une seule personne parle à la fois.
+export const PAROLE_PRO = [
+  "TALKING SCENES (lines spoken on screen, lip-synced afterwards from the voice):",
+  "- The person who speaks keeps the face turned towards the camera, front or three-quarter, the mouth clearly visible during the whole line: never in profile, never looking down, never turned away, nothing in front of the mouth (hand, hair, object, the other person).",
+  "- A dialogue between two people: they stand at an angle to each other, both three-quarter towards the camera (never face to face in profile), and look at each other with faces still readable by the camera.",
+  "- One speaker at a time. The listener keeps the mouth closed and reacts with the face and body: nods, frowns, raises the eyebrows, breathes, a small step or a hand gesture. Never both mouths moving.",
+  "- Before a line: a short breath or a slight lift of the chin. After it: the face holds the emotion for a moment, then reacts to the answer.",
+  "- The acting follows the words: the head marks the strong words, eyebrows rise on a question, a short pause with a blink between two sentences. The emotion of the line shows on the whole face and body (anger: tense jaw, furrowed brows, leaning forward, pointing; joy: smiling eyes and cheeks; sadness: lowered eyes, trembling chin; fear: wide eyes, stepping back).",
+  "- While someone speaks, only calm movements (gestures at chest height, small steps) and a steady camera: no running, no fight, no turning around. Big action happens before or after the line, never during it.",
+  '- Write it in the action, in time order, e.g. "the man, three-quarter towards the camera, points at the woman and speaks angrily, jaw tense, while she listens with a frown, mouth closed; then she raises her chin and answers him firmly".',
+].join("\n");
+
 // Genre d'un projet déjà créé : la qualité de mouvement du genre est écrite dans le texte de chaque vidéo
 export function genreDesPlans(textes: string[]): Genre {
   const tout = textes.join(" ");
