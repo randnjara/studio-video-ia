@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { supprimerProjet } from "@/app/(studio)/actions";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
+import type { ApercuProjet } from "@/lib/apercus-projets";
 import { STATUTS_PROJET, couleurStatut, dateCourte } from "@/lib/libelles";
 
 export type EspaceListe = { id: string; name: string; kind: "personnel" | "equipe"; owner_id: string | null };
@@ -18,7 +19,18 @@ export type ProjetListe = {
 
 // Cartes des projets, par espace (mon espace, puis l'espace d'équipe) : « Projets » (vidéos faites) et
 // « Nouveau projet » (projets en cours) s'en servent
-export function ListeProjets({ projets, espaces, vide = "Aucun projet ici pour l'instant." }: { projets: ProjetListe[]; espaces: EspaceListe[]; vide?: string }) {
+export function ListeProjets({
+  projets,
+  espaces,
+  apercus = {},
+  vide = "Aucun projet ici pour l'instant.",
+}: {
+  projets: ProjetListe[];
+  espaces: EspaceListe[];
+  // Image de chaque projet (photo du premier plan ou dernière vidéo), pour le reconnaître d'un coup d'œil
+  apercus?: Record<string, ApercuProjet>;
+  vide?: string;
+}) {
   return (
     <>
         {espaces.map((espace) => {
@@ -34,7 +46,16 @@ export function ListeProjets({ projets, espaces, vide = "Aucun projet ici pour l
               ) : (
                 <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {liste.map((p) => (
-                    <li key={p.id} className="carte flex flex-col gap-3 transition hover:border-accent">
+                    <li key={p.id} className="carte flex flex-col gap-3 overflow-hidden pt-0 transition hover:border-accent">
+                      <Link href={`/projets/${p.id}`} className="-mx-5 block aspect-video shrink-0 overflow-hidden bg-surface-2" tabIndex={-1} aria-hidden>
+                        {apercus[p.id]?.type === "image" ? (
+                          <img src={apercus[p.id].url} alt="" loading="lazy" className="size-full object-cover" />
+                        ) : apercus[p.id]?.type === "video" ? (
+                          <video src={`${apercus[p.id].url}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover" />
+                        ) : (
+                          <span className="flex size-full items-center justify-center text-4xl text-sourdine/60">🎬</span>
+                        )}
+                      </Link>
                       <Link href={`/projets/${p.id}`} className="flex flex-col gap-1">
                         <span className="flex items-start justify-between gap-2">
                           <span className="font-semibold">{p.title}</span>
