@@ -560,7 +560,7 @@ export async function lireTravailVoix(
 
 export type StatutRunPod =
   // « enFile » : RunPod ne l'a pas encore commencée (on peut l'annuler sans rien perdre)
-  | { etat: "en_cours"; enFile: boolean }
+  | { etat: "en_cours"; enFile: boolean; pct?: number | null; etape?: string | null }
   | {
       etat: "terminee";
       // Service tout prêt : vidéo à télécharger. Notre serveur : vidéo déjà rangée dans le stockage.
@@ -622,8 +622,16 @@ export async function lireStatut(moteur: Cible, jobId: string, serveur?: string)
     case "FAILED":
     case "TIMED_OUT":
       return { etat: "echouee", erreur: String(data.error ?? data.status).slice(0, 500) };
-    default:
-      return { etat: "en_cours", enFile: data.status === "IN_QUEUE" };
+    default: {
+      // Nouvelles du calcul (progression.py) : {etape, pct, message}
+      const p = data.status === "IN_PROGRESS" ? (data.output as { pct?: unknown; etape?: unknown } | undefined) : undefined;
+      return {
+        etat: "en_cours",
+        enFile: data.status === "IN_QUEUE",
+        pct: typeof p?.pct === "number" ? p.pct : null,
+        etape: typeof p?.etape === "string" ? p.etape : null,
+      };
+    }
   }
 }
 

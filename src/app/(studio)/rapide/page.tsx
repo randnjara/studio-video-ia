@@ -1,3 +1,4 @@
+import { videosDuPlan } from "@/lib/video-du-plan";
 import { NouveauProjet } from "@/components/nouveau-projet";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
@@ -47,20 +48,38 @@ export default async function PageRapide({
     supabase.from("workspaces").select("id, kind, owner_id"),
     supabase
       .from("takes")
-      .select("id, video_path, finished_at, created_at, scenes!takes_scene_id_fkey(duration_s, project_id, projects(title))")
+      .select("id, scene_id, moteur, video_path, finished_at, created_at, scenes!takes_scene_id_fkey(duration_s, project_id, projects(title))")
       .eq("status", "terminee")
       .not("video_path", "is", null)
       .order("finished_at", { ascending: false, nullsFirst: false })
-      .limit(5),
+      .limit(15),
   ]);
   type Prise = {
     id: string;
+    scene_id: string;
+    moteur: string;
     video_path: string;
     finished_at: string | null;
     created_at: string;
     scenes: { duration_s: number | null; project_id: string; projects: { title: string } | null } | null;
   };
-  const liste5 = ((prises ?? []) as unknown as Prise[]).filter((p) => p.scenes);
+  // Le clip du mouvement suivi de sa bouche (lip-sync) : une seule vidéo, montrée quand la bouche est faite
+  const lues = ((prises ?? []) as unknown as Prise[]).filter((p) => p.scenes);
+  const { data: bouches } = lues.length
+    ? await supabase
+        .from("takes")
+        .select("id, scene_id, moteur, status, created_at")
+        .eq("moteur", "lipsync")
+        .not("status", "in", "(echouee,annulee)")
+        .in("scene_id", [...new Set(lues.map((p) => p.scene_id))])
+    : { data: [] };
+  const etapes = new Set(
+    lues.flatMap((p) => {
+      const groupe = videosDuPlan([{ ...p, status: "terminee" }, ...(bouches ?? []).filter((b) => b.scene_id === p.scene_id)]).find((g) => g[0].id === p.id);
+      return groupe && groupe.length > 1 ? [p.id] : [];
+    }),
+  );
+  const liste5 = lues.filter((p) => !etapes.has(p.id)).slice(0, 5);
   const { data: liens } = liste5.length
     ? await supabase.storage.from("medias").createSignedUrls(liste5.map((p) => p.video_path), 60 * 60 * 3)
     : { data: [] };

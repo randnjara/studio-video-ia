@@ -797,6 +797,8 @@ export async function suivreEssais(
   essais: EssaiEnCours[],
   envoyer = true,
   etatLu?: EtatFile,
+  // Rempli au passage : où en est le calcul de chaque essai suivi (anneau de pourcentage des plans)
+  avancements?: Record<string, { pct: number | null; etape: string | null; enFile: boolean }>,
 ) {
   if (essais.length === 0) return 0;
   const etat = etatLu ?? (await lireEtatFile(supabase, projectId));
@@ -842,6 +844,7 @@ export async function suivreEssais(
         return 0;
       }
       if (statut.etat === "en_cours") {
+        if (avancements) avancements[essai.id] = { pct: statut.pct ?? null, etape: statut.etape ?? null, enFile: statut.enFile };
         // En pause : pas encore commencé chez RunPod, on le reprend pour qu'il ne parte pas
         if (statut.enFile && bloque(essai)) {
           await annulerJob(essai.moteur, essai.runpod_job_id!, serveurDe(essai));
