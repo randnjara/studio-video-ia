@@ -2,11 +2,10 @@
 
 import { CalendarDays, ChevronRight, Download, EllipsisVertical, Film, FolderOpen, Play, Scissors, Share2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { lienTelechargement } from "@/lib/telechargement";
 
-// Panneaux de la page « Créer une vidéo » autour du formulaire : étapes du dernier projet et vidéos récentes (lecture,
+// Panneau de l'accueil sous le formulaire : vidéos récentes (lecture,
 // téléchargement, partage, montage). Rien ne change dans la fabrication des vidéos.
 
 export type VideoRecente = { id: string; url: string; titre: string; date: string; duree: number; projetId: string };
@@ -21,86 +20,6 @@ const date = (iso: string) => {
   return d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" });
 };
 const temps = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
-
-// Les 5 étapes d'un projet, en raccourcis vers le dernier projet (tout est là, sans chercher)
-export function EtapesProjet({
-  projet,
-  projets = [],
-}: {
-  projet: { id: string; titre: string; plans: number; valides: number } | null;
-  projets?: { id: string; titre: string }[];
-}) {
-  const router = useRouter();
-  const base = projet ? `/projets/${projet.id}` : null;
-  const etapes = [
-    { n: 1, titre: "Infos", sous: "Photo / Scénario", href: null, actif: true },
-    { n: 2, titre: "ChatGPT / Claude", sous: "Tableau des plans", href: base && `${base}/chatgpt` },
-    { n: 3, titre: "Plans", sous: projet ? `${projet.plans} plan${projet.plans > 1 ? "s" : ""}` : "À créer", href: base && `${base}/plans` },
-    { n: 4, titre: "Clips", sous: projet ? `${projet.valides} validé${projet.valides > 1 ? "s" : ""}` : "0 validé", href: base && `${base}/clips` },
-    { n: 5, titre: "Montage", sous: "À assembler", href: base && `${base}/montage` },
-  ];
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center gap-1 overflow-x-auto pb-1">
-        {etapes.map((e, i) => {
-          const contenu = (
-            <>
-              <span
-                className={`flex size-10 shrink-0 items-center justify-center rounded-full text-lg font-bold ${
-                  e.actif ? "border-2 border-white/90 text-white" : "bg-surface-2 text-encre"
-                }`}
-              >
-                {e.n}
-              </span>
-              <span className="min-w-0 leading-tight">
-                <span className="block font-semibold whitespace-nowrap">{e.titre}</span>
-                <span className={`block text-sm whitespace-nowrap ${e.actif ? "text-white/85" : "text-sourdine"}`}>{e.sous}</span>
-              </span>
-            </>
-          );
-          const classe = `flex shrink-0 items-center gap-3 rounded-full py-2 pr-6 pl-2 transition ${
-            e.actif ? "degrade shadow-[0_6px_24px_-8px_var(--accent)] lg:pr-16" : "hover:bg-surface-2"
-          }`;
-          return (
-            <div key={e.n} className="flex shrink-0 items-center gap-1">
-              {i > 0 && <ChevronRight className="mx-1 size-5 shrink-0 text-sourdine" aria-hidden />}
-              {e.href ? (
-                <Link href={e.href} className={classe} title={projet ? `Projet « ${projet.titre} »` : undefined}>
-                  {contenu}
-                </Link>
-              ) : (
-                <div className={classe}>{contenu}</div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {projets.length > 0 && (
-        <label className="flex flex-wrap items-center gap-2 pl-2 text-sm text-sourdine">
-          Projet suivi :
-          <span className="pilule py-1">
-            <select
-              value={projet?.id ?? ""}
-              onChange={(e) => router.push(`/rapide?projet=${e.target.value}${location.search.includes("mode=projet") ? "&mode=projet" : ""}`)}
-              className="max-w-64"
-            >
-              {projets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.titre}
-                </option>
-              ))}
-            </select>
-          </span>
-          {projet && (
-            <Link href={`/projets/${projet.id}`} className="lien">
-              Ouvrir →
-            </Link>
-          )}
-        </label>
-      )}
-    </div>
-  );
-}
 
 // Menu « ⋮ » d'une vidéo récente : ouvrir le projet, télécharger, partager, monter
 function MenuVideo({ video }: { video: VideoRecente }) {
