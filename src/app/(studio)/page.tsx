@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { getClient, requireProfile } from "@/lib/session";
 import { dateCourte } from "@/lib/libelles";
@@ -48,9 +47,6 @@ export default async function Accueil({
             reprendre ou le modifier, même après un arrêt du PC.
           </p>
         </div>
-        <Link href="/rapide?mode=projet" className="bouton degrade">
-          + Nouveau projet
-        </Link>
       </div>
 
       {supprime && <p className="message-ok">Projet mis à la corbeille. Vous pouvez le restaurer en bas de la page.</p>}
