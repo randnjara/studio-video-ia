@@ -7,6 +7,8 @@ type Env = Record<string, string | undefined>;
 
 // Longueur maximale du texte « Décrivez toute la vidéo » : une longue histoire de plusieurs pages, lue en entier par Qwen
 export const HISTOIRE_MAX = 20000;
+// Vidéo de gestes longue : découpée en 12 clips au plus (2 min en clips de 10 s)
+export const SUITE_MODELE_MAX = 12;
 
 export const CLIPS_SERIE = [3, 6, 12] as const;
 

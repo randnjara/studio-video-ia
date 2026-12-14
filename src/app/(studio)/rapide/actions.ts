@@ -11,7 +11,7 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { HISTOIRE_MAX, type Longueur, type Parole, planifier } from "@/lib/serie";
+import { HISTOIRE_MAX, SUITE_MODELE_MAX, type Longueur, type Parole, planifier } from "@/lib/serie";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
 
@@ -124,7 +124,8 @@ export async function lancerClipRapide(
   projectId: string,
   // modele : une vidéo modèle a été déposée (« <projet>/mouvements/projet.mp4 ») ; ses gestes sont recopiés par VACE
   // parole : ce que la personne dit pendant l'action, avec quelle voix (lip-sync posé sur le clip d'action)
-  p: { photo: string; prompt: string; qualite: "480" | "720" | "1080"; nombre: number; duree?: number; modele?: boolean;
+  // suiteModele : vidéo modèle plus longue qu'un clip, découpée en autant de clips qui s'enchaînent (12 au plus)
+  p: { photo: string; prompt: string; qualite: "480" | "720" | "1080"; nombre: number; duree?: number; modele?: boolean; suiteModele?: number;
     // vitesse : « rapide » (4 étapes, 1 à 3 min) ou « max » (mouvement fort, bien plus lent) ; qualite 1080 : 720p agrandi
     vitesse?: "rapide" | "max"; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
 ): Promise<{ ok: true } | { erreur: string }> {
@@ -147,8 +148,10 @@ export async function lancerClipRapide(
   const serveur = await endpointDuMoteur(moteur);
   if (serveur) await mettreAJourServeur(supabase, serveur, moteur).catch(() => undefined);
 
-  // Plusieurs variantes : un plan par variante, même photo et même phrase, graines différentes
-  const nombre = Math.max(1, Math.min(4, Math.round(p.nombre) || 1));
+  // Plusieurs variantes : un plan par variante, même photo et même phrase, graines différentes. Vidéo modèle longue :
+  // un plan par part de la vidéo, enchaînés (même prise : chacun part de la dernière image du précédent)
+  const suite = p.modele ? Math.max(1, Math.min(SUITE_MODELE_MAX, Math.round(Number(p.suiteModele)) || 1)) : 1;
+  const nombre = suite > 1 ? suite : Math.max(1, Math.min(4, Math.round(p.nombre) || 1));
   const { data: plans, error } = await supabase
     .from("scenes")
     .insert(
@@ -160,13 +163,15 @@ export async function lancerClipRapide(
         // Une seule prise de 5, 8 ou 10 s (le serveur vidéo va jusqu'à 10 s)
         duration_s: [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5,
         consent_confirmed: true,
-        ...(parole ? { voiceover_text: parole } : {}),
+        ...(suite > 1 ? { plan_continu: 1 } : {}),
+        ...(parole && (suite === 1 || i === 0) ? { voiceover_text: parole } : {}),
       })),
     )
-    .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status");
+    .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id, plan_continu");
   if (error || !plans?.length) return { erreur: "Le plan n'a pas pu être créé." };
   // Avec paroles et LongCat : une seule vidéo qui parle, faite depuis la photo (pas de clip d'action avant)
-  const unePasse = Boolean(parole) && parleEnUnePasse(await endpointDuMoteur("lipsync"));
+  // (pas avec une vidéo modèle : ses gestes passent d'abord par VACE)
+  const unePasse = Boolean(parole) && !p.modele && parleEnUnePasse(await endpointDuMoteur("lipsync"));
   const dureeChoisie = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : undefined;
   if (!unePasse) {
     const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
@@ -178,7 +183,9 @@ export async function lancerClipRapide(
     if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
   }
   if (parole && p.parole) {
-    const echec = await poserParoles(supabase, profile.id, projectId, plans.map((pl) => pl.id), { ...p.parole, texte: parole }, p.qualite, dureeChoisie);
+    // Suite d'une vidéo modèle : la phrase est dite dans le premier clip
+    const parlants = suite > 1 ? plans.filter((pl) => Number(pl.position) === 1) : plans;
+    const echec = await poserParoles(supabase, profile.id, projectId, parlants.map((pl) => pl.id), { ...p.parole, texte: parole }, p.qualite, dureeChoisie);
     if (echec) return { erreur: echec };
   }
   await marquerEnProduction(supabase, projectId);
