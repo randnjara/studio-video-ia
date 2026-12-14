@@ -1,7 +1,6 @@
 import { videosDuPlan } from "@/lib/video-du-plan";
 import { NouveauProjet } from "@/components/nouveau-projet";
-import { type EspaceListe, ListeProjets, type ProjetListe } from "@/components/liste-projets";
-import { projetsFaits } from "@/lib/projets-faits";
+import type { EspaceListe } from "@/components/liste-projets";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
@@ -110,21 +109,10 @@ export default async function PageRapide({
     .filter((e) => e.kind === "equipe" || e.owner_id === profile.id)
     .sort((a, b) => (a.kind === "personnel" ? -1 : 1) - (b.kind === "personnel" ? -1 : 1));
   const enProjet = mode === "projet";
-  // « Nouveau projet » : les projets en cours (aucune vidéo terminée), à reprendre là où on les a laissés
-  let enCours: ProjetListe[] = [];
-  if (enProjet) {
-    const { data: tous } = await supabase
-      .from("projects")
-      .select("id, title, client_name, status, aspect_ratio, workspace_id, updated_at, deleted_at, scenes(count)")
-      .is("deleted_at", null)
-      .order("updated_at", { ascending: false });
-    const liste = (tous ?? []) as ProjetListe[];
-    const faits = await projetsFaits(supabase, liste.map((p) => p.id));
-    enCours = liste.filter((p) => !faits.has(p.id));
-  }
 
   return (
     <div className="flex flex-col gap-6">
+      {!enProjet && (
       <div className="flex flex-col items-center gap-5 text-center">
         <div>
           <h1 className="text-3xl font-bold tracking-tight md:text-[2.6rem]">Que souhaitez-vous créer aujourd&apos;hui ?</h1>
@@ -133,9 +121,7 @@ export default async function PageRapide({
         <div className="flex rounded-full border border-ligne bg-surface/70 p-1">
           <Link
             href="/rapide"
-            className={`flex items-center gap-2 rounded-full px-6 py-2.5 text-lg font-semibold transition ${
-              enProjet ? "text-encre/80 hover:text-encre" : "degrade shadow-[0_6px_24px_-6px_var(--accent)]"
-            }`}
+            className="degrade flex items-center gap-2 rounded-full px-6 py-2.5 text-lg font-semibold shadow-[0_6px_24px_-6px_var(--accent)] transition"
           >
             <Play className="size-5 fill-current" aria-hidden /> Créer une vidéo
           </Link>
@@ -144,12 +130,11 @@ export default async function PageRapide({
           </Link>
         </div>
       </div>
+      )}
       {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
       {enProjet ? (
-        <div className="flex flex-col gap-6">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <NouveauProjet espaces={espaces} />
-          <h2 className="text-xl font-bold">Projets en cours</h2>
-          <ListeProjets projets={enCours} espaces={espaces} vide="Aucun projet en cours ici." />
         </div>
       ) : (
         <CreationRapide
@@ -158,7 +143,7 @@ export default async function PageRapide({
           episodes={(episodes ?? []) as { id: string; title: string }[]}
         />
       )}
-      <VideosRecentes videos={toutes} />
+      {!enProjet && <VideosRecentes videos={toutes} />}
     </div>
   );
 }

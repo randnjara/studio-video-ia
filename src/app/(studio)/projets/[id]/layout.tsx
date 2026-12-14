@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EtapesProjet, type Etape } from "@/components/etapes-projet";
-import { MenuActif } from "@/components/menu-actif";
 import { STATUTS_PROJET, couleurStatut } from "@/lib/libelles";
-import { projetsFaits } from "@/lib/projets-faits";
 import { getClient, requireProfile } from "@/lib/session";
 
 // Cadre commun aux pages d'un projet : titre et les 5 étapes Infos → ChatGPT → Plans → Clips → Montage
@@ -31,9 +29,6 @@ export default async function CadreProjet({
     supabase.from("film_refs").select("id", { count: "exact", head: true }).eq("project_id", id).eq("genre", "personnage"),
   ]);
   if (!projet) notFound();
-  // En cours (aucune vidéo terminée) : sous « Nouveau projet » ; sinon sous « Projets »
-  const fini = (await projetsFaits(supabase, [id])).has(id);
-  const retour = fini ? { href: "/", texte: "← Tous les projets" } : { href: "/rapide?mode=projet", texte: "← Projets en cours" };
 
   const plans = scenes ?? [];
   const avecPhoto = plans.filter((p) => p.image_path).length;
@@ -84,9 +79,8 @@ export default async function CadreProjet({
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <MenuActif href={fini ? "/" : "/rapide?mode=projet"} />
-        <Link href={retour.href} className="lien text-sm">
-          {retour.texte}
+        <Link href="/" className="lien text-sm">
+          ← Tous les projets
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-bold tracking-tight">{projet.title}</h1>
