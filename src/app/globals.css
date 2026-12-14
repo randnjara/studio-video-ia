@@ -23,21 +23,21 @@
 }
 
 [data-theme="dark"] {
-  --encre: #ecebff;
-  --sourdine: #a7a3cf;
-  --ligne: #2e2763;
-  --fond: #0c0a24;
-  --surface: #16123a;
-  --surface-2: #221c52;
-  --accent: #7c5cff;
-  --accent-2: #b15cff;
+  --encre: #f1efff;
+  --sourdine: #a9a4d4;
+  --ligne: #2a2460;
+  --fond: #0a0920;
+  --surface: #120f30;
+  --surface-2: #1c1848;
+  --accent: #7c4dff;
+  --accent-2: #b44dff;
   --accent-texte: #ffffff;
-  --accent-doux: #2a2170;
+  --accent-doux: #2a1f6e;
   --succes: #22c55e;
-  --succes-doux: #052e1a;
+  --succes-doux: #062a19;
   --alerte: #f87171;
   --alerte-doux: #3b0d1d;
-  --ombre: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 30px rgb(10 5 40 / 0.45);
+  --ombre: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 40px rgb(8 4 40 / 0.55);
   color-scheme: dark;
 }
 
@@ -60,7 +60,9 @@
 
 body {
   background: var(--fond);
-  background-image: radial-gradient(1200px 600px at 70% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent);
+  background-image:
+    radial-gradient(900px 420px at 62% -8%, color-mix(in srgb, var(--accent) 26%, transparent), transparent),
+    radial-gradient(700px 380px at 100% 0%, color-mix(in srgb, var(--accent-2) 16%, transparent), transparent);
   background-attachment: fixed;
   color: var(--encre);
 }
@@ -110,4 +112,20 @@ body {
 .degrade {
   background-image: linear-gradient(90deg, var(--accent), var(--accent-2));
   color: #fff;
+}
+
+/* Puce de réglage (« Genre : Auto ▾ ») : un menu déroulant habillé en pilule */
+.pilule {
+  @apply inline-flex items-center gap-1.5 rounded-full border border-ligne bg-surface-2/60 px-3 py-1.5 text-sm text-encre transition hover:border-accent focus-within:border-accent;
+}
+.pilule select {
+  @apply cursor-pointer appearance-none bg-transparent pr-4 font-medium outline-none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 5px center, right 1px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+.pilule select option {
+  background: var(--surface);
+  color: var(--encre);
 }

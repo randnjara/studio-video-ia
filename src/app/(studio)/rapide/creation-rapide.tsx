@@ -1,5 +1,25 @@
 "use client";
 
+import {
+  Camera,
+  Clapperboard,
+  Clock,
+  CloudUpload,
+  CornerDownRight,
+  FileText,
+  Gauge,
+  ImageIcon,
+  Layers,
+  type LucideIcon,
+  Monitor,
+  MonitorPlay,
+  Play,
+  Settings,
+  Sparkles,
+  SquarePen,
+  Star,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
@@ -57,6 +77,49 @@ function Puces<T extends string>({
     </div>
   );
 }
+
+// Réglage en pilule (« ⭐ Genre : Auto ▾ ») : un menu déroulant compact
+function Pilule<T extends string>({
+  Icone,
+  titre,
+  options,
+  valeur,
+  choisir,
+}: {
+  Icone: LucideIcon;
+  titre: string;
+  options: readonly { id: T; libelle: string }[];
+  valeur: T;
+  choisir: (v: T) => void;
+}) {
+  return (
+    <label className="pilule">
+      <Icone className="size-4 shrink-0 text-accent" aria-hidden />
+      <span className="whitespace-nowrap">{titre} :</span>
+      <select value={valeur} onChange={(e) => choisir(e.target.value as T)} className="max-w-56">
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.libelle}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+// Cartes « Choisissez un style de vidéo » : un clic choisit le genre (dégradé et icône du genre)
+const STYLES = ["action", "drame", "publicite", "temoignage", "vlog", "explication", "histoire", "mariage", "clip"] as const satisfies readonly (typeof LISTE_GENRES)[number][];
+const FONDS: Record<(typeof LISTE_GENRES)[number], string> = {
+  action: "from-orange-700 to-stone-900",
+  drame: "from-rose-800 to-slate-900",
+  publicite: "from-violet-700 to-indigo-950",
+  temoignage: "from-amber-600 to-stone-800",
+  vlog: "from-sky-500 to-teal-800",
+  explication: "from-blue-600 to-slate-900",
+  histoire: "from-amber-800 to-zinc-900",
+  mariage: "from-pink-400 to-rose-900",
+  clip: "from-fuchsia-600 to-purple-950",
+};
 
 // Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
 // 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
@@ -211,230 +274,300 @@ export function CreationRapide({
     }
   }
 
+  // Une image (photo de départ) ou une vidéo (gestes recopiés), par le même dépôt
+  const choisirFichier = (f: File | null | undefined) => {
+    if (!f) return;
+    if (f.type.startsWith("image/")) return choisirPhoto(f);
+    if (!f.type.startsWith("video/")) return;
+    if (f.size > MODELE_MAX_MO * 1024 * 1024) return setErreur(`Vidéo modèle trop lourde (${MODELE_MAX_MO} Mo au plus).`);
+    setModele(f);
+    setApercuModele(URL.createObjectURL(f));
+    dureeVideo(f).then(setDureeModele);
+  };
+  const retirerModele = () => (setModele(null), setApercuModele(null), setDureeModele(0));
+  const zoneTexte = useRef<HTMLTextAreaElement>(null);
+  const zoneReglages = useRef<HTMLDivElement>(null);
+  const zoneStyles = useRef<HTMLElement>(null);
+  const rail = [
+    { Icone: ImageIcon, titre: "Photo ou vidéo de départ", agir: () => entree.current?.click(), actif: true },
+    { Icone: FileText, titre: "Scénario", agir: () => zoneTexte.current?.focus() },
+    { Icone: Layers, titre: "Styles de vidéo", agir: () => zoneStyles.current?.scrollIntoView({ behavior: "smooth", block: "center" }) },
+    { Icone: Settings, titre: "Paramètres", agir: () => zoneReglages.current?.scrollIntoView({ behavior: "smooth", block: "center" }) },
+  ];
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="carte flex flex-col gap-4">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <span aria-hidden className="text-accent">✦</span> Paramètres de votre vidéo
-        </h2>
-        {entete}
-        <div
-          className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-ligne bg-surface-2/40 p-3 transition focus-within:border-accent hover:border-accent"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            choisirPhoto(e.dataTransfer.files?.[0]);
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => entree.current?.click()}
-            className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-ligne text-3xl text-sourdine hover:border-accent"
-            title="Ajouter la photo de départ"
-          >
-            {apercu ? <img src={apercu} alt="Photo de départ" className="size-full object-cover" /> : "+"}
-          </button>
-          <button
-            type="button"
-            onClick={() => (modele ? (setModele(null), setApercuModele(null), setDureeModele(0)) : entreeModele.current?.click())}
-            className={`flex size-24 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border-2 border-dashed text-center text-xs ${
-              modele ? "border-accent" : "border-ligne text-sourdine hover:border-accent"
-            }`}
-            title={modele ? "Retirer la vidéo modèle" : "Facultatif : une vidéo dont les gestes seront recopiés"}
-          >
-            {apercuModele ? (
-              <video src={apercuModele} muted autoPlay loop playsInline className="size-full object-cover" />
-            ) : (
-              <>
-                <span className="text-2xl">🎬</span>
-                Gestes d&apos;une vidéo
-              </>
-            )}
-          </button>
-          <input
-            ref={entreeModele}
-            type="file"
-            accept="video/mp4,video/quicktime,video/webm"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (!f || !f.type.startsWith("video/")) return;
-              if (f.size > MODELE_MAX_MO * 1024 * 1024) return setErreur(`Vidéo modèle trop lourde (${MODELE_MAX_MO} Mo au plus).`);
-              setModele(f);
-              setApercuModele(URL.createObjectURL(f));
-              dureeVideo(f).then(setDureeModele);
-            }}
-          />
-          <input
-            ref={entree}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => choisirPhoto(e.target.files?.[0])}
-          />
-          <div className="min-w-40 flex-1">
-            <p className="font-semibold">Glissez-déposez une image</p>
-            <p className="text-sm text-sourdine">ou cliquez pour parcourir</p>
-            <p className="text-xs text-sourdine">Formats : JPG, PNG · vidéo de gestes : MP4 · {MODELE_MAX_MO} Mo au plus</p>
-          </div>
-          <button type="button" onClick={() => entree.current?.click()} className="bouton degrade px-5">
-            {apercu ? "Changer la photo" : "Ajouter une photo"} →
-          </button>
+    <div className="flex flex-col gap-6">
+      <div className="carte flex gap-5 p-3 md:p-4">
+        <div className="hidden shrink-0 flex-col gap-3 border-r border-ligne pr-4 md:flex">
+          {rail.map(({ Icone, titre, agir, actif }) => (
+            <button
+              key={titre}
+              type="button"
+              onClick={agir}
+              title={titre}
+              aria-label={titre}
+              className={`flex size-14 items-center justify-center rounded-2xl transition ${
+                actif ? "degrade shadow-[0_6px_24px_-8px_var(--accent)]" : "text-encre/80 hover:bg-surface-2 hover:text-encre"
+              }`}
+            >
+              <Icone className="size-6" />
+            </button>
+          ))}
         </div>
-        <div className="flex">
-          <textarea
-            value={texte}
-            onChange={(e) => setTexte(e.target.value)}
-            rows={4}
-            maxLength={HISTOIRE_MAX}
-            placeholder={`Décrivez toute la vidéo en un seul texte (malagasy, français ou anglais) : ce qui se passe, dans l'ordre, et ce que disent les personnes entre guillemets. Ex. : Un homme et une femme se disputent près d'une cascade. La femme dit : « Tsy ho resinao aho ! » L'homme répond : « Andao hojerentsika ! » Puis ils se battent et finissent par se sourire.`}
-            className="champ min-h-28 flex-1 resize-y text-base"
-          />
-        </div>
-        {paroles.length > 0 && (
-          <div className="flex flex-col gap-2 rounded-xl bg-surface-2/50 p-3 text-sm">
-            <p className="font-semibold">🗣 Paroles repérées (voix et bouches faites d&apos;office)</p>
-            {paroles.map((x, i) => (
-              <p key={i}>
-                <span className="font-semibold">{x.qui === "femme" ? "👩 Femme" : "👨 Homme"} :</span> {x.texte}
-              </p>
-            ))}
-            {new Set(paroles.map((x) => x.qui)).size > 1 && (
-              <Puces
-                titre="L'homme est à"
-                options={[
-                  { id: "gauche", libelle: "gauche" },
-                  { id: "droite", libelle: "droite" },
-                ]}
-                valeur={hommeA}
-                choisir={setHommeA}
-              />
-            )}
-          </div>
-        )}
-        <div className="flex flex-col gap-3 border-t border-ligne pt-4">
-          <Puces titre="🎬 Genre" options={optionsGenre} valeur={genre} choisir={setGenre} />
-          <Puces titre="🎥 Caméra" options={CAMERAS} valeur={camera} choisir={setCamera} />
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-x-6">
-            <div className="flex flex-col gap-3">
-              <Puces
-                titre="Vitesse"
-                options={[
-                  { id: "rapide", libelle: "⚡ Rapide" },
-                  { id: "max", libelle: "🎯 Mouvement max (lent)" },
-                ]}
-                valeur={vitesse}
-                choisir={setVitesse}
-              />
-              <Puces titre="Format" options={FORMATS} valeur={format} choisir={setFormat} />
+        <div className="flex min-w-0 flex-1 flex-col gap-5">
+          {entete}
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            <div
+              className="relative flex min-h-36 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-ligne bg-surface-2/30 p-4 text-center transition hover:border-accent"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                choisirFichier(e.dataTransfer.files?.[0]);
+              }}
+            >
+              {apercu || apercuModele ? (
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {apercu && (
+                    <button type="button" onClick={() => entree.current?.click()} className="relative size-28 overflow-hidden rounded-xl" title="Changer la photo">
+                      <img src={apercu} alt="Photo de départ" className="size-full object-cover" />
+                      <span className="absolute inset-x-0 bottom-0 bg-black/60 py-0.5 text-xs text-white">Photo</span>
+                    </button>
+                  )}
+                  {apercuModele && (
+                    <div className="relative size-28 overflow-hidden rounded-xl border-2 border-accent">
+                      <video src={apercuModele} muted autoPlay loop playsInline className="size-full object-cover" />
+                      <span className="absolute inset-x-0 bottom-0 bg-black/60 py-0.5 text-xs text-white">Gestes</span>
+                      <button type="button" onClick={retirerModele} className="absolute top-1 right-1 rounded-full bg-black/70 p-0.5 text-white" aria-label="Retirer la vidéo de gestes">
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-2">
+                    <button type="button" onClick={() => entree.current?.click()} className="bouton-discret px-3 py-1.5 text-sm">
+                      {apercu ? "Changer la photo" : "Ajouter la photo"}
+                    </button>
+                    {!modele && (
+                      <button type="button" onClick={() => entreeModele.current?.click()} className="bouton-discret px-3 py-1.5 text-sm" title="Facultatif : une vidéo dont les gestes seront recopiés">
+                        + Gestes d&apos;une vidéo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <button type="button" onClick={() => entree.current?.click()} className="flex w-full items-center justify-center gap-6">
+                  <span className="flex flex-col items-center gap-2">
+                    <CloudUpload className="size-11 text-accent" aria-hidden />
+                    <span className="text-lg font-semibold">Ajouter une image ou une vidéo</span>
+                    <span className="text-sm text-encre/75">Glissez-déposez ou cliquez pour parcourir</span>
+                  </span>
+                  <span className="degrade hidden size-20 shrink-0 -rotate-6 items-center justify-center rounded-2xl shadow-[0_8px_30px_-8px_var(--accent)] sm:flex" aria-hidden>
+                    <ImageIcon className="size-10" />
+                  </span>
+                </button>
+              )}
+              <p className="text-xs text-sourdine">Image : JPG, PNG · vidéo de gestes (facultative) : MP4, {MODELE_MAX_MO} Mo au plus</p>
+              <input ref={entree} type="file" accept="image/*,video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
+              <input ref={entreeModele} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
             </div>
-            <div className="flex flex-col gap-3 lg:border-l lg:border-ligne lg:pl-6">
-              <label className="flex items-center gap-2">
-                <span className="w-28 shrink-0 text-sm font-semibold">Durée</span>
-                <select value={duree} onChange={(e) => setDuree(e.target.value as "5" | "8" | "10")} className="champ max-w-52 rounded-full py-1.5 text-sm">
-                  <option value="5">🕒 5 s</option>
-                  <option value="8">🕒 8 s</option>
-                  <option value="10">🕒 10 s</option>
-                </select>
+            <div className="flex flex-col gap-2 rounded-2xl border border-ligne bg-surface-2/30 p-4">
+              <label htmlFor="scenario" className="flex items-center gap-2 text-lg font-semibold">
+                <SquarePen className="size-5" aria-hidden /> Scénario / Description
               </label>
-              <Puces
-                titre="Résolution"
-                options={[
-                  { id: "480", libelle: "480p" },
-                  { id: "720", libelle: "720p" },
-                  { id: "1080", libelle: "1080p" },
-                ]}
-                valeur={qualite}
-                choisir={setQualite}
-              />
-              <p className="text-xs text-sourdine">
-                ≈ {tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo
-              </p>
+              <div className="relative flex flex-1">
+                <textarea
+                  id="scenario"
+                  ref={zoneTexte}
+                  value={texte}
+                  onChange={(e) => setTexte(e.target.value)}
+                  rows={3}
+                  maxLength={HISTOIRE_MAX}
+                  placeholder={`Décrivez toute la vidéo en un seul texte (malagasy, français ou anglais) : ce qui se passe, dans l'ordre, et ce que disent les personnes entre guillemets. Ex. : Un homme et une femme se disputent près d'une cascade. La femme dit : « Tsy ho resinao aho ! » L'homme répond : « Andao hojerentsika ! » Puis ils se battent et finissent par se sourire.`}
+                  className="champ min-h-24 flex-1 resize-y rounded-xl pb-7 text-base"
+                />
+                <span className="pointer-events-none absolute right-3 bottom-2 text-sm text-sourdine">
+                  {texte.length} / {HISTOIRE_MAX}
+                </span>
+              </div>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Puces
-              titre="Vidéos"
+          {paroles.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-xl bg-surface-2/50 p-3 text-sm">
+              <p className="font-semibold">🗣 Paroles repérées (voix et bouches faites d&apos;office)</p>
+              {paroles.map((x, i) => (
+                <p key={i}>
+                  <span className="font-semibold">{x.qui === "femme" ? "👩 Femme" : "👨 Homme"} :</span> {x.texte}
+                </p>
+              ))}
+              {new Set(paroles.map((x) => x.qui)).size > 1 && (
+                <Puces
+                  titre="L'homme est à"
+                  options={[
+                    { id: "gauche", libelle: "gauche" },
+                    { id: "droite", libelle: "droite" },
+                  ]}
+                  valeur={hommeA}
+                  choisir={setHommeA}
+                />
+              )}
+            </div>
+          )}
+          <div ref={zoneReglages} className="flex flex-wrap items-center gap-2 rounded-2xl border border-ligne bg-surface-2/20 p-3">
+            <span className="mr-1 flex items-center gap-2 font-semibold">
+              <Settings className="size-5 text-sourdine" aria-hidden /> Paramètres :
+            </span>
+            <Pilule Icone={Star} titre="Genre" valeur={genre} choisir={setGenre} options={optionsGenre} />
+            <Pilule Icone={Camera} titre="Caméra" valeur={camera} choisir={setCamera} options={CAMERAS} />
+            <Pilule
+              Icone={Gauge}
+              titre="Vitesse"
+              valeur={vitesse}
+              choisir={setVitesse}
               options={[
-                { id: "auto", libelle: "✨ Auto" },
-                { id: "1", libelle: "1" },
-                { id: "3", libelle: "3 enchaînées" },
-                { id: "6", libelle: "6 enchaînées" },
-                { id: "12", libelle: "12 enchaînées" },
+                { id: "rapide", libelle: "Rapide" },
+                { id: "max", libelle: "Mouvement max (lent)" },
               ]}
-              valeur={modele ? "1" : longueur}
-              choisir={setLongueur}
             />
-            {!modele && episodes.length > 0 && (
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-xs font-semibold text-sourdine">Départ</span>
-                <select value={suiteDe} onChange={(e) => setSuiteDe(e.target.value)} className="champ max-w-64 py-1 text-sm">
-                  <option value="">La photo (nouvel épisode)</option>
-                  {episodes.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      Suite de : {e.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <Pilule Icone={Monitor} titre="Format" valeur={format} choisir={setFormat} options={FORMATS} />
+            <Pilule
+              Icone={MonitorPlay}
+              titre="Résolution"
+              valeur={qualite}
+              choisir={setQualite}
+              options={[
+                { id: "480", libelle: "480p" },
+                { id: "720", libelle: "720p" },
+                { id: "1080", libelle: "1080p" },
+              ]}
+            />
+            <Pilule
+              Icone={Clock}
+              titre="Durée"
+              valeur={duree}
+              choisir={setDuree}
+              options={[
+                { id: "5", libelle: "5 s" },
+                { id: "8", libelle: "8 s" },
+                { id: "10", libelle: "10 s" },
+              ]}
+            />
+            {!modele && (
+              <Pilule
+                Icone={Clapperboard}
+                titre="Vidéos"
+                valeur={longueur}
+                choisir={setLongueur}
+                options={[
+                  { id: "auto", libelle: "Auto" },
+                  { id: "1", libelle: "1" },
+                  { id: "3", libelle: "3 enchaînées" },
+                  { id: "6", libelle: "6 enchaînées" },
+                  { id: "12", libelle: "12 enchaînées" },
+                ]}
+              />
             )}
+            {!modele && episodes.length > 0 && (
+              <Pilule
+                Icone={CornerDownRight}
+                titre="Départ"
+                valeur={suiteDe}
+                choisir={setSuiteDe}
+                options={[{ id: "", libelle: "La photo (nouvel épisode)" }, ...episodes.map((e) => ({ id: e.id, libelle: `Suite de : ${e.title}` }))]}
+              />
+            )}
+            <span className="text-xs text-sourdine">≈ {tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo</span>
+            <button
+              type="button"
+              onClick={creer}
+              disabled={!pret}
+              className="bouton degrade ml-auto rounded-full px-7 py-3 text-lg shadow-[0_8px_30px_-8px_var(--accent)] disabled:opacity-40"
+            >
+              <Sparkles className="size-5" aria-hidden /> {etape ?? "Créer ma vidéo"} {!etape && <Play className="size-5 fill-white" aria-hidden />}
+            </button>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ligne pt-3">
           <label className="flex items-center gap-2 text-sm text-sourdine">
             <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
             J&apos;ai le droit d&apos;utiliser cette photo et l&apos;accord des personnes visibles.
           </label>
-          <button type="button" onClick={creer} disabled={!pret} className="bouton degrade px-8 py-3 text-lg disabled:opacity-40">
-            {etape ?? "Créer ma vidéo ▶"}
-          </button>
         </div>
       </div>
-      {erreur && <p className="text-sm text-alerte">{erreur}</p>}
-      <p className="text-xs text-sourdine">
-        Un seul texte suffit : l&apos;IA du PC choisit {longueur === "auto" ? "le nombre de vidéos" : `${longueur} vidéo${longueur === "1" ? "" : "s"}`} de{" "}
-        {secondesClip} s, écrit les gestes de chacune et répartit les paroles. Chaque vidéo part de la dernière image de la
-        précédente, sans coupure ; les voix (homme ou femme) et les bouches (lip-sync) sont faites d&apos;office. Les vidéos
-        se font l&apos;une après l&apos;autre (≈ {tempsEstime(qualite, secondesClip, vitesse, false)} chacune
-        {paroles.length ? ", plus quelques minutes pour les paroles" : ""}).
-        {suiteDe ? " Épisode suivant : il part de la dernière image de l'épisode choisi." : ""}
-      </p>
-      {modele && (
+      <div className="flex flex-col gap-2 px-1">
+        {erreur && <p className="text-sm text-alerte">{erreur}</p>}
         <p className="text-xs text-sourdine">
-          Contrôle du mouvement : les personnes de la photo refont tous les gestes de la vidéo modèle
-          {clipsDuModele > 1
-            ? ` (${Math.round(dureeModele)} s → ${clipsDuModele} clips de ${secondesClip} s qui s'enchaînent${dureeModele > SUITE_MODELE_MAX * secondesClip ? `, les ${SUITE_MODELE_MAX * secondesClip} premières secondes` : ""})`
-            : ` (les ${secondesClip} premières secondes)`}{" "}
-          (moteur Visage fidèle, 480p). Filmez-la au téléphone, cadrée comme la photo, corps entiers visibles ; pour un
-          combat, deux personnes qui miment l&apos;échange lentement et clairement suffisent.
+          Un seul texte suffit : l&apos;IA du PC choisit {longueur === "auto" ? "le nombre de vidéos" : `${longueur} vidéo${longueur === "1" ? "" : "s"}`} de{" "}
+          {secondesClip} s, écrit les gestes de chacune et répartit les paroles. Chaque vidéo part de la dernière image de la
+          précédente, sans coupure ; les voix (homme ou femme) et les bouches (lip-sync) sont faites d&apos;office. Les vidéos
+          se font l&apos;une après l&apos;autre (≈ {tempsEstime(qualite, secondesClip, vitesse, false)} chacune
+          {paroles.length ? ", plus quelques minutes pour les paroles" : ""}).
+          {suiteDe ? " Épisode suivant : il part de la dernière image de l'épisode choisi." : ""}
         </p>
-      )}
-      {secondesClip > 5 && (
-        <p className="text-xs text-sourdine">
-          Vidéo de {secondesClip} s en une seule prise : calcul environ {secondesClip === 8 ? "2" : "3"} fois plus long qu&apos;une
-          vidéo de 5 s. Décrivez les actions dans l&apos;ordre où elles se passent.
-        </p>
-      )}
-      {vitesse === "max" && (
-        <p className="text-xs text-sourdine">
-          Mouvement max : 20 étapes au lieu de 4, environ 6 fois plus long. À garder pour la version finale d&apos;un plan
-          dont le mouvement rapide ne suffit pas ; pour essayer des idées, restez en ⚡ Rapide.
-        </p>
-      )}
-      {qualite === "1080" && (
-        <p className="text-xs text-sourdine">1080p : le clip est fait en 720p puis agrandi et affiné (Real-ESRGAN).</p>
-      )}
-      {(genreVu === "action" || genreVu === "clip") && (
-        <p className="text-xs text-sourdine">
-          Pour un combat, une photo où les deux corps sont entiers donne le meilleur résultat.
-        </p>
-      )}
-      {prompt && (
-        <details className="text-xs text-sourdine">
-          <summary className="cursor-pointer">Texte envoyé au modèle</summary>
-          <p className="mt-1">{prompt}</p>
-        </details>
-      )}
+        {modele && (
+          <p className="text-xs text-sourdine">
+            Contrôle du mouvement : les personnes de la photo refont tous les gestes de la vidéo modèle
+            {clipsDuModele > 1
+              ? ` (${Math.round(dureeModele)} s → ${clipsDuModele} clips de ${secondesClip} s qui s'enchaînent${dureeModele > SUITE_MODELE_MAX * secondesClip ? `, les ${SUITE_MODELE_MAX * secondesClip} premières secondes` : ""})`
+              : ` (les ${secondesClip} premières secondes)`}{" "}
+            (moteur Visage fidèle, 480p). Filmez-la au téléphone, cadrée comme la photo, corps entiers visibles ; pour un
+            combat, deux personnes qui miment l&apos;échange lentement et clairement suffisent.
+          </p>
+        )}
+        {secondesClip > 5 && (
+          <p className="text-xs text-sourdine">
+            Vidéo de {secondesClip} s en une seule prise : calcul environ {secondesClip === 8 ? "2" : "3"} fois plus long qu&apos;une
+            vidéo de 5 s. Décrivez les actions dans l&apos;ordre où elles se passent.
+          </p>
+        )}
+        {vitesse === "max" && (
+          <p className="text-xs text-sourdine">
+            Mouvement max : 20 étapes au lieu de 4, environ 6 fois plus long. À garder pour la version finale d&apos;un plan
+            dont le mouvement rapide ne suffit pas ; pour essayer des idées, restez en ⚡ Rapide.
+          </p>
+        )}
+        {qualite === "1080" && (
+          <p className="text-xs text-sourdine">1080p : le clip est fait en 720p puis agrandi et affiné (Real-ESRGAN).</p>
+        )}
+        {(genreVu === "action" || genreVu === "clip") && (
+          <p className="text-xs text-sourdine">
+            Pour un combat, une photo où les deux corps sont entiers donne le meilleur résultat.
+          </p>
+        )}
+        {prompt && (
+          <details className="text-xs text-sourdine">
+            <summary className="cursor-pointer">Texte envoyé au modèle</summary>
+            <p className="mt-1">{prompt}</p>
+          </details>
+        )}
+      </div>
+      <section ref={zoneStyles} className="flex flex-col gap-3">
+        <h2 className="flex items-center gap-2 text-xl font-bold">
+          <Sparkles className="size-6 text-accent" aria-hidden /> Choisissez un style de vidéo
+        </h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-9">
+          {STYLES.map((g) => {
+            const choisi = genre === g;
+            return (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setGenre(choisi ? "auto" : g)}
+                className={`group relative aspect-[4/3] overflow-hidden rounded-2xl border text-left transition ${
+                  choisi ? "border-accent ring-2 ring-accent" : "border-ligne hover:border-accent"
+                }`}
+                title={choisi ? "Revenir au genre automatique" : `Style ${GENRES[g].libelle}`}
+              >
+                <span className={`absolute inset-0 bg-gradient-to-br ${FONDS[g]}`} aria-hidden />
+                <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" aria-hidden />
+                <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 p-2.5 text-sm leading-tight font-semibold text-white">
+                  <span className="text-lg" aria-hidden>
+                    {GENRES[g].icone}
+                  </span>
+                  {GENRES[g].libelle}
+                </span>
+                {choisi && <span className="degrade absolute top-2 right-2 rounded-full px-2 py-0.5 text-xs font-bold">Choisi</span>}
+              </button>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

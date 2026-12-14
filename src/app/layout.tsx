@@ -11,8 +11,8 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-// Applique le thème avant l'affichage, pour éviter un flash blanc en mode sombre
-const scriptTheme = `try{var t=localStorage.getItem("theme");if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t}catch(e){}`;
+// Applique le thème avant l'affichage (sombre par défaut, sauf thème clair choisi), pour éviter un flash blanc
+const scriptTheme = `try{var t=localStorage.getItem("theme");if(t!=="light"&&t!=="dark")t="dark";document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="dark"}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
