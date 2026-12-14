@@ -3,11 +3,11 @@
 import { lireCategorie } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type Transcription, promptPreparation, tableauARemplir } from "@/lib/preparation";
-import { remplirParClaude } from "@/lib/remplissage-ia";
+import { remplirParIA } from "@/lib/remplissage-ia";
 import { requireProfile } from "@/lib/session";
 
 // « ✨ Remplir le tableau automatiquement » : la même consigne que le copier-coller (répliques audio comprises), envoyée à
-// Claude ; le CSV rendu revient dans l'aperçu de l'import
+// l'IA du PC (Qwen, gratuit) ; le CSV rendu revient dans l'aperçu de l'import
 export async function remplirTableauAuto(projectId: string) {
   const { supabase, profile } = await requireProfile();
   const [{ data: projet }, { data: refs }, { data: versions }] = await Promise.all([
@@ -36,7 +36,7 @@ export async function remplirTableauAuto(projectId: string) {
     refs: refs ?? [],
     transcription,
   });
-  const r = await remplirParClaude(consigne, tableauARemplir(transcription));
+  const r = await remplirParIA(consigne, tableauARemplir(transcription));
   await journaliser(supabase, profile.id, "remplissage-ia", "projet", projectId, { ok: !("erreur" in r), audio: Boolean(transcription) });
   return r;
 }

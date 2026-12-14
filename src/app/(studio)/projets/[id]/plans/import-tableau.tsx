@@ -186,7 +186,7 @@ function convertir(lignes: string[][], personnage: string): { plans: LigneTablea
 }
 
 // « audio » : flux audio d'abord. Le tableau doit garder numero, debut, fin, duree et voix des répliques audio (vérifiés
-// et remis à leur valeur à l'import). « remplir » : remplissage automatique par Claude (clé ANTHROPIC_API_KEY présente).
+// et remis à leur valeur à l'import). « remplir » : remplissage automatique par l'IA du PC (Qwen, gratuit).
 export function ImportTableau({
   projectId,
   personnageParDefaut = "",
@@ -241,9 +241,9 @@ export function ImportTableau({
             }}
           >
             {remplissage === "encours" && <Roue />}
-            {remplissage === "encours" ? "Claude remplit le tableau (plusieurs minutes)…" : "✨ Remplir le tableau automatiquement"}
+            {remplissage === "encours" ? "L'IA du PC remplit le tableau (plusieurs minutes)…" : "✨ Remplir le tableau automatiquement"}
           </button>
-          <span className="text-xs text-sourdine">Sans copier-coller : Claude reçoit la consigne et rend le tableau, à relire avant de créer les plans.</span>
+          <span className="text-xs text-sourdine">Sans copier-coller et gratuit : l'IA du PC (Qwen) reçoit la consigne et rend le tableau, à relire avant de créer les plans. Pas pendant qu'une vidéo se calcule.</span>
         </div>
       )}
       <input
