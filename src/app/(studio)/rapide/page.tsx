@@ -4,7 +4,7 @@ import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
 import { lireFilm } from "@/lib/film";
-import { EtapesProjet, type VideoRecente, VideosRecentes } from "./panneaux";
+import { type VideoRecente, VideosRecentes } from "./panneaux";
 import Link from "next/link";
 import { Film, Play } from "lucide-react";
 
@@ -14,13 +14,13 @@ const ERREURS: Record<string, string> = {
 };
 
 // « Créer une vidéo » : un seul formulaire, un seul prompt (gestes, nombre de vidéos, paroles, voix, lip-sync), et les
-// étapes d'un projet en raccourcis. « ?mode=projet » (depuis « Mes projets ») : projet manuel, plan par plan.
+// vidéos récentes. « ?mode=projet » (depuis « Mes projets ») : projet manuel, plan par plan.
 export default async function PageRapide({
   searchParams,
 }: {
-  searchParams: Promise<{ mode?: string; projet?: string; erreur?: string }>;
+  searchParams: Promise<{ mode?: string; erreur?: string }>;
 }) {
-  const { mode, projet: projetChoisi, erreur } = await searchParams;
+  const { mode, erreur } = await searchParams;
   const { supabase, profile } = await requireProfile();
   // Paroles (lip-sync) : les voix du studio, et si le serveur lip-sync existe
   const [{ data: voix }, lipsync] = await Promise.all([
@@ -39,11 +39,11 @@ export default async function PageRapide({
   const naturelle = (v: { reglages?: unknown }) => Boolean((v.reglages as { naturelle?: boolean } | null)?.naturelle);
   const liste = [...(voix ?? [])].sort((a, b) => Number(naturelle(b)) - Number(naturelle(a)));
 
-  // Dernier projet (raccourcis vers ses étapes) et dernières vidéos terminées (aperçu, vidéos récentes)
+  // Derniers projets (leurs films finis) et dernières vidéos terminées (vidéos récentes)
   const [{ data: projetsListe }, { data: espacesBruts }, { data: prises }] = await Promise.all([
     supabase
       .from("projects")
-      .select("id, title, scenes!scenes_project_id_fkey(id, validated_take_id)")
+      .select("id, title")
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .limit(40),
@@ -104,17 +104,10 @@ export default async function PageRapide({
     f ? [{ id: `film-${recents[i].id}`, url: f.url, titre: `🎬 ${recents[i].title}`, date: f.date, duree: 0, projetId: recents[i].id as string }] : [],
   );
   const toutes = [...films, ...videos].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-  const dernier = (projetsListe ?? []).find((p) => p.id === projetChoisi) ?? projetsListe?.[0] ?? null;
   const espaces = ((espacesBruts ?? []) as { id: string; kind: "personnel" | "equipe"; owner_id: string | null }[])
     .filter((e) => e.kind === "equipe" || e.owner_id === profile.id)
     .sort((a, b) => (a.kind === "personnel" ? -1 : 1) - (b.kind === "personnel" ? -1 : 1));
   const enProjet = mode === "projet";
-  const scenes = ((dernier as { scenes?: { validated_take_id: string | null }[] } | null)?.scenes ?? []);
-  const projet = dernier
-    ? { id: dernier.id as string, titre: String(dernier.title), plans: scenes.length, valides: scenes.filter((s) => s.validated_take_id).length }
-    : null;
-
-  const etapesProjet = <EtapesProjet projet={projet} projets={(projetsListe ?? []).map((p) => ({ id: p.id as string, titre: String(p.title) }))} />;
 
   return (
     <div className="flex flex-col gap-6">
@@ -140,7 +133,6 @@ export default async function PageRapide({
       {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
       {enProjet ? (
         <div className="flex flex-col gap-6">
-          <div className="carte">{etapesProjet}</div>
           <NouveauProjet espaces={espaces} />
         </div>
       ) : (
@@ -148,7 +140,6 @@ export default async function PageRapide({
           voix={liste.map(({ reglages: _, ...v }) => v) as VoixRapide[]}
           lipsync={Boolean(lipsync)}
           episodes={(episodes ?? []) as { id: string; title: string }[]}
-          entete={etapesProjet}
         />
       )}
       <VideosRecentes videos={toutes} />

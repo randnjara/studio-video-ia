@@ -141,13 +141,10 @@ export function CreationRapide({
   voix,
   lipsync,
   episodes = [],
-  entete,
 }: {
   voix: VoixRapide[];
   lipsync: boolean;
   episodes?: { id: string; title: string }[];
-  // Étapes du dernier projet, affichées en haut du panneau
-  entete?: React.ReactNode;
 }) {
   const router = useRouter();
   const entree = useRef<HTMLInputElement>(null);
@@ -315,7 +312,6 @@ export function CreationRapide({
           ))}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-5">
-          {entete}
           <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             <div
               className="relative flex min-h-36 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-ligne bg-surface-2/30 p-4 text-center transition hover:border-accent"

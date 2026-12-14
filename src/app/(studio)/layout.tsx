@@ -9,10 +9,10 @@ import { requireProfile } from "@/lib/session";
 export default async function StudioLayout({ children }: { children: React.ReactNode }) {
   const { profile } = await requireProfile();
 
-  // « Accueil » : la page de création rapide ; « Créer une vidéo » : un projet fait plan par plan
+  // « Accueil » : la page de création rapide ; « Nouveau projet » : un projet fait plan par plan
   const entrees: Entree[] = [
     { href: "/rapide", libelle: "Accueil", icone: "accueil" },
-    { href: "/rapide?mode=projet", libelle: "Créer une vidéo", icone: "creer" },
+    { href: "/rapide?mode=projet", libelle: "Nouveau projet", icone: "creer" },
     { href: "/", libelle: "Projets", icone: "projets" },
     { href: "/voix", libelle: "Voix IA", icone: "voix" },
     { href: "/historique", libelle: "Historique", icone: "historique" },
