@@ -6,7 +6,7 @@ import { envoyerPhoto } from "@/lib/envoi-photo";
 import { createClient } from "@/lib/supabase/client";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { promptRapide } from "@/lib/risques";
-import { parolesDuTexte } from "@/lib/serie";
+import { HISTOIRE_MAX, parolesDuTexte } from "@/lib/serie";
 import { type ChoixGenre, GENRES, LISTE_GENRES, detecterGenre } from "@/lib/genres";
 import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide } from "./actions";
 
@@ -281,7 +281,7 @@ export function CreationRapide({
             value={texte}
             onChange={(e) => setTexte(e.target.value)}
             rows={4}
-            maxLength={3000}
+            maxLength={HISTOIRE_MAX}
             placeholder={`Décrivez toute la vidéo en un seul texte (malagasy, français ou anglais) : ce qui se passe, dans l'ordre, et ce que disent les personnes entre guillemets. Ex. : Un homme et une femme se disputent près d'une cascade. La femme dit : « Tsy ho resinao aho ! » L'homme répond : « Andao hojerentsika ! » Puis ils se battent et finissent par se sourire.`}
             className="champ min-h-28 flex-1 resize-y text-base"
           />
