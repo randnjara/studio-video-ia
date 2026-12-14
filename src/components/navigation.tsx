@@ -3,6 +3,7 @@
 import { Clapperboard, Folder, History, House, type LucideIcon, Mic, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useMenuActif } from "./menu-actif";
 
 export type Entree = { href: string; libelle: string; icone: keyof typeof ICONES };
 
@@ -21,10 +22,13 @@ export function Navigation({ entrees }: { entrees: Entree[] }) {
   const chemin = usePathname();
   const parametres = useSearchParams();
   const modeProjet = parametres.get("mode") === "projet";
+  const force = useMenuActif();
   const estActif = (href: string) => {
+    // Page d'un projet : « Nouveau projet » s'il est en cours, « Projets » s'il a des vidéos faites (connu au chargement)
+    if (chemin.startsWith("/projets")) return href === force;
     if (href === "/rapide") return chemin === "/rapide" && !modeProjet;
     if (href === "/rapide?mode=projet") return chemin === "/rapide" && modeProjet;
-    if (href === "/") return chemin === "/" || chemin.startsWith("/projets");
+    if (href === "/") return chemin === "/";
     return chemin.startsWith(href);
   };
   return (
