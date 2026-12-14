@@ -157,7 +157,7 @@ def segments_pour(nombre):
 
 # Plan moyen pour les paroles : LongCat calcule en 480p ; sur un plan large (corps entiers), un visage n'y fait que
 # 15 à 20 pixels et sort flou, sans yeux ni bouche nets (essai du 14/12). Le cadre est resserré sur les visages avant
-# le calcul : un visage d'au moins ~13 % de la hauteur de l'image. RetinaFace (facexlib, MIT) repère les visages.
+# le calcul, sur demande seulement (il coupe les jambes). RetinaFace (facexlib, MIT) repère les visages.
 VISAGE_MIN = float(os.environ.get("LONGCAT_VISAGE_MIN", "0.10"))  # en dessous : on resserre
 VISAGE_VISE = float(os.environ.get("LONGCAT_VISAGE_VISE", "0.14"))
 ZOOM_MAX = float(os.environ.get("LONGCAT_ZOOM_MAX", "2.4"))
@@ -271,7 +271,9 @@ def generer(entree):
     debut = time.time()
     with tempfile.TemporaryDirectory() as dossier:
         photo = ImageOps.exif_transpose(Image.open(BytesIO(requests.get(entree["image_url"], timeout=60).content))).convert("RGB")
-        if entree.get("cadre_libre") is not True:
+        # Cadre de la photo gardé tel quel (corps entiers, pieds compris : demande du 14/12) ; plan resserré sur les
+        # visages seulement sur demande (« cadre_serre »), car il coupe les jambes d'un plan large
+        if entree.get("cadre_serre") is True:
             photo, zoom = cadrer_paroles(photo)
         fichier_voix = telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav"))
         voix, _ = librosa.load(fichier_voix, sr=16000, mono=True)
