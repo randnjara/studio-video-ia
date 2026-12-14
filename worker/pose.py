@@ -179,17 +179,28 @@ def dessiner(taille, gens, mains=True, visage=True):
     return toile
 
 
-def lire_video(chemin, nombre):
-    """« nombre » images de la vidéo, à 16 images/s depuis le début (le rythme de Wan 2.2) ; la vidéo est
-    ralentie (images répétées) si elle est trop courte."""
+def lire_video(chemin, nombre, debut=0.0):
+    """« nombre » images de la vidéo, à 16 images/s à partir de « debut » secondes (le rythme de Wan 2.2) ; la vidéo
+    est ralentie (images répétées) si elle est trop courte. Vidéo modèle longue : chaque clip de la suite en lit sa part,
+    et seules les images utiles sont gardées en mémoire (une vidéo d'une minute ne tient pas entière)."""
     lecteur = cv2.VideoCapture(chemin)
     fps = lecteur.get(cv2.CAP_PROP_FPS) or 25.0
+    premiere = int(round(max(0.0, float(debut)) * fps))
+    total = int(lecteur.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if total and premiere >= total:
+        premiere = max(0, total - int(nombre * fps / 16.0) - 1)  # au-delà de la fin : la dernière partie
+    derniere = premiere + int(nombre * fps / 16.0) + 2
     images = []
-    while True:
-        ok, image = lecteur.read()
+    i = 0
+    while i < derniere:
+        ok = lecteur.grab()
         if not ok:
             break
-        images.append(image)
+        if i >= premiere:
+            ok, image = lecteur.retrieve()
+            if ok:
+                images.append(image)
+        i += 1
     lecteur.release()
     if not images:
         raise ValueError("Vidéo modèle illisible.")
@@ -209,10 +220,10 @@ def recadrer(image, taille):
     return image[y : y + h, x : x + w]
 
 
-def poses_de_video(chemin, nombre, taille):
-    """Les squelettes de la vidéo modèle, une image RGB (numpy) par image du clip, au cadre du clip."""
+def poses_de_video(chemin, nombre, taille, debut=0.0):
+    """Les squelettes de la vidéo modèle (à partir de « debut » s), une image RGB (numpy) par image du clip."""
     sortie = []
-    for image in lire_video(chemin, nombre):
+    for image in lire_video(chemin, nombre, debut):
         image = recadrer(image, taille)
         gens = [points(image, b) for b in personnes(image)]
         sortie.append(dessiner(taille, gens))

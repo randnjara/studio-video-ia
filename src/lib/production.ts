@@ -176,7 +176,9 @@ export async function photoDeDepart(
     .maybeSingle();
   if (!prec) return seule;
   // Variantes de « Création rapide » (même photo, même consigne) : chacune part de la photo, sans attendre l'autre
-  if (prec.image_path === photoDuPlan && prec.motion_prompt === plan.motion_prompt) return seule;
+  // (pas pour les clips d'une même prise continue : la suite d'une longue vidéo modèle, par exemple)
+  const memePrise = plan.plan_continu != null && prec.plan_continu === plan.plan_continu;
+  if (!memePrise && prec.image_path === photoDuPlan && prec.motion_prompt === plan.motion_prompt) return seule;
   type Essai ={ id: string; status: string; created_at: string; last_frame_path?: string | null };
   const essais = ((prec.takes ?? []) as Essai[]).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const avecImage = essais.filter((t) => t.status === "terminee" && t.last_frame_path);
@@ -388,7 +390,7 @@ async function videoModele(supabase: SupabaseClient, projectId: string, sceneId:
   const nom = noms.has(`${sceneId}.mp4`) ? `${sceneId}.mp4` : noms.has("projet.mp4") ? "projet.mp4" : null;
   if (!nom) return undefined;
   const { data } = await supabase.storage.from(BUCKET).createSignedUrl(`${projectId}/mouvements/${nom}`, 3 * 60 * 60);
-  return data?.signedUrl;
+  return data?.signedUrl ? { url: data.signedUrl, duPlan: nom !== "projet.mp4" } : undefined;
 }
 
 export async function demanderEssais(
@@ -702,7 +704,10 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         departLipsync ? supabase.storage.from(BUCKET).createSignedUrl(departLipsync.chemin, 3 * 60 * 60) : Promise.resolve(null),
       ]);
       if (source && !lienSource?.data?.signedUrl) throw new Error("Clip Visage fidèle introuvable dans le stockage.");
-      const poseUrl = essai.moteur === "fidele-480" ? await videoModele(supabase, projectId, plan.id) : undefined;
+      const modele = essai.moteur === "fidele-480" ? await videoModele(supabase, projectId, plan.id) : undefined;
+      const poseUrl = modele?.url;
+      // Vidéo modèle du projet découpée en clips qui s'enchaînent (création rapide) : le clip n° k en recopie la k-ième part
+      const poseDebut = modele && !modele.duPlan && plan.plan_continu != null ? (Number(plan.position) - 1) * duree : 0;
       // Clip enchaîné : la photo d'origine du plan, pour que les couleurs ne dérivent pas de clip en clip
       const ancreUrl =
         notreServeur && depart.chemin !== plan.image_path
@@ -734,6 +739,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         visage: quiParle((plan as { qui_parle?: string | null }).qui_parle),
         departUrl: lienDepart?.data?.signedUrl,
         poseUrl,
+        poseDebut,
         avecSon: parle,
         parties,
         ...choixRapide(controle),

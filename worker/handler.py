@@ -550,7 +550,7 @@ def generer_vace(pipe, entree):
         with open(modele, "wb") as f:
             f.write(requests.get(entree["pose_url"], timeout=300).content)
         try:
-            squelettes = pose.poses_de_video(modele, n, (largeur, hauteur))
+            squelettes = pose.poses_de_video(modele, n, (largeur, hauteur), float(entree.get("pose_debut") or 0))
         finally:
             os.remove(modele)
         suite = [Image.fromarray(s) for s in squelettes[1:]]

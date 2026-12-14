@@ -3,10 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
-import { createClient } from "@/lib/supabase/client";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { promptRapide } from "@/lib/risques";
-import { HISTOIRE_MAX, parolesDuTexte } from "@/lib/serie";
+import { HISTOIRE_MAX, SUITE_MODELE_MAX, parolesDuTexte } from "@/lib/serie";
+import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
+
+// Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
+const MODELE_MAX_MO = 500;
 import { type ChoixGenre, GENRES, LISTE_GENRES, detecterGenre } from "@/lib/genres";
 import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide } from "./actions";
 
@@ -88,6 +91,7 @@ export function CreationRapide({
   const entreeModele = useRef<HTMLInputElement>(null);
   const [modele, setModele] = useState<File | null>(null);
   const [apercuModele, setApercuModele] = useState<string | null>(null);
+  const [dureeModele, setDureeModele] = useState(0);
   const [fichier, setFichier] = useState<File | null>(null);
   const [apercu, setApercu] = useState<string | null>(null);
   const [texte, setTexte] = useState("");
@@ -100,6 +104,8 @@ export function CreationRapide({
   // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
   const [duree, setDuree] = useState<"5" | "8" | "10">("5");
   const secondesClip = Number(duree);
+  // Vidéo de gestes plus longue qu'un clip : autant de clips qui s'enchaînent (12 au plus)
+  const clipsDuModele = modele && dureeModele > secondesClip + 0.5 ? Math.min(SUITE_MODELE_MAX, Math.ceil((dureeModele - 0.5) / secondesClip)) : 1;
   const [accord, setAccord] = useState(false);
   // Paroles écrites dans le prompt : quand un homme et une femme se parlent, le côté de chacun sur la photo
   const [hommeA, setHommeA] = useState<"gauche" | "droite">("gauche");
@@ -168,10 +174,7 @@ export function CreationRapide({
       }
       if (modele && photo) {
         setEtape("Envoi de la vidéo modèle…");
-        const { error } = await createClient()
-          .storage.from("medias")
-          .upload(`${projet.id}/mouvements/projet.mp4`, modele, { contentType: modele.type || "video/mp4", upsert: true });
-        if (error) throw new Error(`Envoi de la vidéo modèle impossible : ${error.message}`);
+        await envoyerParMorceaux(`${projet.id}/mouvements/projet.mp4`, modele, (pct) => setEtape(`Envoi de la vidéo modèle… ${pct} %`));
         setEtape("Lancement de la vidéo…");
         const r = await lancerClipRapide(projet.id, {
           photo,
@@ -181,6 +184,7 @@ export function CreationRapide({
           nombre: 1,
           duree: secondesClip,
           modele: true,
+          suiteModele: clipsDuModele,
           parole: paroleModele(),
         });
         if ("erreur" in r) throw new Error(r.erreur);
@@ -232,7 +236,7 @@ export function CreationRapide({
           </button>
           <button
             type="button"
-            onClick={() => (modele ? (setModele(null), setApercuModele(null)) : entreeModele.current?.click())}
+            onClick={() => (modele ? (setModele(null), setApercuModele(null), setDureeModele(0)) : entreeModele.current?.click())}
             className={`flex size-24 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border-2 border-dashed text-center text-xs ${
               modele ? "border-accent" : "border-ligne text-sourdine hover:border-accent"
             }`}
@@ -255,9 +259,10 @@ export function CreationRapide({
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (!f || !f.type.startsWith("video/")) return;
-              if (f.size > 50 * 1024 * 1024) return setErreur("Vidéo modèle trop lourde (50 Mo au plus) : coupez-la à quelques secondes.");
+              if (f.size > MODELE_MAX_MO * 1024 * 1024) return setErreur(`Vidéo modèle trop lourde (${MODELE_MAX_MO} Mo au plus).`);
               setModele(f);
               setApercuModele(URL.createObjectURL(f));
+              dureeVideo(f).then(setDureeModele);
             }}
           />
           <input
@@ -270,7 +275,7 @@ export function CreationRapide({
           <div className="min-w-40 flex-1">
             <p className="font-semibold">Glissez-déposez une image</p>
             <p className="text-sm text-sourdine">ou cliquez pour parcourir</p>
-            <p className="text-xs text-sourdine">Formats : JPG, PNG · vidéo de gestes : MP4 · 50 Mo au plus</p>
+            <p className="text-xs text-sourdine">Formats : JPG, PNG · vidéo de gestes : MP4 · {MODELE_MAX_MO} Mo au plus</p>
           </div>
           <button type="button" onClick={() => entree.current?.click()} className="bouton degrade px-5">
             {apercu ? "Changer la photo" : "Ajouter une photo"} →
@@ -396,7 +401,10 @@ export function CreationRapide({
       </p>
       {modele && (
         <p className="text-xs text-sourdine">
-          Contrôle du mouvement : les personnes de la photo refont les gestes des {secondesClip} premières secondes de la vidéo modèle
+          Contrôle du mouvement : les personnes de la photo refont tous les gestes de la vidéo modèle
+          {clipsDuModele > 1
+            ? ` (${Math.round(dureeModele)} s → ${clipsDuModele} clips de ${secondesClip} s qui s'enchaînent${dureeModele > SUITE_MODELE_MAX * secondesClip ? `, les ${SUITE_MODELE_MAX * secondesClip} premières secondes` : ""})`
+            : ` (les ${secondesClip} premières secondes)`}{" "}
           (moteur Visage fidèle, 480p). Filmez-la au téléphone, cadrée comme la photo, corps entiers visibles ; pour un
           combat, deux personnes qui miment l&apos;échange lentement et clairement suffisent.
         </p>
