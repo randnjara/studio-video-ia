@@ -13,6 +13,8 @@ import { lireFilm } from "@/lib/film";
 import { SuiviEssais } from "./suivi-essais";
 import { FriseTravail } from "@/components/frise-travail";
 import { lienTelechargement } from "@/lib/telechargement";
+import { essaiMontre, videosDuPlan } from "@/lib/video-du-plan";
+import { AnneauPlan } from "./anneau-plan";
 
 type Essai = {
   id: string;
@@ -288,30 +290,44 @@ export default async function PageClips({
               )}
 
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {plan.takes.map((t, k) => {
+                {videosDuPlan(plan.takes).map((etapes, k, toutes) => {
+                  // Une vidéo = le mouvement puis la bouche (lip-sync), lancés ensemble : une seule carte, comme PixVerse
+                  const t = essaiMontre(etapes);
                   const video = t.video_path ? liens.get(t.video_path) : undefined;
-                  const choisi = plan.validated_take_id === t.id;
+                  const choisi = etapes.some((e) => plan.validated_take_id === e.id);
+                  const tourneIci = etapes.some((e) => e.status === "en_cours");
                   return (
                     <div key={t.id} className={`rounded-lg border p-3 ${choisi ? "border-succes bg-succes-doux" : "border-ligne"}`}>
                       <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                        Essai {plan.takes.length - k}
-                        <span className="font-normal text-sourdine">· {MOTEURS[moteurDe(t)].libelle}</span>
+                        Vidéo {toutes.length - k}
+                        <span className="font-normal text-sourdine">
+                          · {etapes.length > 1 ? "Mouvement + bouche qui parle" : MOTEURS[moteurDe(t)].libelle}
+                        </span>
                         {choisi && <span className="pastille bg-succes text-surface">✓ Validé</span>}
                       </p>
-                      {t.status === "en_cours" && (
-                        <div className="rounded-md bg-surface-2 p-3">
-                          <FriseTravail jobId={t.runpod_job_id} enAttente="En attente dans la file du studio (il part après le clip précédent)…" compacte />
-                        </div>
+                      {tourneIci && <AnneauPlan etapes={etapes} />}
+                      {tourneIci && etapes.map((e) =>
+                        e.status === "en_cours" && estTravail(e.runpod_job_id) ? (
+                          <details key={e.id} className="mt-1 text-xs">
+                            <summary className="cursor-pointer text-sourdine">🧾 Suivi du serveur</summary>
+                            <FriseTravail jobId={e.runpod_job_id} compacte />
+                          </details>
+                        ) : null,
                       )}
-                      {t.status !== "en_cours" && estTravail(t.runpod_job_id) && (
+                      {!tourneIci && estTravail(t.runpod_job_id) && (
                         <details className="mt-1 text-xs">
                           <summary className="cursor-pointer text-sourdine">🧾 Suivi du serveur</summary>
                           <FriseTravail jobId={t.runpod_job_id} />
                         </details>
                       )}
-                      {t.status === "annulee" && <p className="text-sm text-sourdine">Arrêté (non facturé).</p>}
-                      {t.status === "echouee" && (
+                      {!tourneIci && t.status === "annulee" && <p className="text-sm text-sourdine">Arrêté (non facturé).</p>}
+                      {!tourneIci && t.status === "echouee" && (
                         <p className="text-sm text-alerte">Échec (non facturé) : {t.error ?? "erreur inconnue"}</p>
+                      )}
+                      {!tourneIci && etapes[1] && t !== etapes[1] && (
+                        <p className="mb-1 text-xs text-alerte">
+                          La bouche n&apos;a pas pu être animée ({etapes[1].error ?? "arrêtée"}) : voici la vidéo sans lip-sync.
+                        </p>
                       )}
                       {video && <video src={video} controls loop playsInline preload="metadata" className="w-full rounded-md bg-black" />}
                       {aAmeliorer(t.controle).length > 0 && (
@@ -355,9 +371,12 @@ export default async function PageClips({
                             Télécharger
                           </a>
                         )}
-                        {t.status !== "en_cours" && (
+                        {!tourneIci && (
                           <form action={supprimerClip.bind(null, id, plan.id, t.id)} className="ml-auto">
-                            <BoutonEnvoi className="bouton-danger px-2 py-1" enCours="…" confirmer="Supprimer ce clip ?">
+                            {etapes.map((e) => (
+                              <input key={e.id} type="hidden" name="etape" value={e.id} />
+                            ))}
+                            <BoutonEnvoi className="bouton-danger px-2 py-1" enCours="…" confirmer="Supprimer cette vidéo ?">
                               Supprimer
                             </BoutonEnvoi>
                           </form>

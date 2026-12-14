@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { EtatServeur } from "@/lib/surveillance";
 import { EtatServeurVue, useJournalServeur } from "../etat-serveur";
 import { actualiserEssais } from "./actions";
+import { annoncerAvancements } from "./anneau-plan";
 
 // Tant qu'un essai tourne, demande des nouvelles à RunPod toutes les 10 secondes et rafraîchit la page.
 // Prévient avec une notification du navigateur quand une vidéo est prête.
@@ -49,6 +50,7 @@ export function SuiviEssais({ projectId, enCours, enPause }: { projectId: string
         return;
       }
       setServeur(r.serveur);
+      annoncerAvancements(r.avancements ?? {});
       if (r.serveur) noter(r.serveur.arret ?? r.serveur.texte, r.serveur.arret ? "alerte" : r.serveur.ton);
       if (r.restants !== enCours || r.serveur?.arret) router.refresh();
     };

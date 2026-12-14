@@ -1,5 +1,6 @@
 "use server";
 
+import type { Avancement } from "@/lib/video-du-plan";
 import { estTravail } from "@/lib/envoi";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -22,7 +23,9 @@ function retour(projectId: string, params = "", formData?: FormData | null): nev
 }
 
 // Appelée toutes les 10 s par la page tant qu'un clip est en génération. Renvoie le nombre encore en cours.
-export async function actualiserEssais(projectId: string): Promise<{ restants: number; serveur: EtatServeur | null }> {
+export async function actualiserEssais(
+  projectId: string,
+): Promise<{ restants: number; serveur: EtatServeur | null; avancements: Record<string, Avancement> }> {
   const { supabase } = await requireProfile();
   const [{ data }, etat] = await Promise.all([
     supabase
@@ -40,8 +43,9 @@ export async function actualiserEssais(projectId: string): Promise<{ restants: n
     sceneValidee: (t.scenes as unknown as { status: string }).status === "validee",
     created_at: t.created_at,
   }));
-  if (essais.length === 0) return { restants: 0, serveur: null };
-  const restants = await suivreEssais(supabase, projectId, essais, true, etat);
+  const avancements: Record<string, Avancement> = {};
+  if (essais.length === 0) return { restants: 0, serveur: null, avancements };
+  const restants = await suivreEssais(supabase, projectId, essais, true, etat, avancements);
   if (restants < essais.length) revalidatePath(`/projets/${projectId}`, "layout");
   // Le service tout prêt « Qualité max » n'est pas notre serveur : il n'est ni surveillé ni coupé
   const parties = essais.filter(
@@ -53,7 +57,7 @@ export async function actualiserEssais(projectId: string): Promise<{ restants: n
   const serveur = premier
     ? await surveiller(supabase, projectId, "video", suivi ?? null, etat, parties.filter((e) => serveurDuMoteur(e.moteur, etat) === suivi))
     : null;
-  return { restants, serveur };
+  return { restants, serveur, avancements };
 }
 
 // Le clip choisi devient celui du plan : il pourra entrer dans un montage
@@ -113,13 +117,16 @@ export async function retirerValidation(projectId: string, sceneId: string, form
 // Supprime un clip raté ou inutile (et sa vidéo dans le stockage)
 export async function supprimerClip(projectId: string, sceneId: string, takeId: string, formData?: FormData) {
   const { supabase } = await requireProfile();
-  const [{ data: essai }] = await Promise.all([
-    supabase.from("takes").select("video_path").eq("id", takeId).single(),
-    supabase.from("scenes").update({ validated_take_id: null }).eq("id", sceneId).eq("validated_take_id", takeId),
+  // Une vidéo faite en deux étapes (mouvement puis bouche) : les deux essais partent ensemble
+  const ids = [takeId, ...(formData?.getAll("etape") ?? []).map(String).filter((x) => x && x !== takeId)];
+  const [{ data: essais }] = await Promise.all([
+    supabase.from("takes").select("video_path").in("id", ids).eq("scene_id", sceneId).neq("status", "en_cours"),
+    supabase.from("scenes").update({ validated_take_id: null }).eq("id", sceneId).in("validated_take_id", ids),
   ]);
+  const videos = (essais ?? []).flatMap((e) => (e.video_path ? [e.video_path] : []));
   await Promise.all([
-    supabase.from("takes").delete().eq("id", takeId).eq("scene_id", sceneId),
-    essai?.video_path ? supabase.storage.from("medias").remove([essai.video_path]) : null,
+    supabase.from("takes").delete().in("id", ids).eq("scene_id", sceneId).neq("status", "en_cours"),
+    videos.length ? supabase.storage.from("medias").remove(videos) : null,
   ]);
   retour(projectId, `#plan-${sceneId}`, formData);
 }
