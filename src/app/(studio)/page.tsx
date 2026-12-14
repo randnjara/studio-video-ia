@@ -33,10 +33,10 @@ export default async function Accueil({
   const tous = (projetsBruts ?? []) as Projet[];
   const projets = tous.filter((p) => !p.deleted_at);
   const supprimes = tous.filter((p) => p.deleted_at);
-  // « Projets » : ce qui est fait (au moins une vidéo terminée) ; le reste se reprend sous « Nouveau projet »
+  // En cours (aucune vidéo terminée) en haut, puis les projets qui ont des vidéos faites
   const avecVideo = await projetsFaits(supabase, projets.map((p) => p.id));
   const faits = projets.filter((p) => avecVideo.has(p.id));
-  const enCours = projets.length - faits.length;
+  const enCours = projets.filter((p) => !avecVideo.has(p.id));
 
   return (
     <div className="flex flex-col gap-8">
@@ -44,16 +44,8 @@ export default async function Accueil({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Mes projets</h1>
           <p className="text-sourdine">
-            {faits.length} projet{faits.length > 1 ? "s" : ""} avec des vidéos faites · tout est enregistré : ouvrez un projet pour le
+            {enCours.length} en cours · {faits.length} avec des vidéos faites · tout est enregistré : ouvrez un projet pour le
             reprendre ou le modifier, même après un arrêt du PC.
-            {enCours > 0 && (
-              <>
-                {" "}
-                <Link href="/rapide?mode=projet" className="lien">
-                  {enCours} projet{enCours > 1 ? "s" : ""} en cours → Nouveau projet
-                </Link>
-              </>
-            )}
           </p>
         </div>
         <Link href="/rapide?mode=projet" className="bouton degrade">
@@ -65,7 +57,16 @@ export default async function Accueil({
       {vide && <p className="message-ok">Corbeille vidée.</p>}
 
 
-      <ListeProjets projets={faits} espaces={espaces} vide="Aucune vidéo terminée ici pour l'instant." />
+      {enCours.length > 0 && (
+        <div className="flex flex-col gap-4">
+          <h2 className="text-xl font-bold">⏳ Projets en cours</h2>
+          <ListeProjets projets={enCours} espaces={espaces} vide="Aucun projet en cours ici." />
+        </div>
+      )}
+      <div className="flex flex-col gap-4">
+        <h2 className="text-xl font-bold">✅ Vidéos faites</h2>
+        <ListeProjets projets={faits} espaces={espaces} vide="Aucune vidéo terminée ici pour l'instant." />
+      </div>
 
       {supprimes.length > 0 && (
         <details className="carte" open={Boolean(corbeille)}>

@@ -11,7 +11,7 @@ export function NouveauProjet({ espaces }: { espaces: { id: string; kind: "perso
         Nouveau projet (film en plusieurs plans)
       </h2>
       <p className="mt-1 text-sm text-sourdine">
-        Infos → ChatGPT / Claude → Plans → Clips → Montage. Le projet reste enregistré : en cours, il est ci-dessous ; dès qu&apos;une vidéo est faite, il passe dans « Projets ».
+        Infos → ChatGPT / Claude → Plans → Clips → Montage. Le projet reste enregistré : vous le retrouvez dans « Projets » (en cours, puis vidéos faites).
       </p>
       <form action={creerProjet} className="mt-4 grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
