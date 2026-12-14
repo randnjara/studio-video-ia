@@ -1,5 +1,7 @@
 import { videosDuPlan } from "@/lib/video-du-plan";
 import { NouveauProjet } from "@/components/nouveau-projet";
+import { type EspaceListe, ListeProjets, type ProjetListe } from "@/components/liste-projets";
+import { projetsFaits } from "@/lib/projets-faits";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
@@ -47,7 +49,7 @@ export default async function PageRapide({
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .limit(40),
-    supabase.from("workspaces").select("id, kind, owner_id"),
+    supabase.from("workspaces").select("id, name, kind, owner_id"),
     supabase
       .from("takes")
       .select("id, scene_id, moteur, video_path, finished_at, created_at, scenes!takes_scene_id_fkey(duration_s, project_id, projects(title))")
@@ -104,10 +106,22 @@ export default async function PageRapide({
     f ? [{ id: `film-${recents[i].id}`, url: f.url, titre: `🎬 ${recents[i].title}`, date: f.date, duree: 0, projetId: recents[i].id as string }] : [],
   );
   const toutes = [...films, ...videos].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-  const espaces = ((espacesBruts ?? []) as { id: string; kind: "personnel" | "equipe"; owner_id: string | null }[])
+  const espaces = ((espacesBruts ?? []) as EspaceListe[])
     .filter((e) => e.kind === "equipe" || e.owner_id === profile.id)
     .sort((a, b) => (a.kind === "personnel" ? -1 : 1) - (b.kind === "personnel" ? -1 : 1));
   const enProjet = mode === "projet";
+  // « Nouveau projet » : les projets en cours (aucune vidéo terminée), à reprendre là où on les a laissés
+  let enCours: ProjetListe[] = [];
+  if (enProjet) {
+    const { data: tous } = await supabase
+      .from("projects")
+      .select("id, title, client_name, status, aspect_ratio, workspace_id, updated_at, deleted_at, scenes(count)")
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: false });
+    const liste = (tous ?? []) as ProjetListe[];
+    const faits = await projetsFaits(supabase, liste.map((p) => p.id));
+    enCours = liste.filter((p) => !faits.has(p.id));
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -134,6 +148,8 @@ export default async function PageRapide({
       {enProjet ? (
         <div className="flex flex-col gap-6">
           <NouveauProjet espaces={espaces} />
+          <h2 className="text-xl font-bold">Projets en cours</h2>
+          <ListeProjets projets={enCours} espaces={espaces} vide="Aucun projet en cours ici." />
         </div>
       ) : (
         <CreationRapide

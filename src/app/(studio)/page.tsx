@@ -1,21 +1,13 @@
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { getClient, requireProfile } from "@/lib/session";
-import { STATUTS_PROJET, couleurStatut, dateCourte } from "@/lib/libelles";
-import { restaurerProjet, supprimerProjet, viderCorbeille } from "./actions";
+import { dateCourte } from "@/lib/libelles";
+import { projetsFaits } from "@/lib/projets-faits";
+import { type EspaceListe, ListeProjets, type ProjetListe } from "@/components/liste-projets";
+import { restaurerProjet, viderCorbeille } from "./actions";
 
-type Espace = { id: string; name: string; kind: "personnel" | "equipe"; owner_id: string | null };
-type Projet = {
-  id: string;
-  title: string;
-  client_name: string | null;
-  status: string;
-  aspect_ratio: string;
-  workspace_id: string;
-  updated_at: string;
-  deleted_at: string | null;
-  scenes: { count: number }[];
-};
+type Espace = EspaceListe;
+type Projet = ProjetListe;
 
 export default async function Accueil({
   searchParams,
@@ -41,6 +33,10 @@ export default async function Accueil({
   const tous = (projetsBruts ?? []) as Projet[];
   const projets = tous.filter((p) => !p.deleted_at);
   const supprimes = tous.filter((p) => p.deleted_at);
+  // « Projets » : ce qui est fait (au moins une vidéo terminée) ; le reste se reprend sous « Nouveau projet »
+  const avecVideo = await projetsFaits(supabase, projets.map((p) => p.id));
+  const faits = projets.filter((p) => avecVideo.has(p.id));
+  const enCours = projets.length - faits.length;
 
   return (
     <div className="flex flex-col gap-8">
@@ -48,8 +44,16 @@ export default async function Accueil({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Mes projets</h1>
           <p className="text-sourdine">
-            {projets.length} projet{projets.length > 1 ? "s" : ""} · tout est enregistré : ouvrez un projet pour le reprendre ou le
-            modifier, même après un arrêt du PC.
+            {faits.length} projet{faits.length > 1 ? "s" : ""} avec des vidéos faites · tout est enregistré : ouvrez un projet pour le
+            reprendre ou le modifier, même après un arrêt du PC.
+            {enCours > 0 && (
+              <>
+                {" "}
+                <Link href="/rapide?mode=projet" className="lien">
+                  {enCours} projet{enCours > 1 ? "s" : ""} en cours → Nouveau projet
+                </Link>
+              </>
+            )}
           </p>
         </div>
         <Link href="/rapide?mode=projet" className="bouton degrade">
@@ -61,60 +65,7 @@ export default async function Accueil({
       {vide && <p className="message-ok">Corbeille vidée.</p>}
 
 
-      {espaces.map((espace) => {
-        const liste = projets.filter((p) => p.workspace_id === espace.id);
-        return (
-          <section key={espace.id} className="flex flex-col gap-3">
-            <h2 className="text-lg font-bold">
-              {espace.kind === "personnel" ? "Mon espace" : "Espace équipe"}{" "}
-              <span className="font-normal text-sourdine">({liste.length})</span>
-            </h2>
-            {liste.length === 0 ? (
-              <p className="text-sourdine">Aucun projet ici pour l'instant.</p>
-            ) : (
-              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {liste.map((p) => (
-                  <li key={p.id} className="carte flex flex-col gap-3 transition hover:border-accent">
-                    <Link href={`/projets/${p.id}`} className="flex flex-col gap-1">
-                      <span className="flex items-start justify-between gap-2">
-                        <span className="font-semibold">{p.title}</span>
-                        <span className={`pastille shrink-0 ${couleurStatut(p.status)}`}>{STATUTS_PROJET[p.status]}</span>
-                      </span>
-                      <span className="text-sm text-sourdine">
-                        {[p.client_name, p.aspect_ratio, `${p.scenes?.[0]?.count ?? 0} plans`].filter(Boolean).join(" · ")}
-                      </span>
-                      <span className="text-xs text-sourdine">Modifié le {dateCourte(p.updated_at)}</span>
-                    </Link>
-                    <div className="mt-auto flex items-center gap-2 border-t border-ligne pt-3 text-sm">
-                      <Link href={`/projets/${p.id}`} className="lien">
-                        Ouvrir
-                      </Link>
-                      <Link href={`/projets/${p.id}/plans`} className="lien">
-                        Plans
-                      </Link>
-                      <Link href={`/projets/${p.id}/clips`} className="lien">
-                        Clips
-                      </Link>
-                      <Link href={`/projets/${p.id}/montage`} className="lien">
-                        Montage
-                      </Link>
-                      <form action={supprimerProjet.bind(null, p.id)} className="ml-auto">
-                        <BoutonEnvoi
-                          className="bouton-danger px-2 py-1"
-                          enCours="…"
-                          confirmer={`Mettre « ${p.title} » à la corbeille ?`}
-                        >
-                          Supprimer
-                        </BoutonEnvoi>
-                      </form>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
+      <ListeProjets projets={faits} espaces={espaces} vide="Aucune vidéo terminée ici pour l'instant." />
 
       {supprimes.length > 0 && (
         <details className="carte" open={Boolean(corbeille)}>
