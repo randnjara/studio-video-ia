@@ -67,7 +67,7 @@ GROUPES = {
     "voix": os.environ.get("IMAGE_VOIX", "ghcr.io/randnjara/studio-video-ia-voix:v6"),
     "musique": os.environ.get("IMAGE_MUSIQUE", "ghcr.io/randnjara/studio-video-ia-musique:v1"),
     # Vidéo qui parle en une passe (LongCat-Video-Avatar 1.5) : corps, visage et bouche depuis la photo et la voix
-    "longcat": os.environ.get("IMAGE_LONGCAT", "ghcr.io/randnjara/studio-video-ia-worker:longcat-v1"),
+    "longcat": os.environ.get("IMAGE_LONGCAT", "ghcr.io/randnjara/studio-video-ia-worker:longcat-v2"),
 }
 SERVEURS = {
     "local-video": {"groupe": "worker", "mode": None},

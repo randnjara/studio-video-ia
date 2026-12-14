@@ -8,7 +8,7 @@ Entrée (mode « lipsync », mêmes champs que le serveur lip-sync InfiniteTalk)
 - audio_url : voix du plan (WAV) ; duration (facultatif) : durée voulue du clip si elle dépasse la voix ;
 - parties : dialogue à deux, [{"cote": "gauche" | "droite", "segments": [[début, fin], …]}] ;
 - visage : « gauche » ou « droite » si une seule des deux personnes parle ;
-- prompt, negative_prompt, resolution (480p ou 720p), seed, avec_son ;
+- prompt, negative_prompt, format (16:9, 9:16, 1:1 : taille Full HD finale), seed, avec_son ;
 - video_path / upload_url, last_frame_path / last_frame_upload_url.
 
 Sortie : MP4 à 25 images/s, exactement round(durée × 25) images, voix comprise si avec_son.
@@ -47,6 +47,11 @@ POIDS_BASE = os.environ.get("LONGCAT_BASE", "/hf/hub/models--meituan-longcat--Lo
 IMAGES_FENETRE = 93
 IMAGES_REPRISE = 13
 IPS = 25
+# Toujours en Full HD : LongCat calcule en 480p (en 720p, il manque de mémoire sur 48 Go : essai du 14/12), puis Real-ESRGAN (realesr-general-x4v3, BSD) agrandit
+# chaque image en 1080p, mélangé à un simple agrandissement pour garder la texture de la peau (comme worker/amelioration.py)
+POIDS_NETTETE = os.environ.get("ESRGAN_WEIGHTS", "/app/modeles/realesr-general-x4v3.pth")
+PART_NETTETE = float(os.environ.get("ESRGAN_MIX", "0.6"))
+TAILLES_1080 = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 ETAPES = 8
 SEGMENTS_MAX = 8  # ≈ 29 s
 NEGATIF = (
@@ -165,13 +170,50 @@ def masques(largeur, hauteur, a_deux):
     return torch.stack([*zones, fond], dim=0).to(0)
 
 
+def taille_1080(largeur, hauteur, format_voulu=None):
+    """Taille Full HD finale : celle du format du projet, sinon d'après la forme de la vidéo calculée."""
+    if format_voulu in TAILLES_1080:
+        return TAILLES_1080[format_voulu]
+    if largeur > hauteur * 1.2:
+        return TAILLES_1080["16:9"]
+    if hauteur > largeur * 1.2:
+        return TAILLES_1080["9:16"]
+    return TAILLES_1080["1:1"]
+
+
+def en_1080p(images, largeur_finale, hauteur_finale, par_lot=4):
+    """Images (n, h, w, 3) en octets → images Full HD, une à une (générateur : un clip de 10 s ne tient pas deux fois
+    en mémoire). Agrandies pour couvrir tout le cadre, puis recadrées au centre (quelques pixels en haut et en bas)."""
+    import torch.nn.functional as F
+
+    if ETAT.get("nettete") is None:
+        from spandrel import ModelLoader
+
+        ETAT["nettete"] = ModelLoader().load_from_file(POIDS_NETTETE).eval().to(torch.device("cuda:0")).half()
+    modele = ETAT["nettete"]
+    h, w = images.shape[1:3]
+    echelle = max(largeur_finale / w, hauteur_finale / h)
+    ht, lt = max(hauteur_finale, int(round(h * echelle))), max(largeur_finale, int(round(w * echelle)))
+    y, x = (ht - hauteur_finale) // 2, (lt - largeur_finale) // 2
+    with torch.inference_mode():
+        for i in range(0, len(images), par_lot):
+            lot = torch.from_numpy(images[i : i + par_lot]).to(0).permute(0, 3, 1, 2).half() / 255
+            net = F.interpolate(modele(lot).clamp(0, 1), size=(ht, lt), mode="bicubic", antialias=True)
+            simple = F.interpolate(lot, size=(ht, lt), mode="bicubic")
+            fini = (PART_NETTETE * net + (1 - PART_NETTETE) * simple).clamp(0, 1)[:, :, y : y + hauteur_finale, x : x + largeur_finale]
+            for image in (fini * 255).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy():
+                yield image
+            signaler("finition", 100 * min(len(images), i + par_lot) / len(images), "passage en Full HD 1080p")
+
+
 def generer(entree):
     for champ in ("audio_url", "upload_url", "video_path", "image_url"):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
     charger()
     pipe = ETAT["pipe"]
-    resolution = "720p" if entree.get("resolution") == "720p" else "480p"
+    # Calcul en 480p (720p : « CUDA out of memory » sur la carte de 48 Go), puis passage en Full HD
+    resolution = os.environ.get("LONGCAT_RESOLUTION", "480p")
     graine = int(entree.get("seed", 42)) % 99_999_999
     debut = time.time()
     with tempfile.TemporaryDirectory() as dossier:
@@ -252,7 +294,14 @@ def generer(entree):
         images = np.concatenate(toutes)[:nombre]
 
         chemin = os.path.join(dossier, "clip.mp4")
-        derniere = ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, chemin)
+        calcul_longcat = f"{largeur}x{hauteur}"
+        try:
+            largeur, hauteur = taille_1080(largeur, hauteur, entree.get("format"))
+            derniere = ecrire_mp4_muet(en_1080p(images, largeur, hauteur), nombre, largeur, hauteur, chemin)
+        except Exception as e:  # finition ratée : la vidéo part quand même, à sa taille de calcul
+            print(f"Passage en 1080p impossible ({e}) : vidéo gardée en {calcul_longcat}", flush=True)
+            hauteur, largeur = images.shape[1:3]
+            derniere = ecrire_mp4_muet(iter(images), nombre, largeur, hauteur, chemin)
         if entree.get("avec_son"):
             chemin = poser_son(chemin, fichier_voix, os.path.join(dossier, "clip-son.mp4"))
         calcul = time.time() - debut
@@ -265,6 +314,7 @@ def generer(entree):
         "duree": round(nombre / IPS, 3),
         "duree_voix": round(duree_voix, 3),
         "taille": f"{largeur}x{hauteur}",
+        "taille_calcul": calcul_longcat,
         "secondes": round(calcul, 1),
         "audio": bool(entree.get("avec_son")),
         "moteur": "longcat-avatar-1.5",
