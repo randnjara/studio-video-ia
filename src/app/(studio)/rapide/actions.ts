@@ -11,7 +11,8 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { HISTOIRE_MAX, SUITE_MODELE_MAX, type Longueur, type Parole, planifier } from "@/lib/serie";
+import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, planifier } from "@/lib/serie";
+import { type Reference, demanderPhotos } from "@/lib/photos";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
 
@@ -266,10 +267,30 @@ export async function lancerSerieRapide(
         consent_confirmed: true,
         // Toujours rempli (vide sans paroles) : dans un envoi groupé, une colonne absente d'une ligne vaut NULL, refusé ici
         voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
+        // Nouvelle scène demandée par le texte : son image de départ est faite avec les mêmes personnes (voir plus bas)
+        intention: x.lieu ? NOUVELLE_SCENE : null,
+        image_description: x.lieu ? `The same ${REF_PERSONNES} as in the reference image. ${x.lieu}` : null,
       })),
     )
-    .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id");
+    .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id, intention, image_description");
   if (error || !plans?.length) return { erreur: "Les plans de la série n'ont pas pu être créés." };
+  // Nouvelles scènes : la photo de l'utilisateur devient la référence des personnes, et chaque scène reçoit son image
+  // (mêmes visages, mêmes vêtements, nouveau lieu). Les vidéos de ces scènes attendent leur image (voir photoDeDepart).
+  const scenesNeuves = plans.filter((pl) => pl.intention === NOUVELLE_SCENE && pl.image_description);
+  if (scenesNeuves.length) {
+    const { data: ref } = await supabase
+      .from("film_refs")
+      .insert({ project_id: projectId, nom: REF_PERSONNES, genre: "personnage", description: "", image_path: photo, created_by: profile.id })
+      .select("id, nom, genre, description, image_path")
+      .single();
+    if (ref)
+      await demanderPhotos(
+        supabase,
+        profile.id,
+        scenesNeuves.map((pl) => ({ id: pl.id, image_description: String(pl.image_description) })),
+        [ref as Reference],
+      );
+  }
   // Vidéos qui parlent avec LongCat : faites en une passe depuis la photo (ou la fin de la vidéo d'avant). Les autres
   // vidéos de la série gardent le clip d'action.
   const ordre = [...plans].sort((a, b) => Number(a.position) - Number(b.position));
@@ -294,7 +315,7 @@ export async function lancerSerieRapide(
       if (echec) return { erreur: echec };
     }
   }
-  await journaliser(supabase, profile.id, "generation", "projet", projectId, { serie: parties.length, parIA, suite: p.suiteDe ?? null });
+  await journaliser(supabase, profile.id, "generation", "projet", projectId, { serie: parties.length, parIA, suite: p.suiteDe ?? null, scenes: scenesNeuves.length });
   await marquerEnProduction(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
   return { ok: true, parIA, clips: parties.length };

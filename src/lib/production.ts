@@ -6,6 +6,7 @@ import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
 import { modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
+import { NOUVELLE_SCENE } from "@/lib/serie";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
 import { MOTEURS, type Moteur, type Resolution, annulerJob, estMoteur, estResolution, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
@@ -166,6 +167,19 @@ export async function photoDeDepart(
   const consigne = plan?.motion_prompt ?? "";
   const seule = { chemin: photoDuPlan, consigne };
   if (!plan || moteur === "lipsync") return seule;
+  // Nouvelle scène demandée par le texte (autre lieu, autre moment) : coupe, la vidéo part de sa propre image faite avec
+  // les mêmes personnes. Elle attend cette image ; ratée, la vidéo continue simplement depuis la vidéo d'avant.
+  if ((plan as { intention?: string | null }).intention === NOUVELLE_SCENE) {
+    const { data: photo } = await supabase
+      .from("photos")
+      .select("status, image_path")
+      .eq("scene_id", plan.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (photo?.status === "en_cours") return "attendre";
+    if (photo?.status === "terminee" && photo.image_path) return { chemin: photo.image_path, consigne };
+  }
   const { data: prec } = await supabase
     .from("scenes")
     .select("*, takes!takes_scene_id_fkey(*)")
