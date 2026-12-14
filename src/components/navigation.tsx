@@ -1,28 +1,46 @@
 "use client";
 
+import { Clapperboard, Folder, History, House, type LucideIcon, Mic, UserRound, Users } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
-export type Entree = { href: string; libelle: string; icone: string };
+export type Entree = { href: string; libelle: string; icone: keyof typeof ICONES };
+
+const ICONES = {
+  accueil: House,
+  creer: Clapperboard,
+  projets: Folder,
+  voix: Mic,
+  historique: History,
+  equipe: Users,
+  compte: UserRound,
+} satisfies Record<string, LucideIcon>;
 
 // Menu principal : met en avant la page ouverte.
 export function Navigation({ entrees }: { entrees: Entree[] }) {
   const chemin = usePathname();
+  const parametres = useSearchParams();
+  const modeProjet = parametres.get("mode") === "projet";
+  const estActif = (href: string) => {
+    if (href === "/rapide") return chemin === "/rapide" && !modeProjet;
+    if (href === "/rapide?mode=projet") return chemin === "/rapide" && modeProjet;
+    if (href === "/") return chemin === "/" || chemin.startsWith("/projets");
+    return chemin.startsWith(href);
+  };
   return (
-    <nav className="flex gap-1 md:flex-col">
+    <nav className="flex gap-1 overflow-x-auto md:flex-col md:gap-1.5 md:overflow-visible">
       {entrees.map((e) => {
-        const actif = e.href === "/" ? chemin === "/" || chemin.startsWith("/projets") : chemin.startsWith(e.href);
+        const actif = estActif(e.href);
+        const Icone = ICONES[e.icone];
         return (
           <Link
             key={e.href}
             href={e.href}
-            className={`flex items-center gap-3 rounded-xl px-4 py-2.5 text-[15px] font-medium transition ${
-              actif ? "degrade font-semibold shadow-md" : "text-sourdine hover:bg-surface-2 hover:text-encre"
+            className={`flex shrink-0 items-center gap-3 rounded-2xl px-4 py-3 text-[15px] font-medium whitespace-nowrap transition ${
+              actif ? "degrade font-semibold shadow-[0_6px_24px_-6px_var(--accent)]" : "text-encre/85 hover:bg-surface-2 hover:text-encre"
             }`}
           >
-            <span aria-hidden className="text-lg">
-              {e.icone}
-            </span>
+            <Icone aria-hidden className="size-5 shrink-0" strokeWidth={actif ? 2.4 : 2} />
             {e.libelle}
           </Link>
         );

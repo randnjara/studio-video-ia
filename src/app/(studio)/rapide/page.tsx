@@ -4,7 +4,9 @@ import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
 import { lireFilm } from "@/lib/film";
-import { Apercu, Conseils, EtapesProjet, type VideoRecente, VideosRecentes } from "./panneaux";
+import { EtapesProjet, type VideoRecente, VideosRecentes } from "./panneaux";
+import Link from "next/link";
+import { Film, Play } from "lucide-react";
 
 const ERREURS: Record<string, string> = {
   "projet-incomplet": "Donnez un titre au projet et choisissez un espace.",
@@ -112,36 +114,43 @@ export default async function PageRapide({
     ? { id: dernier.id as string, titre: String(dernier.title), plans: scenes.length, valides: scenes.filter((s) => s.validated_take_id).length }
     : null;
 
+  const etapesProjet = <EtapesProjet projet={projet} projets={(projetsListe ?? []).map((p) => ({ id: p.id as string, titre: String(p.title) }))} />;
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="text-center">
-        <h1 className="flex items-center justify-center gap-2 text-3xl font-bold tracking-tight">
-          <span aria-hidden className="text-accent">✦</span> Que voulez-vous créer ?
-        </h1>
-        <p className="mt-1 text-sourdine">Une photo, une phrase : le studio fait la vidéo. Gratuit, sur votre PC.</p>
+      <div className="flex flex-col items-center gap-5 text-center">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight md:text-[2.6rem]">Que souhaitez-vous créer aujourd&apos;hui ?</h1>
+          <p className="mt-2 text-lg text-encre/80">Transformez vos images et vos idées en vidéos captivantes avec l&apos;IA.</p>
+        </div>
+        <div className="flex rounded-full border border-ligne bg-surface/70 p-1">
+          <Link
+            href="/rapide"
+            className={`flex items-center gap-2 rounded-full px-6 py-2.5 text-lg font-semibold transition ${
+              enProjet ? "text-encre/80 hover:text-encre" : "degrade shadow-[0_6px_24px_-6px_var(--accent)]"
+            }`}
+          >
+            <Play className="size-5 fill-current" aria-hidden /> Créer une vidéo
+          </Link>
+          <Link href="/" className="flex items-center gap-2 rounded-full px-6 py-2.5 text-lg font-medium text-encre/80 transition hover:text-encre">
+            <Film className="size-5" aria-hidden /> Mes créations
+          </Link>
+        </div>
       </div>
       {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
-        {enProjet ? (
-          <div className="flex flex-col gap-6">
-            <div className="carte">
-              <EtapesProjet projet={projet} projets={(projetsListe ?? []).map((p) => ({ id: p.id as string, titre: String(p.title) }))} />
-            </div>
-            <NouveauProjet espaces={espaces} />
-          </div>
-        ) : (
+      {enProjet ? (
+        <div className="flex flex-col gap-6">
+          <div className="carte">{etapesProjet}</div>
+          <NouveauProjet espaces={espaces} />
+        </div>
+      ) : (
         <CreationRapide
           voix={liste.map(({ reglages: _, ...v }) => v) as VoixRapide[]}
           lipsync={Boolean(lipsync)}
           episodes={(episodes ?? []) as { id: string; title: string }[]}
-          entete={<EtapesProjet projet={projet} projets={(projetsListe ?? []).map((p) => ({ id: p.id as string, titre: String(p.title) }))} />}
+          entete={etapesProjet}
         />
-        )}
-        <div className="flex flex-col gap-6">
-          <Apercu video={toutes[0] ?? null} />
-          <Conseils />
-        </div>
-      </div>
+      )}
       <VideosRecentes videos={toutes} />
     </div>
   );

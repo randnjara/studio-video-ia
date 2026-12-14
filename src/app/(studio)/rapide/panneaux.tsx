@@ -1,12 +1,13 @@
 "use client";
 
+import { CalendarDays, ChevronRight, Download, EllipsisVertical, Film, FolderOpen, Play, Scissors, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { lienTelechargement } from "@/lib/telechargement";
 
-// Panneaux de la page « Créer une vidéo » autour du formulaire : étapes du dernier projet, aperçu de la dernière
-// vidéo, conseils et vidéos récentes. Rien ne change dans la fabrication des vidéos.
+// Panneaux de la page « Créer une vidéo » autour du formulaire : étapes du dernier projet et vidéos récentes (lecture,
+// téléchargement, partage, montage). Rien ne change dans la fabrication des vidéos.
 
 export type VideoRecente = { id: string; url: string; titre: string; date: string; duree: number; projetId: string };
 
@@ -19,7 +20,7 @@ const date = (iso: string) => {
   if (d.toDateString() === hier.toDateString()) return `Hier, ${heure}`;
   return d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" });
 };
-const temps = (s: number) => `0:${String(Math.round(s)).padStart(2, "0")}`;
+const temps = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 
 // Les 5 étapes d'un projet, en raccourcis vers le dernier projet (tout est là, sans chercher)
 export function EtapesProjet({
@@ -32,74 +33,87 @@ export function EtapesProjet({
   const router = useRouter();
   const base = projet ? `/projets/${projet.id}` : null;
   const etapes = [
-    { n: 1, titre: "Infos", sous: "Étape actuelle · Photo du personnage", href: null, actif: true },
+    { n: 1, titre: "Infos", sous: "Photo / Scénario", href: null, actif: true },
     { n: 2, titre: "ChatGPT / Claude", sous: "Tableau des plans", href: base && `${base}/chatgpt` },
     { n: 3, titre: "Plans", sous: projet ? `${projet.plans} plan${projet.plans > 1 ? "s" : ""}` : "À créer", href: base && `${base}/plans` },
     { n: 4, titre: "Clips", sous: projet ? `${projet.valides} validé${projet.valides > 1 ? "s" : ""}` : "0 validé", href: base && `${base}/clips` },
     { n: 5, titre: "Montage", sous: "À assembler", href: base && `${base}/montage` },
   ];
   return (
-    <div className="flex flex-col gap-2">
-    {projets.length > 0 && (
-      <label className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-semibold">Projet</span>
-        <select
-          value={projet?.id ?? ""}
-          onChange={(e) => router.push(`/rapide?projet=${e.target.value}${location.search.includes("mode=projet") ? "&mode=projet" : ""}`)}
-          className="champ max-w-80 rounded-full py-1 text-sm"
-        >
-          {projets.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.titre}
-            </option>
-          ))}
-        </select>
-        {projet && (
-          <Link href={`/projets/${projet.id}`} className="lien">
-            Ouvrir →
-          </Link>
-        )}
-      </label>
-    )}
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-      {etapes.map((e) => {
-        const contenu = (
-          <>
-            <span className="flex items-center gap-2 text-sm font-semibold text-encre">
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex items-center gap-1 overflow-x-auto pb-1">
+        {etapes.map((e, i) => {
+          const contenu = (
+            <>
               <span
-                className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs ${
-                  e.actif ? "bg-encre text-fond" : "bg-surface-2 text-sourdine"
+                className={`flex size-10 shrink-0 items-center justify-center rounded-full text-lg font-bold ${
+                  e.actif ? "border-2 border-white/90 text-white" : "bg-surface-2 text-encre"
                 }`}
               >
                 {e.n}
               </span>
-              {e.titre}
-            </span>
-            <span className="mt-0.5 block truncate text-xs text-sourdine">{e.sous}</span>
-          </>
-        );
-        const classe = `rounded-xl border px-3 py-2 transition ${
-          e.actif ? "border-accent bg-accent-doux shadow-[0_0_0_1px_var(--accent)]" : "border-ligne bg-surface-2/50 hover:border-accent"
-        }`;
-        return e.href ? (
-          <Link key={e.n} href={e.href} className={classe} title={projet ? `Projet « ${projet.titre} »` : undefined}>
-            {contenu}
-          </Link>
-        ) : (
-          <div key={e.n} className={classe}>
-            {contenu}
-          </div>
-        );
-      })}
-    </div>
+              <span className="min-w-0 leading-tight">
+                <span className="block font-semibold whitespace-nowrap">{e.titre}</span>
+                <span className={`block text-sm whitespace-nowrap ${e.actif ? "text-white/85" : "text-sourdine"}`}>{e.sous}</span>
+              </span>
+            </>
+          );
+          const classe = `flex shrink-0 items-center gap-3 rounded-full py-2 pr-6 pl-2 transition ${
+            e.actif ? "degrade shadow-[0_6px_24px_-8px_var(--accent)] lg:pr-16" : "hover:bg-surface-2"
+          }`;
+          return (
+            <div key={e.n} className="flex shrink-0 items-center gap-1">
+              {i > 0 && <ChevronRight className="mx-1 size-5 shrink-0 text-sourdine" aria-hidden />}
+              {e.href ? (
+                <Link href={e.href} className={classe} title={projet ? `Projet « ${projet.titre} »` : undefined}>
+                  {contenu}
+                </Link>
+              ) : (
+                <div className={classe}>{contenu}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {projets.length > 0 && (
+        <label className="flex flex-wrap items-center gap-2 pl-2 text-sm text-sourdine">
+          Projet suivi :
+          <span className="pilule py-1">
+            <select
+              value={projet?.id ?? ""}
+              onChange={(e) => router.push(`/rapide?projet=${e.target.value}${location.search.includes("mode=projet") ? "&mode=projet" : ""}`)}
+              className="max-w-64"
+            >
+              {projets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.titre}
+                </option>
+              ))}
+            </select>
+          </span>
+          {projet && (
+            <Link href={`/projets/${projet.id}`} className="lien">
+              Ouvrir →
+            </Link>
+          )}
+        </label>
+      )}
     </div>
   );
 }
 
-export function Apercu({ video }: { video: VideoRecente | null }) {
+// Menu « ⋮ » d'une vidéo récente : ouvrir le projet, télécharger, partager, monter
+function MenuVideo({ video }: { video: VideoRecente }) {
+  const [ouvert, setOuvert] = useState(false);
   const [copie, setCopie] = useState(false);
+  const zone = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ouvert) return;
+    const fermer = (e: MouseEvent) => zone.current && !zone.current.contains(e.target as Node) && setOuvert(false);
+    document.addEventListener("mousedown", fermer);
+    return () => document.removeEventListener("mousedown", fermer);
+  }, [ouvert]);
   async function partager() {
-    if (!video) return;
     try {
       if (navigator.share) await navigator.share({ title: video.titre, url: video.url });
       else {
@@ -109,94 +123,92 @@ export function Apercu({ video }: { video: VideoRecente | null }) {
       }
     } catch {}
   }
+  const ligne = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-2";
   return (
-    <div className="carte flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <span className="flex size-6 items-center justify-center rounded-md bg-accent text-xs text-accent-texte">▶</span>
-          Aperçu
-        </h2>
-        <span className="pastille bg-surface-2 text-encre">HD</span>
-      </div>
-      {video ? (
-        <video key={video.id} src={video.url} controls playsInline preload="metadata" className="aspect-video w-full rounded-xl bg-black object-contain" />
-      ) : (
-        <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-surface-2 text-sm text-sourdine">
-          Votre prochaine vidéo apparaîtra ici.
+    <div ref={zone} className="relative shrink-0">
+      <button type="button" onClick={() => setOuvert(!ouvert)} className="rounded-lg p-1 text-sourdine hover:bg-surface-2 hover:text-encre" aria-label="Actions">
+        <EllipsisVertical className="size-5" />
+      </button>
+      {ouvert && (
+        <div className="absolute right-0 bottom-9 z-20 w-48 rounded-xl border border-ligne bg-surface p-1.5 shadow-xl">
+          <Link href={`/projets/${video.projetId}/clips`} className={ligne}>
+            <FolderOpen className="size-4" /> Ouvrir le projet
+          </Link>
+          <a href={lienTelechargement(video.url, video.titre)} download className={ligne}>
+            <Download className="size-4" /> Télécharger
+          </a>
+          <button type="button" onClick={partager} className={ligne}>
+            <Share2 className="size-4" /> {copie ? "Lien copié ✓" : "Partager"}
+          </button>
+          <Link href={`/projets/${video.projetId}/montage`} className={ligne}>
+            <Scissors className="size-4" /> Monter
+          </Link>
         </div>
       )}
-      <div className="grid grid-cols-3 gap-2">
-        <a href={lienTelechargement(video?.url, video?.titre)} download className={`bouton-discret px-2 text-sm whitespace-nowrap ${video ? "" : "pointer-events-none opacity-40"}`}>
-          ⬇ Télécharger
-        </a>
-        <button type="button" onClick={partager} disabled={!video} className="bouton-discret px-2 text-sm whitespace-nowrap disabled:cursor-default disabled:opacity-40">
-          {copie ? "✓ Lien copié" : "↗ Partager"}
-        </button>
-        <Link href={video ? `/projets/${video.projetId}/montage` : "#"} className={`bouton-discret px-2 text-sm whitespace-nowrap ${video ? "" : "pointer-events-none opacity-40"}`}>
-          ✂ Monter
-        </Link>
-      </div>
     </div>
   );
 }
 
-export function Conseils() {
-  const conseils = [
-    "Utilisez une image de bonne qualité",
-    "Choisissez un style adapté à votre projet",
-    "Expérimentez avec les mouvements et la durée",
-  ];
+// Une vidéo récente : image de la vidéo, lecture sur place au clic
+function CarteVideo({ video }: { video: VideoRecente }) {
+  const [lecture, setLecture] = useState(false);
   return (
-    <div className="carte flex flex-col gap-2">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <span aria-hidden>💡</span> Nos conseils
-      </h2>
-      {conseils.map((c) => (
-        <p key={c} className="flex items-center gap-2 text-sm">
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-succes text-xs text-white">✓</span>
-          {c}
-        </p>
-      ))}
-      <p className="text-sm text-sourdine">
-        Pour une série : une photo où les personnes sont entières, puis 3 ou 6 vidéos enchaînées.
-      </p>
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-ligne bg-surface-2/40">
+      <div className="relative">
+        <video
+          src={lecture ? video.url : `${video.url}#t=0.5`}
+          muted={!lecture}
+          autoPlay={lecture}
+          controls={lecture}
+          playsInline
+          preload="metadata"
+          className="aspect-video w-full bg-black object-cover"
+        />
+        {!lecture && (
+          <button type="button" onClick={() => setLecture(true)} className="group absolute inset-0 flex items-center justify-center" aria-label={`Lire ${video.titre}`}>
+            <span className="flex size-12 items-center justify-center rounded-full bg-black/45 backdrop-blur transition group-hover:scale-110 group-hover:bg-accent">
+              <Play className="ml-0.5 size-6 fill-white text-white" />
+            </span>
+            <span className="absolute bottom-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-sm font-semibold text-white">
+              {video.duree ? temps(video.duree) : "Film"}
+            </span>
+            <span className="degrade absolute right-2 bottom-2 rounded-md px-1.5 py-0.5 text-xs font-bold">HD</span>
+          </button>
+        )}
+      </div>
+      <div className="flex items-start justify-between gap-2 p-3">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{video.titre}</p>
+          <p className="mt-0.5 flex items-center gap-1.5 text-sm text-sourdine">
+            <CalendarDays className="size-3.5" aria-hidden /> {date(video.date)}
+          </p>
+        </div>
+        <MenuVideo video={video} />
+      </div>
     </div>
   );
 }
 
 export function VideosRecentes({ videos }: { videos: VideoRecente[] }) {
-  if (videos.length === 0) return null;
   return (
-    <div className="carte flex flex-col gap-3">
+    <section className="carte flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <span aria-hidden>🎞</span> Mes vidéos récentes
+        <h2 className="flex items-center gap-2 text-xl font-bold">
+          <Film className="size-6 text-accent" aria-hidden /> Mes vidéos récentes
         </h2>
-        <Link href="/" className="lien text-sm">
-          Tout voir →
+        <Link href="/" className="flex items-center gap-1 font-medium text-encre/85 hover:text-accent">
+          Tout voir <ChevronRight className="size-4" />
         </Link>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {videos.map((v) => (
-          <div key={v.id} className="overflow-hidden rounded-xl border border-ligne bg-surface-2/40">
-            <Link href={`/projets/${v.projetId}/clips`} className="relative block">
-              <video src={`${v.url}#t=0.5`} muted playsInline preload="metadata" className="aspect-video w-full bg-black object-cover" />
-              <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold text-white">
-                {v.duree ? temps(v.duree) : "Film"}
-              </span>
-            </Link>
-            <div className="flex items-start justify-between gap-2 p-2">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{v.titre}</p>
-                <p className="text-xs text-sourdine">{date(v.date)}</p>
-              </div>
-              <a href={lienTelechargement(v.url, v.titre)} download className="shrink-0 text-sourdine hover:text-accent" title="Télécharger">
-                ⬇
-              </a>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+      {videos.length === 0 ? (
+        <p className="py-6 text-center text-sourdine">Vos vidéos apparaîtront ici.</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {videos.map((v) => (
+            <CarteVideo key={v.id} video={v} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
