@@ -543,6 +543,10 @@ async def texte(requete: Request):
     if os.path.isfile(FICHIER_PAUSE) or CONTENEURS.groupe in GROUPES_GOURMANDS:
         raise HTTPException(status_code=503, detail="IA texte en pause (vidéo en cours)")
 
+    # Tableau des plans (« Remplir automatiquement ») : consigne longue et réponse longue, jusqu'à 20 minutes
+    limite = max(1000, min(int(corps.get("limite") or 8000), 60000))
+    delai = max(30, min(int(corps.get("delai") or 280), 1200))
+
     def demander():
         with urllib.request.urlopen(f"{LMSTUDIO_URL}/v1/models", timeout=10) as r:
             modeles = [m["id"] for m in json.load(r).get("data", []) if "embed" not in m.get("id", "")]
@@ -550,14 +554,14 @@ async def texte(requete: Request):
             raise RuntimeError("aucun modèle de texte chargé dans LM Studio")
         donnees = json.dumps({
             "model": modeles[0],
-            "messages": [{"role": "system", "content": str(corps.get("systeme") or "")[:8000]},
-                         {"role": "user", "content": str(corps.get("demande") or "")[:8000] + "\n/no_think"}],
-            "temperature": 0.7,
-            "max_tokens": min(int(corps.get("max_tokens") or 3000), 16000),
+            "messages": [{"role": "system", "content": str(corps.get("systeme") or "")[:limite]},
+                         {"role": "user", "content": str(corps.get("demande") or "")[:limite] + "\n/no_think"}],
+            "temperature": float(corps.get("temperature") or 0.7),
+            "max_tokens": min(int(corps.get("max_tokens") or 3000), 32000),
         }).encode()
         req = urllib.request.Request(f"{LMSTUDIO_URL}/v1/chat/completions", data=donnees,
                                      headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=280) as r:
+        with urllib.request.urlopen(req, timeout=delai) as r:
             choix = json.load(r)["choices"][0]
         reponse = choix["message"].get("content") or ""
         if not reponse.strip():
