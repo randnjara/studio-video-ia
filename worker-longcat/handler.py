@@ -155,6 +155,59 @@ def segments_pour(nombre):
     return max(1, min(SEGMENTS_MAX, 1 + math.ceil(max(0, nombre - IMAGES_FENETRE) / (IMAGES_FENETRE - IMAGES_REPRISE))))
 
 
+# Plan moyen pour les paroles : LongCat calcule en 480p ; sur un plan large (corps entiers), un visage n'y fait que
+# 15 à 20 pixels et sort flou, sans yeux ni bouche nets (essai du 14/12). Le cadre est resserré sur les visages avant
+# le calcul : un visage d'au moins ~13 % de la hauteur de l'image. RetinaFace (facexlib, MIT) repère les visages.
+VISAGE_MIN = float(os.environ.get("LONGCAT_VISAGE_MIN", "0.10"))  # en dessous : on resserre
+VISAGE_VISE = float(os.environ.get("LONGCAT_VISAGE_VISE", "0.14"))
+ZOOM_MAX = float(os.environ.get("LONGCAT_ZOOM_MAX", "2.4"))
+
+
+def visages(photo):
+    """Boîtes (x0, y0, x1, y1) des visages de la photo (vide si le détecteur manque)."""
+    if ETAT.get("detecteur") is None:
+        from facexlib.detection import init_detection_model
+
+        ETAT["detecteur"] = init_detection_model("retinaface_resnet50", half=False, device="cuda",
+                                                 model_rootpath="/app/modeles/visages")
+    import cv2
+
+    image = cv2.cvtColor(np.asarray(photo), cv2.COLOR_RGB2BGR)
+    with torch.inference_mode():
+        boites = ETAT["detecteur"].detect_faces(image, 0.8)
+    return [tuple(map(float, b[:4])) for b in boites if (b[3] - b[1]) > 8]
+
+
+def cadrer_paroles(photo):
+    """Resserre le cadre (même format d'image) pour que les visages soient assez grands. Renvoie (photo, zoom)."""
+    try:
+        boites = visages(photo)
+    except Exception as e:  # sans détecteur : la photo telle quelle
+        print(f"Visages non repérés ({e}) : cadre d'origine", flush=True)
+        return photo, 1.0
+    if not boites:
+        return photo, 1.0
+    l, h = photo.size
+    hauteur_visage = float(np.median([b[3] - b[1] for b in boites])) / h
+    if hauteur_visage >= VISAGE_MIN:
+        return photo, 1.0
+    x0, y0 = min(b[0] for b in boites), min(b[1] for b in boites)
+    x1, y1 = max(b[2] for b in boites), max(b[3] for b in boites)
+    # Tous les visages gardés, avec de la marge de chaque côté (épaules, gestes)
+    largeur_visage = float(np.mean([b[2] - b[0] for b in boites]))
+    largeur_min = (x1 - x0) + 4.0 * largeur_visage if len(boites) > 1 else 0
+    zoom = min(ZOOM_MAX, VISAGE_VISE / hauteur_visage, l / max(1.0, largeur_min * 1.15) if largeur_min else ZOOM_MAX)
+    if zoom < 1.15:
+        return photo, 1.0
+    cl, ch = l / zoom, h / zoom
+    cx = min(max((x0 + x1) / 2, cl / 2), l - cl / 2)
+    # Les visages au tiers haut du cadre (de l'air au-dessus de la tête, le buste et les mains visibles)
+    cy = min(max((y0 + y1) / 2 + ch * 0.18, ch / 2), h - ch / 2)
+    boite = (round(cx - cl / 2), round(cy - ch / 2), round(cx + cl / 2), round(cy + ch / 2))
+    print(f"Plan resserré ×{zoom:.2f} : visages de {hauteur_visage:.0%} de la hauteur → ~{hauteur_visage * zoom:.0%}", flush=True)
+    return photo.crop(boite).resize((l, h), Image.LANCZOS), zoom
+
+
 def masques(largeur, hauteur, a_deux):
     """Zones des personnes (moitiés gauche et droite de l'image), comme le code d'origine sans « bbox »."""
     if not a_deux:
@@ -218,6 +271,8 @@ def generer(entree):
     debut = time.time()
     with tempfile.TemporaryDirectory() as dossier:
         photo = ImageOps.exif_transpose(Image.open(BytesIO(requests.get(entree["image_url"], timeout=60).content))).convert("RGB")
+        if entree.get("cadre_libre") is not True:
+            photo, zoom = cadrer_paroles(photo)
         fichier_voix = telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav"))
         voix, _ = librosa.load(fichier_voix, sr=16000, mono=True)
         duree_voix = len(voix) / 16000
