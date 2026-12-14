@@ -11,7 +11,7 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { type Longueur, type Parole, planifier } from "@/lib/serie";
+import { HISTOIRE_MAX, type Longueur, type Parole, planifier } from "@/lib/serie";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
 
@@ -195,7 +195,7 @@ export async function lancerSerieRapide(
     vitesse?: "rapide" | "max"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre },
 ): Promise<{ ok: true; parIA: boolean; clips: number } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
-  const histoire = p.histoire.trim().slice(0, 3000);
+  const histoire = p.histoire.trim().slice(0, HISTOIRE_MAX);
   if (!histoire) return { erreur: "Racontez ce qui doit se passer dans la série." };
   const clips: Longueur = p.clips === "auto" ? "auto" : Math.max(1, Math.min(12, Math.round(Number(p.clips)) || 1));
   const duree = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5;
@@ -258,7 +258,7 @@ export async function lancerSerieRapide(
         duration_s: duree,
         consent_confirmed: true,
         // Toujours rempli (vide sans paroles) : dans un envoi groupé, une colonne absente d'une ligne vaut NULL, refusé ici
-        voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 300),
+        voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
       })),
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id");

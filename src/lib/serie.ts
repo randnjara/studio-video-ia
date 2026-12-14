@@ -5,6 +5,9 @@
 
 type Env = Record<string, string | undefined>;
 
+// Longueur maximale du texte « Décrivez toute la vidéo » : une longue histoire de plusieurs pages, lue en entier par Qwen
+export const HISTOIRE_MAX = 20000;
+
 export const CLIPS_SERIE = [3, 6, 12] as const;
 
 // Ajouté à chaque vidéo d'une série : les mêmes personnes et le même lieu du début à la fin, image nette
@@ -135,7 +138,8 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
     const r = await fetch(`${url}/texte`, {
       method: "POST",
       headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ systeme, demande, max_tokens: 12000, limite: 16000 }),
+      // Histoire longue (jusqu'à HISTOIRE_MAX) + méthode du genre : tout est lu par Qwen (contexte de 64k jetons)
+      body: JSON.stringify({ systeme, demande, max_tokens: 16000, limite: 60000, delai: 900 }),
       signal: AbortSignal.timeout(290_000),
     });
     if (!r.ok) return null;
