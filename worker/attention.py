@@ -43,6 +43,18 @@ def _sage_ou_sdpa(*args, **kw):
     return _SDPA(*args, **kw)
 
 
+class sans_sage:
+    """Le temps d'un bloc, l'attention de PyTorch : Qwen-Image-Edit a des valeurs trop grandes pour le QKᵀ en int8, ses
+    photos sortaient entièrement noires (NaN) depuis l'arrivée de SageAttention (11/12/2026)."""
+
+    def __enter__(self):
+        self.avant = F.scaled_dot_product_attention
+        F.scaled_dot_product_attention = _SDPA
+
+    def __exit__(self, *_):
+        F.scaled_dot_product_attention = self.avant
+
+
 def activer():
     """Branche SageAttention si elle est installée (et si SAGE ne vaut pas 0). Renvoie True si elle est branchée."""
     if os.environ.get("SAGE", "1") == "0" or ETAT["active"]:

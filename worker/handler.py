@@ -51,7 +51,7 @@ from huggingface_hub import hf_hub_download, list_repo_files
 from PIL import Image, ImageOps
 
 from amelioration import finitions
-from attention import activer as activer_sage
+from attention import activer as activer_sage, sans_sage
 from gpu import verifier_carte
 from progression import commencer, signaler
 
@@ -585,7 +585,8 @@ def generer_image(pipe, entree):
 
     largeur, hauteur = TAILLES_PHOTO.get(entree.get("format"), TAILLES_PHOTO["16:9"])
     debut = time.time()
-    photo = pipe(
+    with sans_sage():
+      photo = pipe(
         image=references,
         prompt=entree["prompt"],
         negative_prompt=entree.get("negative_prompt") or " ",

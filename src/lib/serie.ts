@@ -29,7 +29,8 @@ export type Mise = { methode?: string; mouvement?: string };
 export type Parole = { qui: "homme" | "femme"; texte: string };
 // lieu : seulement quand le texte demande une nouvelle scène (autre lieu ou autre moment) ; la vidéo commence alors
 // par une coupe, sur une nouvelle image faite avec les mêmes personnes (voir lancerSerieRapide)
-export type PlanCree = { action: string; paroles: Parole[]; lieu?: string };
+// tenue : seulement quand le texte demande d'autres vêtements ; sinon les vêtements de la photo restent
+export type PlanCree = { action: string; paroles: Parole[]; lieu?: string; tenue?: string };
 // Nombre de vidéos : imposé, ou « auto » (l'IA le choisit d'après l'histoire et les paroles)
 export type Longueur = number | "auto";
 export const MOTS_PAR_SECONDE = 2.2;
@@ -61,7 +62,8 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Same place and light by default. A short move (a few steps, into the next room) happens by walking or by the camera following, never a cut.",
     "Scenes:",
     "- Only when the user's text clearly sends the story to ANOTHER place or ANOTHER moment (\"then at home\", \"the next day\", \"later at the market\", \"avy eo tany an-trano\", \"ny ampitson'iny\", \"puis au bureau\", \"cut to\"…), the FIRST clip of that new part gets \"scene\": one English sentence describing its opening image — the place, the light, the time of day, where each person stands and what they are doing at the first instant (whole bodies visible). The studio makes that image with the same people, and the clip starts there with a cut; the clips after it continue from it.",
-    "- Never add a \"scene\" the user did not ask for: one place in the text = no scene at all. Never on the first clip.",
+    "- Clothes: the people keep the clothes of the photo for the whole video. Only when the user's text asks for other clothes (\"now in a wedding dress\", \"miakanjo lamba mena\", \"en costume\"…), the first clip where they wear them gets \"scene\" (same place if the place does not change) AND \"outfit\": one English sentence describing exactly the new clothes of each person.",
+    "- Never add a \"scene\" or an \"outfit\" the user did not ask for: nothing in the text changes the place, the moment or the clothes = no scene at all, everything stays as in the photo. Never on the first clip.",
     "- Malagasy places, translate exactly: riandrano = waterfall, ranomasina = sea, renirano / ony = river, farihy = lake, ala = forest, tendrombohitra = mountain, tanimbary = rice field, tanàna = town or village, tsena = market, trano = house, lalana = road, fasika / morontsiraka = beach.",
     "- The story may be written in Malagasy or French: translate the actions faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), an advert stays bright and appealing, a sad scene stays sad.",
     "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
@@ -69,7 +71,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Keep the SAME FRAMING as the first frame in every clip (whole bodies visible from head to feet when they are in the first frame). Never zoom in, never push in, never a close-up, never let the people walk closer to the camera (otherwise their clothes and bodies get reinvented).",
     "- Faces stay visible: nobody turns their back for long, lies face down or hides behind the other one; a fall ends with the person getting up or sitting, face visible.",
     "- No text, no subtitles, no scene numbers inside the actions.",
-    'Answer ONLY with a JSON array, one object per clip, nothing else: [{"action": "...", "lines": [{"speaker": "woman", "text": "..."}]}] (add "scene": "..." only on a clip that opens a new scene).',
+    'Answer ONLY with a JSON array, one object per clip, nothing else: [{"action": "...", "lines": [{"speaker": "woman", "text": "..."}]}] (add "scene": "..." only on a clip that opens a new scene, and "outfit": "..." only when the text changes the clothes).',
   ].join("\n");
   const avant = suiteDe.length
     ? `Previous episode (already filmed; the first new clip starts on its last frame):\n${suiteDe.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n\n`
@@ -91,13 +93,14 @@ export function partiesDeReponse(reponse: string, n: Longueur): PlanCree[] | nul
     const plans = liste
       .map((x): PlanCree => {
         if (typeof x === "string") return { action: x, paroles: [] };
-        const o = (x ?? {}) as { action?: unknown; prompt?: unknown; lines?: unknown; scene?: unknown };
+        const o = (x ?? {}) as { action?: unknown; prompt?: unknown; lines?: unknown; scene?: unknown; outfit?: unknown };
         const action = String(o.action ?? o.prompt ?? Object.values(o).find((v) => typeof v === "string") ?? "");
         const paroles = (Array.isArray(o.lines) ? o.lines : [])
           .map((l: { speaker?: unknown; text?: unknown }) => ({ qui: genre(l?.speaker), texte: String(l?.text ?? "").trim() }))
           .filter((l: Parole) => l.texte);
         const lieu = typeof o.scene === "string" ? o.scene.replace(/\s+/g, " ").trim().slice(0, 500) : "";
-        return { action, paroles, ...(lieu ? { lieu } : {}) };
+        const tenue = typeof o.outfit === "string" ? o.outfit.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+        return { action, paroles, ...(lieu ? { lieu } : {}), ...(lieu && tenue ? { tenue } : {}) };
       })
       .map((p) => ({ ...p, action: p.action.replace(/\s+/g, " ").trim() }))
       .filter((p) => p.action)

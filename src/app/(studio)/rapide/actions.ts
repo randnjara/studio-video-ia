@@ -269,7 +269,10 @@ export async function lancerSerieRapide(
         voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
         // Nouvelle scène demandée par le texte : son image de départ est faite avec les mêmes personnes (voir plus bas)
         intention: x.lieu ? NOUVELLE_SCENE : null,
-        image_description: x.lieu ? `The same ${REF_PERSONNES} as in the reference image. ${x.lieu}` : null,
+        // Plan large : les corps entiers, de la tête aux pieds (comme la photo de départ), sinon la vidéo les coupe
+        image_description: x.lieu
+          ? `The same ${REF_PERSONNES} as in the reference image. ${x.lieu} Wide shot: every person's whole body is visible from head to feet, with space around them.`
+          : null,
       })),
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id, intention, image_description");
@@ -277,19 +280,25 @@ export async function lancerSerieRapide(
   // Nouvelles scènes : la photo de l'utilisateur devient la référence des personnes, et chaque scène reçoit son image
   // (mêmes visages, mêmes vêtements, nouveau lieu). Les vidéos de ces scènes attendent leur image (voir photoDeDepart).
   const scenesNeuves = plans.filter((pl) => pl.intention === NOUVELLE_SCENE && pl.image_description);
+  const ordreNeuf = [...plans].sort((a, b) => Number(a.position) - Number(b.position));
   if (scenesNeuves.length) {
     const { data: ref } = await supabase
       .from("film_refs")
       .insert({ project_id: projectId, nom: REF_PERSONNES, genre: "personnage", description: "", image_path: photo, created_by: profile.id })
       .select("id, nom, genre, description, image_path")
       .single();
+    // Vêtements : ceux de la photo, sauf si le texte en demande d'autres (ils passent alors avant la règle de la tenue)
     if (ref)
-      await demanderPhotos(
-        supabase,
-        profile.id,
-        scenesNeuves.map((pl) => ({ id: pl.id, image_description: String(pl.image_description) })),
-        [ref as Reference],
-      );
+      for (const pl of scenesNeuves) {
+        const tenue = parties[ordreNeuf.findIndex((o) => o.id === pl.id)]?.tenue;
+        await demanderPhotos(
+          supabase,
+          profile.id,
+          [{ id: pl.id, image_description: String(pl.image_description) }],
+          [ref as Reference],
+          tenue ? { voulu: `The people now wear these clothes instead of the reference clothes (same faces): ${tenue}` } : {},
+        );
+      }
   }
   // Vidéos qui parlent avec LongCat : faites en une passe depuis la photo (ou la fin de la vidéo d'avant). Les autres
   // vidéos de la série gardent le clip d'action.
