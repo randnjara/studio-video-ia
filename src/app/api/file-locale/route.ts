@@ -3,6 +3,7 @@ import { jetonServeur, modeLocal } from "@/lib/gpu-local";
 import { type EssaiEnCours, suivreEssais } from "@/lib/production";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lancerFilm } from "@/lib/film";
+import { suivrePhotos } from "@/lib/photos";
 
 // Avance la file des vidéos sans navigateur : la passerelle du PC appelle cette adresse toutes les 15 s.
 // Sans elle, un lot n'avançait que si la page « Clips » restait ouverte et visible (un onglet caché ou une fenêtre
@@ -44,6 +45,19 @@ export async function POST(request: Request) {
     };
     parProjet.set(scene.project_id, [...(parProjet.get(scene.project_id) ?? []), essai]);
   }
+
+  // Images des nouvelles scènes (création rapide) : envoyées et rangées ici aussi, avant les vidéos qui les attendent
+  const { data: photos } = await supabase
+    .from("photos")
+    .select("id, scene_id, runpod_job_id, created_at, scenes!inner(project_id)")
+    .eq("status", "en_cours")
+    .limit(200);
+  const photosParProjet = new Map<string, { id: string; scene_id: string; runpod_job_id: string | null; created_at: string }[]>();
+  for (const ph of photos ?? []) {
+    const projet = (ph.scenes as unknown as { project_id: string }).project_id;
+    photosParProjet.set(projet, [...(photosParProjet.get(projet) ?? []), ph]);
+  }
+  for (const [projectId, liste] of photosParProjet) await suivrePhotos(supabase, projectId, liste, true).catch(() => undefined);
 
   let restants = 0;
   for (const [projectId, essais] of parProjet) {

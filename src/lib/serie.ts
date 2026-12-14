@@ -12,7 +12,13 @@ export const SUITE_MODELE_MAX = 12;
 
 export const CLIPS_SERIE = [3, 6, 12] as const;
 
-// Ajouté à chaque vidéo d'une série : les mêmes personnes et le même lieu du début à la fin, image nette
+// Marque d'une vidéo qui ouvre une nouvelle scène (colonne « intention » du plan) : elle part de sa propre image,
+// faite avec les mêmes personnes, et non de la dernière image de la vidéo d'avant
+export const NOUVELLE_SCENE = "nouvelle-scene";
+// Nom de la photo de l'utilisateur comme référence des personnes, cité dans la description des nouvelles images
+export const REF_PERSONNES = "personnes";
+
+// Ajouté à chaque vidéo d'une série : les mêmes personnes et le même lieu que l'image de départ, image nette
 export const TENUE_SERIE =
   "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame. Same framing as the first frame (bodies visible head to feet stay visible), no zoom. Sharp, clear image, no motion blur.";
 
@@ -21,7 +27,9 @@ export type Mise = { methode?: string; mouvement?: string };
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
 export type Parole = { qui: "homme" | "femme"; texte: string };
-export type PlanCree = { action: string; paroles: Parole[] };
+// lieu : seulement quand le texte demande une nouvelle scène (autre lieu ou autre moment) ; la vidéo commence alors
+// par une coupe, sur une nouvelle image faite avec les mêmes personnes (voir lancerSerieRapide)
+export type PlanCree = { action: string; paroles: Parole[]; lieu?: string };
 // Nombre de vidéos : imposé, ou « auto » (l'IA le choisit d'après l'histoire et les paroles)
 export type Longueur = number | "auto";
 export const MOTS_PAR_SECONDE = 2.2;
@@ -36,8 +44,8 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
       ? `Choose the number of clips yourself (1 to 12): enough to tell the whole story and say every line, no more.`
       : `Split the story into exactly ${n} clip${n > 1 ? "s" : ""}.`;
   const systeme = [
-    "You are the director of a short film made with an image-to-video model (Wan). The film is a sequence of clips, one single continuous shot per clip, all starting from the same first frame (a photo).",
-    `Each clip lasts ${secondes} seconds and starts EXACTLY on the last frame of the previous clip.`,
+    "You are the director of a short video made with an image-to-video model (Wan): a film, an advert, a music clip, a vlog, anything the user's text asks for. The user's text is the only order: follow it exactly. The video is a sequence of clips, one single continuous shot per clip, starting from the user's photo.",
+    `Each clip lasts ${secondes} seconds and starts EXACTLY on the last frame of the previous clip, unless it opens a new scene (see "scene" below).`,
     combien,
     `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
     ...(mise.methode ? [mise.methode] : []),
@@ -50,7 +58,10 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Never repeat an action of a previous clip: each clip continues the story from where the previous one stopped.",
     "- The last movement of a clip may still be in progress when the clip ends; the next clip begins by finishing it.",
     "- The people and the place already exist in the first frame: never invent clothes, hair, colours, time of day or setting details. Call them simply \"the man\", \"the woman\", \"the boy\"…, the same way in every clip.",
-    "- Same place and light, unless the story moves; then the move happens by walking or by the camera following, never a cut.",
+    "- Same place and light by default. A short move (a few steps, into the next room) happens by walking or by the camera following, never a cut.",
+    "Scenes:",
+    "- Only when the user's text clearly sends the story to ANOTHER place or ANOTHER moment (\"then at home\", \"the next day\", \"later at the market\", \"avy eo tany an-trano\", \"ny ampitson'iny\", \"puis au bureau\", \"cut to\"…), the FIRST clip of that new part gets \"scene\": one English sentence describing its opening image — the place, the light, the time of day, where each person stands and what they are doing at the first instant (whole bodies visible). The studio makes that image with the same people, and the clip starts there with a cut; the clips after it continue from it.",
+    "- Never add a \"scene\" the user did not ask for: one place in the text = no scene at all. Never on the first clip.",
     "- Malagasy places, translate exactly: riandrano = waterfall, ranomasina = sea, renirano / ony = river, farihy = lake, ala = forest, tendrombohitra = mountain, tanimbary = rice field, tanàna = town or village, tsena = market, trano = house, lalana = road, fasika / morontsiraka = beach.",
     "- The story may be written in Malagasy or French: translate the actions faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), an advert stays bright and appealing, a sad scene stays sad.",
     "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
@@ -58,7 +69,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Keep the SAME FRAMING as the first frame in every clip (whole bodies visible from head to feet when they are in the first frame). Never zoom in, never push in, never a close-up, never let the people walk closer to the camera (otherwise their clothes and bodies get reinvented).",
     "- Faces stay visible: nobody turns their back for long, lies face down or hides behind the other one; a fall ends with the person getting up or sitting, face visible.",
     "- No text, no subtitles, no scene numbers inside the actions.",
-    'Answer ONLY with a JSON array, one object per clip, nothing else: [{"action": "...", "lines": [{"speaker": "woman", "text": "..."}]}]',
+    'Answer ONLY with a JSON array, one object per clip, nothing else: [{"action": "...", "lines": [{"speaker": "woman", "text": "..."}]}] (add "scene": "..." only on a clip that opens a new scene).',
   ].join("\n");
   const avant = suiteDe.length
     ? `Previous episode (already filmed; the first new clip starts on its last frame):\n${suiteDe.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n\n`
@@ -80,15 +91,18 @@ export function partiesDeReponse(reponse: string, n: Longueur): PlanCree[] | nul
     const plans = liste
       .map((x): PlanCree => {
         if (typeof x === "string") return { action: x, paroles: [] };
-        const o = (x ?? {}) as { action?: unknown; prompt?: unknown; lines?: unknown };
+        const o = (x ?? {}) as { action?: unknown; prompt?: unknown; lines?: unknown; scene?: unknown };
         const action = String(o.action ?? o.prompt ?? Object.values(o).find((v) => typeof v === "string") ?? "");
         const paroles = (Array.isArray(o.lines) ? o.lines : [])
           .map((l: { speaker?: unknown; text?: unknown }) => ({ qui: genre(l?.speaker), texte: String(l?.text ?? "").trim() }))
           .filter((l: Parole) => l.texte);
-        return { action, paroles };
+        const lieu = typeof o.scene === "string" ? o.scene.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+        return { action, paroles, ...(lieu ? { lieu } : {}) };
       })
       .map((p) => ({ ...p, action: p.action.replace(/\s+/g, " ").trim() }))
-      .filter((p) => p.action);
+      .filter((p) => p.action)
+      // Jamais de nouvelle scène sur la première vidéo : elle part de la photo de l'utilisateur
+      .map((p, i) => (i === 0 && p.lieu ? { action: p.action, paroles: p.paroles } : p));
     if (n === "auto") return plans.length ? plans.slice(0, 12) : null;
     if (plans.length < n) return null;
     return plans.slice(0, n);
