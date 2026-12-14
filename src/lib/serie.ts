@@ -46,6 +46,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- The last movement of a clip may still be in progress when the clip ends; the next clip begins by finishing it.",
     "- The people and the place already exist in the first frame: never invent clothes, hair, colours, time of day or setting details. Call them simply \"the man\", \"the woman\", \"the boy\"…, the same way in every clip.",
     "- Same place and light, unless the story moves; then the move happens by walking or by the camera following, never a cut.",
+    "- Malagasy places, translate exactly: riandrano = waterfall, ranomasina = sea, renirano / ony = river, farihy = lake, ala = forest, tendrombohitra = mountain, tanimbary = rice field, tanàna = town or village, tsena = market, trano = house, lalana = road, fasika / morontsiraka = beach.",
     "- The story may be written in Malagasy or French: translate the actions faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), an advert stays bright and appealing, a sad scene stays sad.",
     "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
     "- Moderate, readable pace: clear movements that a camera can follow, no frantic flurries. Camera steady or moving slowly (slow pan, gentle sideways tracking); never orbit, swing or spin around the people.",
@@ -134,7 +135,7 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
     const r = await fetch(`${url}/texte`, {
       method: "POST",
       headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ systeme, demande, max_tokens: 12000 }),
+      body: JSON.stringify({ systeme, demande, max_tokens: 12000, limite: 16000 }),
       signal: AbortSignal.timeout(290_000),
     });
     if (!r.ok) return null;

@@ -49,7 +49,7 @@ vrai(lance(() => jetonServeur(local)) === null, "RUNPOD_API_KEY n'est plus oblig
 vrai(serveurDeReglage("runpod_endpoint_id", "abc123", local) === SERVEURS_LOCAUX.video, "vidéo");
 vrai(serveurDeReglage("runpod_endpoint_photo", null, local) === "local-photo", "photo");
 vrai(serveurDeReglage("runpod_endpoint_vace", "x", local) === "local-vace", "vace");
-vrai(serveurDeReglage("runpod_endpoint_lipsync", "x", local) === "local-lipsync", "lipsync");
+vrai(serveurDeReglage("runpod_endpoint_lipsync", "x", local) === "local-longcat", "lipsync : LongCat en une passe");
 vrai(serveurDeReglage("runpod_endpoint_voix", "x", local) === "local-voix", "voix");
 vrai(serveurDeReglage("runpod_arret", '{"arrete":true}', local) === '{"arrete":true}', "autres réglages inchangés");
 // Prix : électricité, réglable, 0 accepté

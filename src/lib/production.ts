@@ -4,7 +4,7 @@ import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
-import { modeLocal } from "@/lib/gpu-local";
+import { modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
@@ -89,12 +89,15 @@ const resolutionDe = (moteur: Moteur) => (moteur === "eco-720" || moteur === "qu
 // vraie conversation (mains, tête, épaules), en plus du geste principal du tableau.
 const CORPS_PARLE =
   "Natural conversational body language like a real person explaining something: the hands move to accompany the words (open palms, hand on the chest, explaining gestures at chest height, then back to rest), the head nods and moves gently with the rhythm of the speech, shoulders and torso alive, eyebrows and eyes expressive.";
-const PAROLE = `The person speaks to the camera, the mouth clearly articulates every syllable of the voice, expressive face. ${CORPS_PARLE}`;
+// Visage tourné vers la caméra (face ou 3/4) : de profil, la bouche refaite d'après la voix se voit à peine
+const VISAGE_PARLE =
+  "The person who speaks keeps the face towards the camera, front or three-quarter, never in profile, the mouth clearly visible; anyone listening keeps the mouth closed and reacts with the face.";
+const PAROLE = `The person speaks, the mouth clearly articulates every syllable of the voice, expressive face. ${VISAGE_PARLE} ${CORPS_PARLE}`;
 
 // Autres moteurs, sur un plan qui a son morceau de voix off : ils n'entendent pas la voix, la bouche est donc animée
 // par le texte (elle parle pendant tout le plan, calé sur la réplique audio ; pas mot à mot comme le lip-sync)
 const PAROLE_TEXTE =
-  `The person is talking to the camera the whole time, mouth clearly opening and closing as if saying the words, natural jaw movement, expressive face. ${CORPS_PARLE}`;
+  `The person is talking the whole time, mouth clearly opening and closing as if saying the words, natural jaw movement, expressive face. ${VISAGE_PARLE} ${CORPS_PARLE}`;
 
 const consigneVideo = (consigne: string, fiches: string, lipsync = false, parle = false) =>
   [`${consigne.trim().replace(/[.\s]+$/, "")}.`, lipsync ? PAROLE : parle ? PAROLE_TEXTE : "", fiches, STABILITE]
@@ -605,8 +608,10 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
   for (const essai of regardes) {
     if (envoyes >= ENVOIS_PAR_APPEL) break;
     const plan = scenes?.find((s) => s.id === essai.scene_id);
+    // LongCat : la vidéo qui parle part de la photo (ou de la dernière image du plan précédent, comme un clip d'action)
+    const unePasse = essai.moteur === "lipsync" && parleEnUnePasse(serveurDuMoteur("lipsync", etat));
     const depart = plan?.image_path
-      ? await photoDeDepart(supabase, plan.id, plan.image_path, plan, essai.created_at, essai.moteur)
+      ? await photoDeDepart(supabase, plan.id, plan.image_path, plan, essai.created_at, unePasse ? "longcat" : essai.moteur)
       : null;
     if (depart === "attendre") continue; // reste dans la file, sans numéro RunPod
     // « Création rapide » avec paroles : clip qui sort avec sa voix (video_muette = false), bouche posée sur le clip d'action
@@ -614,7 +619,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     const parle = sonEssai?.video_muette === false;
     const clipsDuPlan = ((clipsVace ?? []) as (EssaiDuPlan & { scene_id: string })[]).filter((c) => c.scene_id === plan?.id);
     const source =
-      essai.moteur === "lipsync" && plan
+      essai.moteur === "lipsync" && plan && !unePasse
         ? (vaceEnCours ?? 0) > 0
           ? "attendre"
           : parle
@@ -622,7 +627,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
             : clipADoubler(clipsDuPlan, plan.validated_take_id)
         : null;
     if (source === "attendre") continue;
-    if (parle && !source) {
+    if (parle && !source && !unePasse) {
       await echecEssai(supabase, essai, "Le clip d'action a échoué : la parole n'a rien sur quoi se poser. Relancez la vidéo.");
       continue;
     }
@@ -666,7 +671,10 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       const controle = (choix ?? []).find((c) => c.id === essai.id)?.controle;
       // Durée choisie dans « Plans » : le clip d'action la prend ; le lip-sync garde celle du clip qu'il double
       const dureeVoulue = dureeChoisie(controle);
-      const duree = dureeVoulue && essai.moteur !== "lipsync"
+      const dureeSon = son ? Math.max(0.5, Number(son.audio_fin_s) - Number(son.audio_debut_s)) || 0 : 0;
+      const duree = unePasse
+        ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0)
+        : dureeVoulue && essai.moteur !== "lipsync"
         ? dureeVoulue
         : son
         ? Math.max(0.5, Number(son.audio_fin_s) - Number(son.audio_debut_s)) || Number(plan.duration_s) || 5

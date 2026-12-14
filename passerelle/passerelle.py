@@ -66,6 +66,8 @@ GROUPES = {
     "lipsync": os.environ.get("IMAGE_LIPSYNC", "ghcr.io/randnjara/studio-video-ia-worker:lipsync-v5"),
     "voix": os.environ.get("IMAGE_VOIX", "ghcr.io/randnjara/studio-video-ia-voix:v6"),
     "musique": os.environ.get("IMAGE_MUSIQUE", "ghcr.io/randnjara/studio-video-ia-musique:v1"),
+    # Vidéo qui parle en une passe (LongCat-Video-Avatar 1.5) : corps, visage et bouche depuis la photo et la voix
+    "longcat": os.environ.get("IMAGE_LONGCAT", "ghcr.io/randnjara/studio-video-ia-worker:longcat-v1"),
 }
 SERVEURS = {
     "local-video": {"groupe": "worker", "mode": None},
@@ -74,12 +76,17 @@ SERVEURS = {
     "local-lipsync": {"groupe": "lipsync", "mode": None},
     "local-voix": {"groupe": "voix", "mode": None},
     "local-musique": {"groupe": "musique", "mode": None},
+    "local-longcat": {"groupe": "longcat", "mode": None},
 }
 # Code des serveurs pris dans ce dépôt plutôt que dans l'image : les fichiers .py du dossier (sauf test_*) sont montés
 # par-dessus /app, ce qui fait tourner tout de suite le code du dépôt (ex. MODE_LOCAL) sans republier d'image.
 # CODE_DEPOT=aucun : seulement le code de l'image.
 CODE_DEPOT = os.environ.get("CODE_DEPOT", os.path.dirname(ICI))
-DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique"}
+DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique", "longcat": "worker-longcat"}
+
+# Mémoire maximale d'un conteneur : LongCat a pris jusqu'à 25 Go du PC pendant son chargement, et la base du studio
+# (même Docker) ne répondait plus. Plafonné, il s'arrête au lieu de bloquer les comptes et le site.
+MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g")}
 
 
 def montages_code(groupe):
@@ -186,7 +193,7 @@ def police(t, cle, defaut):
 # travail), ils sont rechargés avec les mêmes réglages. LMSTUDIO_PAUSE=0 coupe ce partage.
 LMSTUDIO_PAUSE = os.environ.get("LMSTUDIO_PAUSE", "1") != "0"
 LMS = os.environ.get("LMS", os.path.join(os.path.expanduser("~"), ".lmstudio", "bin", "lms.exe"))
-GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync").split(",") if g.strip()}
+GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync,longcat").split(",") if g.strip()}
 FICHIER_PAUSE = os.path.join(DOSSIER_DONNEES, "lmstudio-en-pause.json")
 
 
@@ -306,6 +313,7 @@ class Conteneurs:
         self.docker("rm", "-f", self.nom)
         args = [
             "run", "-d", "--name", self.nom, "--gpus", "all", "--shm-size", "16g",
+            *(["--memory", MEMOIRE_MAX[groupe], "--memory-swap", MEMOIRE_MAX[groupe]] if groupe in MEMOIRE_MAX else []),
             "-v", f"{VOLUME_MODELES}:/hf",
             "-v", f"{ICI}:/hote:ro",
             *montages_code(groupe),
