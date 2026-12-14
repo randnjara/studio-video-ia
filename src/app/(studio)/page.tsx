@@ -2,6 +2,7 @@ import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { getClient, requireProfile } from "@/lib/session";
 import { dateCourte } from "@/lib/libelles";
 import { projetsFaits } from "@/lib/projets-faits";
+import { apercusProjets } from "@/lib/apercus-projets";
 import { type EspaceListe, ListeProjets, type ProjetListe } from "@/components/liste-projets";
 import { restaurerProjet, viderCorbeille } from "./actions";
 
@@ -33,7 +34,10 @@ export default async function Accueil({
   const projets = tous.filter((p) => !p.deleted_at);
   const supprimes = tous.filter((p) => p.deleted_at);
   // En cours (aucune vidéo terminée) en haut, puis les projets qui ont des vidéos faites
-  const avecVideo = await projetsFaits(supabase, projets.map((p) => p.id));
+  const [avecVideo, apercus] = await Promise.all([
+    projetsFaits(supabase, projets.map((p) => p.id)),
+    apercusProjets(supabase, projets.map((p) => p.id)),
+  ]);
   const faits = projets.filter((p) => avecVideo.has(p.id));
   const enCours = projets.filter((p) => !avecVideo.has(p.id));
 
@@ -56,12 +60,12 @@ export default async function Accueil({
       {enCours.length > 0 && (
         <div className="flex flex-col gap-4">
           <h2 className="text-xl font-bold">⏳ Projets en cours</h2>
-          <ListeProjets projets={enCours} espaces={espaces} vide="Aucun projet en cours ici." />
+          <ListeProjets projets={enCours} espaces={espaces} apercus={apercus} vide="Aucun projet en cours ici." />
         </div>
       )}
       <div className="flex flex-col gap-4">
         <h2 className="text-xl font-bold">✅ Vidéos faites</h2>
-        <ListeProjets projets={faits} espaces={espaces} vide="Aucune vidéo terminée ici pour l'instant." />
+        <ListeProjets projets={faits} espaces={espaces} apercus={apercus} vide="Aucune vidéo terminée ici pour l'instant." />
       </div>
 
       {supprimes.length > 0 && (
