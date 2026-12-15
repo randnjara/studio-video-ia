@@ -18,6 +18,8 @@ résultat. L'état des travaux est gardé dans SQLite : il survit à un redémar
 Lancement : python passerelle.py   (réglages dans passerelle.env, à côté de ce fichier, hors du dépôt Git)
 """
 
+import urllib.parse
+import urllib.request
 import json
 import logging
 import os
@@ -205,6 +207,30 @@ def _lms(*args, attendre=True):
                           creationflags=0x08000000, timeout=120)
 
 
+# Mémoire de texte minimale de l'IA texte : la création rapide envoie une longue consigne (méthode) et Qwen réfléchit
+# longuement. Après un redémarrage du PC, LM Studio rechargeait le modèle avec 8 192 jetons et la réponse sortait vide.
+CONTEXTE_MIN = int(os.environ.get("CONTEXTE_MIN", "65536"))
+
+
+def contexte_suffisant(modele):
+    """Recharge le modèle de texte avec CONTEXTE_MIN jetons s'il a été chargé avec moins (une fois, ≈ 1 min)."""
+    if SIMULATION or not os.path.isfile(LMS):
+        return
+    try:
+        with urllib.request.urlopen(f"{LMSTUDIO_URL}/api/v0/models/{urllib.parse.quote(modele)}", timeout=10) as r:
+            infos = json.load(r)
+        charge = int(infos.get("loaded_context_length") or 0)
+        if not charge or charge >= CONTEXTE_MIN:
+            return
+        journal.info(f"LM Studio : {modele} chargé avec {charge} jetons, rechargé avec {CONTEXTE_MIN}")
+        _lms("unload", modele)
+        r = _lms("load", modele, "--identifier", modele, "--gpu", "max", "-c", str(CONTEXTE_MIN), "-y")
+        if r.returncode != 0:
+            journal.warning(f"LM Studio non rechargé : {r.stderr.strip()[:200]}")
+    except Exception as e:
+        journal.warning(f"Mémoire de texte de LM Studio non vérifiée : {e}")
+
+
 def lmstudio_pause(groupe):
     """Décharge les modèles de LM Studio avant un conteneur gourmand ; ils sont notés pour être rechargés ensuite."""
     if not LMSTUDIO_PAUSE or SIMULATION or groupe not in GROUPES_GOURMANDS or not os.path.isfile(LMS):
@@ -244,8 +270,9 @@ def lmstudio_reprise():
         os.remove(FICHIER_PAUSE)
         for m in modeles:
             args = ["load", m["modelKey"], "--identifier", m["identifier"], "--gpu", "max", "-y"]
-            if m.get("contextLength"):
-                args += ["-c", str(m["contextLength"])]
+            if m.get("contextLength") or "embed" not in m["modelKey"]:
+                minimum = 0 if "embed" in m["modelKey"] else CONTEXTE_MIN
+                args += ["-c", str(max(int(m.get("contextLength") or 0), minimum))]
             if m.get("parallel"):
                 args += ["--parallel", str(m["parallel"])]
             if m.get("ttlMs"):
@@ -560,18 +587,31 @@ async def texte(requete: Request):
             modeles = [m["id"] for m in json.load(r).get("data", []) if "embed" not in m.get("id", "")]
         if not modeles:
             raise RuntimeError("aucun modèle de texte chargé dans LM Studio")
-        donnees = json.dumps({
-            "model": modeles[0],
-            "messages": [{"role": "system", "content": str(corps.get("systeme") or "")[:limite]},
-                         {"role": "user", "content": str(corps.get("demande") or "")[:limite] + "\n/no_think"}],
-            "temperature": float(corps.get("temperature") or 0.7),
-            "max_tokens": min(int(corps.get("max_tokens") or 3000), 32000),
-        }).encode()
-        req = urllib.request.Request(f"{LMSTUDIO_URL}/v1/chat/completions", data=donnees,
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=delai) as r:
-            choix = json.load(r)["choices"][0]
+        contexte_suffisant(modeles[0])
+        def appel(jetons):
+            donnees = json.dumps({
+                "model": modeles[0],
+                "messages": [{"role": "system", "content": str(corps.get("systeme") or "")[:limite]},
+                             {"role": "user", "content": str(corps.get("demande") or "")[:limite] + "\n/no_think"}],
+                "temperature": float(corps.get("temperature") or 0.7),
+                "max_tokens": jetons,
+                # Réflexion coupée quand le modèle le permet (sinon ignoré)
+                "chat_template_kwargs": {"enable_thinking": False},
+            }).encode()
+            req = urllib.request.Request(f"{LMSTUDIO_URL}/v1/chat/completions", data=donnees,
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=delai) as r:
+                return json.load(r)["choices"][0]
+
+        jetons = min(int(corps.get("max_tokens") or 3000), 32000)
+        choix = appel(jetons)
         reponse = choix["message"].get("content") or ""
+        # Longue consigne (création rapide avec sa méthode) : la réflexion prenait parfois toute la place et la réponse
+        # sortait vide ; un second essai avec deux fois plus de place
+        if not reponse.strip() and choix.get("finish_reason") == "length" and jetons < 32000:
+            journal.info("Réflexion trop longue : second essai avec plus de place")
+            choix = appel(min(jetons * 2, 32000))
+            reponse = choix["message"].get("content") or ""
         if not reponse.strip():
             raise RuntimeError(f"réponse vide ({choix.get('finish_reason')}) : la réflexion a pris toute la place")
         return re.sub(r"<think>.*?</think>", "", reponse, flags=re.S).strip()
