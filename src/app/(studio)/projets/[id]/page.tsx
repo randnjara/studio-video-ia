@@ -206,19 +206,18 @@ export default async function PageProjet({
           </div>
           <div className="sm:col-span-2" id="voix-off">
             <label htmlFor="scenario_text" className="etiquette">
-              Script du film (tout en un)
+              Script
             </label>
             <p className="mb-1 text-xs text-sourdine">
-              Collez tout dans cette seule case : scènes, minutages, actions, dialogues, style, message du film. Écrivez chaque
-              réplique avec le nom de la personne qui parle (« Vehivavy : Tsy izay hitan&apos;ny masonao… ») : seules les répliques
-              seront dites, avec le texte entre guillemets et ce qui est marqué « Voix off : ». Sans réplique ni voix off demandée, le film n&apos;a pas de parole : le texte guide seulement les images.
+              Tout ce que vous écrivez ici commande le studio : film, publicité, clip, vlog… Il n&apos;y a de parole que si le
+              texte en demande (« Nom : réplique », texte entre guillemets, « Voix off : … »).
             </p>
             <textarea
               id="scenario_text"
               name="scenario_text"
               rows={14}
               defaultValue={projet.scenario_text}
-              placeholder={"**00:00 – 00:20 | LA RENCONTRE**\nUn homme arrogant défie une femme calme dans une cour de temple.\n\nLehilahy : …\nVehivavy : …"}
+              placeholder="Décrivez le contenu que vous souhaitez créer avec Studio Vidéo IA."
               className="champ text-sm"
             />
           </div>
