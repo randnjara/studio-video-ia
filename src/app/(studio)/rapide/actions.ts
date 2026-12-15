@@ -302,7 +302,8 @@ export async function lancerSerieRapide(
   // Méthode du genre (drame, publicité, mariage…) : accroche, rythme, jeu, caméra, image de fin
   const genre = GENRES[genreChoisi(p.genre, histoire)];
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
-    methode: `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
+    // LTX : pas de minutage « 0-2s » (il entasse tout et saute de lieu) ; il est retiré de la méthode générale
+    methode: `${moteur === "ltx-720" ? METHODE_PRO.split("\n").filter((l) => !l.startsWith("- Timeline:")).join("\n") : METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
     mouvement: genre.mouvement,
     ltx: moteur === "ltx-720",
   });
