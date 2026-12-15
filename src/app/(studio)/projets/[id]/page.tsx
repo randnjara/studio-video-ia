@@ -211,7 +211,7 @@ export default async function PageProjet({
             <p className="mb-1 text-xs text-sourdine">
               Collez tout dans cette seule case : scènes, minutages, actions, dialogues, style, message du film. Écrivez chaque
               réplique avec le nom de la personne qui parle (« Vehivavy : Tsy izay hitan&apos;ny masonao… ») : seules les répliques
-              seront dites ; le reste guide les images. Sans aucun nom, tout le texte est dit en voix off.
+              seront dites, avec le texte entre guillemets et ce qui est marqué « Voix off : ». Sans réplique ni voix off demandée, le film n&apos;a pas de parole : le texte guide seulement les images.
             </p>
             <textarea
               id="scenario_text"
