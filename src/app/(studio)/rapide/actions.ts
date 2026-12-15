@@ -153,7 +153,7 @@ export async function lancerClipRapide(
   // suiteModele : vidéo modèle plus longue qu'un clip, découpée en autant de clips qui s'enchaînent (12 au plus)
   p: { photo: string; prompt: string; qualite: "480" | "720" | "1080"; nombre: number; duree?: number; modele?: boolean; suiteModele?: number;
     // vitesse : « rapide » (4 étapes, 1 à 3 min) ou « max » (mouvement fort, bien plus lent) ; qualite 1080 : 720p agrandi
-    vitesse?: "rapide" | "max" | "ltx"; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
+    vitesse?: "auto" | "rapide" | "max" | "ltx"; parole?: { texte: string; voixId: string; repliques?: RepliqueRapide[] } },
 ): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
@@ -164,7 +164,7 @@ export async function lancerClipRapide(
   if (p.modele && !disponibles.includes("fidele-480")) return { erreur: "Le serveur « Visage fidèle » (VACE) n'est pas prêt : il copie les gestes de la vidéo modèle." };
   const moteur = p.modele
     ? "fidele-480"
-    : p.vitesse === "ltx" && disponibles.includes("ltx-720")
+    : (!p.vitesse || p.vitesse === "auto" || p.vitesse === "ltx") && disponibles.includes("ltx-720")
       ? "ltx-720"
       : disponibles.includes(voulu)
       ? voulu
@@ -227,7 +227,7 @@ export async function lancerClipRapide(
 export async function lancerSerieRapide(
   projectId: string,
   p: { photo?: string; suiteDe?: string; histoire: string; suffixe: string; clips: Longueur; qualite: "480" | "720" | "1080";
-    vitesse?: "rapide" | "max" | "ltx"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre },
+    vitesse?: "auto" | "rapide" | "max" | "ltx"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre },
 ): Promise<{ ok: true; parIA: boolean; clips: number; paroles: ParolesAPoser[] } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   const histoire = p.histoire.trim().slice(0, HISTOIRE_MAX);
@@ -264,9 +264,10 @@ export async function lancerSerieRapide(
 
   const disponibles = await moteursDisponibles();
   const voulu = p.qualite === "480" ? "eco-480" : "eco-720";
-  // LTX-2.3 (action + son) seulement quand il est choisi ; sinon Wan, comme avant
+  // Auto : LTX-2.3 (mouvement net et son) pour les vidéos sans paroles ; les vidéos qui parlent passent par LongCat,
+  // une vidéo de gestes par VACE. Wan si on le choisit, ou s'il n'y a pas LTX (et en secours si LTX échoue).
   const moteur =
-    p.vitesse === "ltx" && disponibles.includes("ltx-720")
+    (!p.vitesse || p.vitesse === "auto" || p.vitesse === "ltx") && disponibles.includes("ltx-720")
       ? "ltx-720"
       : disponibles.includes(voulu)
         ? voulu

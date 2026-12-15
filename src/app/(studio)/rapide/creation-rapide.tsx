@@ -123,9 +123,9 @@ const FONDS: Record<(typeof LISTE_GENRES)[number], string> = {
 
 // Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
 // 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
-function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "rapide" | "max" | "ltx", modele: boolean) {
+function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "auto" | "rapide" | "max" | "ltx", modele: boolean) {
   // LTX-2.3 (15/12/2026) : 5 s en 720p avec le son ≈ 3 min, chargement compris
-  if (vitesse === "ltx" && !modele) return `${Math.max(3, Math.round((3 * secondes) / 5))} min`;
+  if ((vitesse === "ltx" || vitesse === "auto") && !modele) return `${Math.max(3, Math.round((3 * secondes) / 5))} min`;
   // Au-delà de 5 s, le 720p et le 1080p sont faits en 480p puis agrandis (voir tropLong720)
   const base = qualite === "480" || modele || secondes > 5 ? 75 : 160;
   const longueur = secondes <= 5 ? 1 : secondes <= 8 ? 1.5 : 1.85;
@@ -162,7 +162,10 @@ export function CreationRapide({
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
   const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
   // Vitesse : « rapide » (4 étapes) ou « max » (mouvement fort, 20 étapes, bien plus lent)
-  const [vitesse, setVitesse] = useState<"rapide" | "max" | "ltx">("rapide");
+  // Moteur : « auto » = le studio choisit (LTX pour l'image et le son, LongCat pour la parole, VACE pour les gestes)
+  const [vitesse, setVitesse] = useState<"auto" | "rapide" | "max" | "ltx">("auto");
+  // Réglages repliés : une photo et un texte suffisent, le studio décide du reste
+  const [options, setOptions] = useState(false);
   // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
   const [duree, setDuree] = useState<"5" | "8" | "10">("5");
   const secondesClip = Number(duree);
@@ -416,20 +419,27 @@ export function CreationRapide({
             </div>
           )}
           <div ref={zoneReglages} className="flex flex-wrap items-center gap-2 rounded-2xl border border-ligne bg-surface-2/20 p-3">
-            <span className="mr-1 flex items-center gap-2 font-semibold">
-              <Settings className="size-5 text-sourdine" aria-hidden /> Paramètres :
-            </span>
+            <button
+              type="button"
+              onClick={() => setOptions((o) => !o)}
+              className="mr-1 flex items-center gap-2 text-sm text-sourdine hover:text-encre"
+              aria-expanded={options}
+            >
+              <Settings className="size-5" aria-hidden /> {options ? "Masquer les options" : "Options (facultatif)"}
+            </button>
+            {options && (
+              <>
             <Pilule Icone={Star} titre="Genre" valeur={genre} choisir={setGenre} options={optionsGenre} />
             <Pilule Icone={Camera} titre="Caméra" valeur={camera} choisir={setCamera} options={CAMERAS} />
             <Pilule
               Icone={Gauge}
-              titre="Vitesse"
+              titre="Moteur"
               valeur={vitesse}
               choisir={setVitesse}
               options={[
-                { id: "rapide", libelle: "Rapide" },
-                { id: "max", libelle: "Mouvement max (lent)" },
-                { id: "ltx", libelle: "LTX-2.3 : action + son" },
+                { id: "auto", libelle: "✨ Auto" },
+                { id: "rapide", libelle: "Wan rapide" },
+                { id: "max", libelle: "Wan mouvement max (lent)" },
               ]}
             />
             <Pilule Icone={Monitor} titre="Format" valeur={format} choisir={setFormat} options={FORMATS} />
@@ -479,6 +489,8 @@ export function CreationRapide({
                 options={[{ id: "", libelle: "La photo (nouvel épisode)" }, ...episodes.map((e) => ({ id: e.id, libelle: `Suite de : ${e.title}` }))]}
               />
             )}
+              </>
+            )}
             <span className="text-xs text-sourdine">≈ {tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo</span>
             <button
               type="button"
@@ -527,10 +539,10 @@ export function CreationRapide({
             dont le mouvement rapide ne suffit pas ; pour essayer des idées, restez en ⚡ Rapide.
           </p>
         )}
-        {vitesse === "ltx" && (
+        {vitesse === "auto" && !modele && (
           <p className="text-xs text-sourdine">
-            LTX-2.3 : vidéo en 720p à 24 images/s, faite d&apos;un coup (mouvements rapides nets) avec son propre son (coups,
-            pas, souffle, décor). Décrivez aussi les sons voulus dans le texte. Les plans qui parlent gardent leur voix.
+            ✨ Auto : une photo et un texte suffisent, le studio fait le reste. Images et son par LTX-2.3 (720p, 24 images/s,
+            mouvements nets, sons décrits dans le texte), paroles et bouches par LongCat ; Wan prend le relais si besoin.
           </p>
         )}
         {qualite === "1080" && (
