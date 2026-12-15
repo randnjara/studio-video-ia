@@ -590,9 +590,12 @@ async def texte(requete: Request):
     if corps.get("image_url"):
         import base64
         try:
-            with urllib.request.urlopen(str(corps["image_url"]), timeout=30) as r:
+            # Nom de client : Cloudflare refuse le « Python-urllib » par défaut (403)
+            demande_photo = urllib.request.Request(str(corps["image_url"]), headers={"User-Agent": "studio-video-ia-passerelle/1.0"})
+            with urllib.request.urlopen(demande_photo, timeout=30) as r:
                 image = "data:image/jpeg;base64," + base64.b64encode(r.read()).decode()
         except Exception as e:
+            journal.warning(f"Photo pour l'IA texte illisible : {e}")
             raise HTTPException(status_code=502, detail=f"photo illisible : {e}")
 
     def demander():
