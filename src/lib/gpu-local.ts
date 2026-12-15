@@ -13,6 +13,8 @@ export const SERVEURS_LOCAUX = {
   // lip-sync InfiniteTalk posé sur un clip VACE reste sur « local-lipsync ».
   lipsync: "local-longcat",
   voix: "local-voix",
+  // Action avec son : LTX-2.3 (Lightricks), ajouté à côté de Wan
+  ltx: "local-ltx",
 } as const;
 
 // Le serveur de la vidéo qui parle la fait en une passe depuis la photo : pas de clip d'action à faire avant

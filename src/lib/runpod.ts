@@ -27,7 +27,9 @@ import { LIBELLES_TYPES, lireEtatRunPod, projetDuTravail, typeDuTravail } from "
 //   autant d'images que la voix en demande) ; au montage, la voix off d'origine reste sur sa propre piste.
 const PUBLIC = "https://api.runpod.ai/v2/wan-2-2-i2v-720";
 
-export type Moteur = "qualite" | "eco-480" | "eco-720" | "fidele-480" | "lipsync";
+// - « ltx-720 » : LTX-2.3 (Lightricks) sur le PC seulement, ajouté à côté de Wan pour l'action : 24 images/s faites d'un coup
+//   (pas d'images inventées entre deux) et le son du clip (coups, pas, souffle, décor).
+export type Moteur = "qualite" | "eco-480" | "eco-720" | "fidele-480" | "lipsync" | "ltx-720";
 
 // Prix estimés d'un clip de 5 s, comptés tout de suite pour que le plafond du mois bloque à temps.
 // Pour notre serveur, le coût réel est recalculé ensuite à partir du temps de GPU.
@@ -39,6 +41,7 @@ export const MOTEURS: Record<Moteur, { libelle: string; prix5s: number }> = {
   "eco-720": { libelle: "Économique 720p", prix5s: LOCAL ? local5s(420) : 0.12 },
   "fidele-480": { libelle: "Visage fidèle 480p (VACE)", prix5s: LOCAL ? local5s(300) : 0.08 },
   lipsync: { libelle: "Vidéo qui parle (lip-sync)", prix5s: LOCAL ? local5s(600) : 0.12 },
+  "ltx-720": { libelle: "Action + son 720p (LTX-2.3)", prix5s: local5s(200) },
   qualite: { libelle: "Qualité max 720p", prix5s: 0.3 },
 };
 
@@ -97,6 +100,7 @@ export async function endpointDuMoteur(moteur: Moteur): Promise<string | null> {
   if (moteur === "qualite") return null;
   if (moteur === "fidele-480") return endpointVace();
   if (moteur === "lipsync") return endpointLipsync();
+  if (moteur === "ltx-720") return modeLocal() ? SERVEURS_LOCAUX.ltx : null;
   return endpointEco();
 }
 
@@ -113,7 +117,13 @@ export async function moteursDisponibles(): Promise<Moteur[]> {
   const tous: Moteur[] = modeLocal() ? ["eco-480", "eco-720"] : eco ? ["eco-480", "eco-720", "qualite"] : ["qualite"];
   // Visage fidèle en premier : c'est le choix par défaut du menu, le visage ne dérive plus d'un clip à l'autre.
   // Le lip-sync vient en dernier : il ne part que pour les plans qui ont leur morceau de voix off.
-  return [...(vace ? (["fidele-480"] as Moteur[]) : []), ...tous, ...(lipsync ? (["lipsync"] as Moteur[]) : [])];
+  // LTX (PC seulement) après Wan : jamais choisi par défaut, seulement quand on le demande
+  return [
+    ...(vace ? (["fidele-480"] as Moteur[]) : []),
+    ...tous,
+    ...(modeLocal() ? (["ltx-720"] as Moteur[]) : []),
+    ...(lipsync ? (["lipsync"] as Moteur[]) : []),
+  ];
 }
 
 export async function moteurParDefaut(): Promise<Moteur> {
@@ -388,7 +398,7 @@ export async function lancerGeneration(p: {
           prompt: p.prompt,
           image_url: p.imageUrl,
           negative_prompt: mouvementFort(p.prompt) ? PROMPT_NEGATIF_ACTION : PROMPT_NEGATIF,
-          resolution: p.moteur === "eco-720" && !tropLong720(p.duree) ? "720p" : "480p",
+          resolution: p.moteur === "ltx-720" ? "720p" : p.moteur === "eco-720" && !tropLong720(p.duree) ? "720p" : "480p",
           format: p.format,
           duration: p.duree,
           seed: p.seed,
