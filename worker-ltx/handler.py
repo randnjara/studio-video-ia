@@ -72,6 +72,64 @@ def derniere_image(chemin):
         return derniere.to_image() if derniere is not None else None
 
 
+def meler_voix(chemin, voix_wav, dossier):
+    """Voix du studio (paroles du plan) mêlée au son du clip LTX : la voix devant, l'action et le décor un peu plus bas.
+    La vidéo n'est pas réencodée. Un échec rend le clip tel quel (avec son seul son)."""
+    import numpy as np
+
+    sortie = os.path.join(dossier, "avec-voix.mp4")
+    with av.open(chemin) as entree_c:
+        sv = entree_c.streams.video[0]
+        sa = entree_c.streams.audio[0] if entree_c.streams.audio else None
+        taux = sa.rate if sa else 48000
+        fond = None
+        if sa is not None:
+            reech = av.AudioResampler(format="fltp", layout="stereo", rate=taux)
+            morceaux = []
+            for trame in entree_c.decode(sa):
+                for t in reech.resample(trame):
+                    morceaux.append(t.to_ndarray())
+            fond = np.concatenate(morceaux, axis=1) if morceaux else None
+        duree = float(sv.duration * sv.time_base) if sv.duration else float(entree_c.duration / 1e6)
+    n = int(duree * taux)
+    with av.open(voix_wav) as cv:
+        reech = av.AudioResampler(format="fltp", layout="stereo", rate=taux)
+        morceaux = []
+        for trame in cv.decode(audio=0):
+            for t in reech.resample(trame):
+                morceaux.append(t.to_ndarray())
+    voix = np.concatenate(morceaux, axis=1)
+    mix = np.zeros((2, n), dtype=np.float32)
+    if fond is not None:
+        mix[:, : min(n, fond.shape[1])] += 0.45 * fond[:, :n]
+    # La voix commence presque tout de suite (le premier cri ouvre l'action)
+    debut = int(0.15 * taux)
+    v = voix[:, : max(0, n - debut)]
+    mix[:, debut : debut + v.shape[1]] += 1.0 * v
+    crete = float(np.abs(mix).max() or 1.0)
+    if crete > 0.98:
+        mix *= 0.98 / crete
+    with av.open(chemin) as src, av.open(sortie, "w") as dst:
+        vs = src.streams.video[0]
+        vo = dst.add_stream_from_template(vs)
+        ao = dst.add_stream("aac", rate=taux, layout="stereo")
+        for paquet in src.demux(vs):
+            if paquet.dts is None:
+                continue
+            paquet.stream = vo
+            dst.mux(paquet)
+        pas = 1024
+        for i in range(0, n, pas):
+            trame = av.AudioFrame.from_ndarray(np.ascontiguousarray(mix[:, i : i + pas]), format="fltp", layout="stereo")
+            trame.sample_rate = taux
+            trame.pts = i
+            for paquet in ao.encode(trame):
+                dst.mux(paquet)
+        for paquet in ao.encode(None):
+            dst.mux(paquet)
+    return sortie
+
+
 def generer(entree):
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -114,6 +172,18 @@ def generer(entree):
             if "OutOfMemory" in fin or "out of memory" in fin:
                 return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
             return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
+        if entree.get("voix_url"):
+            try:
+                signaler("calcul", 99, "voix mêlée au son de l'action", forcer=True)
+                voix_wav = os.path.join(dossier, "voix.audio")
+                reponse = requests.get(entree["voix_url"], timeout=120)
+                reponse.raise_for_status()
+                with open(voix_wav, "wb") as f:
+                    f.write(reponse.content)
+                sortie = meler_voix(sortie, voix_wav, dossier)
+            except Exception:
+                traceback.print_exc()
+                print("Voix non mêlée : le clip part avec son seul son", flush=True)
         signaler("envoi", None, "dépôt de la vidéo (avec son)", forcer=True)
         with open(sortie, "rb") as f:
             envoi = requests.put(entree["upload_url"], data=f, headers={"Content-Type": "video/mp4", "x-upsert": "true"}, timeout=300)
