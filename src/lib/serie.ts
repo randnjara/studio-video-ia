@@ -181,7 +181,7 @@ export function decouperHistoire(histoire: string, n: number): string[] {
 }
 
 // Texte demandé à l'IA du PC par la passerelle (null si elle ne peut pas répondre maintenant)
-export async function texteLocal(systeme: string, demande: string, env: Env = process.env): Promise<string | null> {
+export async function texteLocal(systeme: string, demande: string, env: Env = process.env, imageUrl?: string): Promise<string | null> {
   const url = env.GPU_LOCAL_URL?.trim().replace(/\/+$/, "");
   const jeton = env.GPU_LOCAL_TOKEN;
   if (!url || !jeton) return null;
@@ -190,7 +190,7 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
       method: "POST",
       headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json" },
       // Histoire longue (jusqu'à HISTOIRE_MAX) + méthode du genre : tout est lu par Qwen (contexte de 64k jetons)
-      body: JSON.stringify({ systeme, demande, max_tokens: 16000, limite: 60000, delai: 900 }),
+      body: JSON.stringify({ systeme, demande, max_tokens: 16000, limite: 60000, delai: 900, ...(imageUrl ? { image_url: imageUrl } : {}) }),
       signal: AbortSignal.timeout(590_000),
     });
     if (!r.ok) return null;
@@ -199,6 +199,20 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
   } catch {
     return null;
   }
+}
+
+// Fiche de la photo (Qwen la regarde) : vêtements de chacun de la tête aux pieds, coiffure, et le lieu. Ajoutée à
+// chaque vidéo LTX : sans elle, une vidéo qui part d'une image cadrée à la taille réinvente le bas (short devenu
+// pantalon, essai du 15/12/2026) et le décor.
+export async function decrireApparence(imageUrl: string, env: Env = process.env): Promise<string | null> {
+  const r = await texteLocal(
+    "You describe a photo for a video model. Plain English, no lists, no other text.",
+    "Describe exactly what each person wears, from head to feet (colours, type of garment, length: shorts or long trousers, shoes, accessories), and their hair, in one short sentence per person. Then one short sentence describing the place.",
+    env,
+    imageUrl,
+  );
+  const t = r?.replace(/\s+/g, " ").trim();
+  return t && t.length > 20 ? t.slice(0, 700) : null;
 }
 
 // Les vidéos de la création (actions et paroles), et si l'IA du PC les a écrites. Sans elle : les phrases réparties
