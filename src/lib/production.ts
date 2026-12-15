@@ -101,6 +101,10 @@ const PAROLE = `The person speaks, the mouth clearly articulates every syllable 
 const PAROLE_TEXTE =
   `The person is talking the whole time, mouth clearly opening and closing as if saying the words, natural jaw movement, expressive face. ${VISAGE_PARLE} ${CORPS_PARLE}`;
 
+// LTX : la caméra suit sans tourner autour, les personnes restent entières et reconnaissables, même lieu
+const CADRE_LTX =
+  "Camera: steady medium-wide shot that follows the action smoothly, no spinning, no aerial view, no sudden zoom. Both people stay fully in frame with their faces clearly recognizable, same place and lighting from start to end.";
+
 // LTX, plan d'action avec paroles : la voix du studio est mêlée au son du clip ; à l'image, la bouche s'ouvre sur les cris
 const CRIS_ACTION =
   "The characters shout their lines angrily during the action, mouths opening wide on each shout. Sound: impacts, quick footsteps, effort breaths, natural ambience, no music.";
@@ -698,7 +702,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       // Durée choisie dans « Plans » : le clip d'action la prend ; le lip-sync garde celle du clip qu'il double
       const dureeVoulue = dureeChoisie(controle);
       const dureeSon = son ? Math.max(0.5, Number(son.audio_fin_s) - Number(son.audio_debut_s)) || 0 : 0;
-      const duree = unePasse
+      const dureeBrute = unePasse
         ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0)
         : essai.moteur === "ltx-720" && dureeSon
         ? // Action parlée : le clip dure au moins toute la voix (10 s au plus)
@@ -710,6 +714,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         : morceau
           ? dureeMorceau(morceau)
           : Number(plan.duration_s) || 5;
+      // LTX-2.3 garde visages et décor jusqu'à ~6 s ; au-delà la caméra s'emballe et les visages se perdent (essai du
+      // 15/12/2026 en 10 s) : un clip LTX dure 6 s au plus, la vidéo suivante enchaîne depuis sa dernière image.
+      const duree = essai.moteur === "ltx-720" ? Math.min(6, dureeBrute) : dureeBrute;
       // La vidéo sera rangée à côté des photos du projet ; notre serveur l'y dépose lui-même
       const videoPath = `${projectId}/essais/${essai.id}.mp4`;
       const notreServeur = essai.moteur !== "qualite";
@@ -752,7 +759,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
           essai.moteur === "lipsync",
           // LTX avec voix : la personne crie pendant l'action, pas la gestuelle d'une conversation
           essai.moteur === "ltx-720" ? false : parleAlImage(morceau, plan.voiceover_text),
-        ) + (essai.moteur === "ltx-720" && parle ? ` ${CRIS_ACTION}` : ""),
+        ) + (essai.moteur === "ltx-720" ? ` ${CADRE_LTX}` : "") + (essai.moteur === "ltx-720" && parle ? ` ${CRIS_ACTION}` : ""),
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",
         duree,
