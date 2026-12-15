@@ -888,6 +888,17 @@ export async function suivreEssais(
           await remettreEnFile(essai);
           return 0;
         }
+        // LTX raté (carte pleine, erreur du modèle…) : le même clip repart tout seul avec Wan, sans rien demander
+        if (essai.moteur === "ltx-720") {
+          const { data: repris } = await supabase
+            .from("takes")
+            .update({ moteur: "eco-720", runpod_job_id: null, error: `LTX : ${statut.erreur}`.slice(0, 500) })
+            .eq("id", essai.id)
+            .eq("runpod_job_id", essai.runpod_job_id!)
+            .eq("status", "en_cours")
+            .select("id");
+          if (repris?.length) return 0;
+        }
         await echecEssai(supabase, essai, statut.erreur);
         return 1;
       }
