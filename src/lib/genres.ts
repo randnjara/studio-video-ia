@@ -51,7 +51,7 @@ export const GENRES: Record<Genre, Methode> = {
       "- Contact (the most important rule): the target is whatever the user's text says (any part of the body, or none named: then a natural one). When a strike lands, it visibly HITS the person: the fist or foot touches the body at the moment of impact and the body reacts, never a strike thrown into the air beside them. A strike may also be blocked (contact on the guard) or dodged (it clearly misses) when the text says so or the exchange needs it. Name what happens to each strike, e.g. \"his fist lands on her jaw\", \"he ducks and her kick passes over his head\".",
       "- A punch is a real punch: a tightly CLOSED FIST, knuckles first, thrown from the shoulder — never an open hand, a palm push or a slap, unless the user's text asks for a slap (\"tehamaina\", \"gifle\", \"slap\").",
       "- Real physics: weight shifts, feet pushing the ground, clothes and hair whipping, dust, sand or water splashing where the place has it.",
-      "- Rhythm: fast, clear moves that flow one into the next without stopping; never a blurry flurry, never a frozen pause.",
+      "- Readable rhythm: fast but clear moves, short pauses where fighters circle and breathe hard; never a blurry flurry.",
       "- Faces show effort and anger; after a fall the person gets up, face visible.",
       "- Ending: a decisive final move, then a held pose (winner standing, the other on one knee) during the last second.",
     ].join("\n"),

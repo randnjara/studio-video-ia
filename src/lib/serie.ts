@@ -22,8 +22,6 @@ export const REF_PERSONNES = "personnes";
 export const TENUE_SERIE =
   "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame. Same framing as the first frame (bodies visible head to feet stay visible), no zoom. Sharp, clear image, no motion blur.";
 
-export const TENUE_LTX = "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame.";
-
 // Méthode du genre (genres.ts), passée en texte pour garder ce fichier sans import
 // ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
 export type Mise = { methode?: string; mouvement?: string; ltx?: boolean };
@@ -37,8 +35,7 @@ const ECRITURE_LTX = [
   "- Body mechanics, concretely: which arm or leg moves, where it lands (chest, forearm, shoulder), the weight shift, and the visible reaction of the one who receives it (steps back, head turns, guard drops). Fast but physically real: every strike has weight and contact, arms and legs stay solid and sharp.",
   "- 2 to 4 actions per clip, never a whole fight: what fits in the clip's seconds, at real speed.",
   "- Faces: the expression of each person (anger, effort, pain, a smile).",
-  "- Camera, one sentence, alive like an action movie: e.g. \"Handheld camera at eye level follows the fighters closely, moving with every strike and pushing in from a medium-wide to a medium shot\". Never drone, overhead, high angle, crane, orbit, spin or cut.",
-  "- Continuous flowing motion from the first to the last frame: each move flows straight into the next, no pause, no freeze, nobody standing still waiting.",
+  "- Camera, one simple sentence: e.g. \"Steady eye-level medium-wide shot tracking the two fighters smoothly\". Never drone, overhead, high angle, crane, orbit, spin, sudden zoom or cut.",
   "- Same place from the first to the last frame: describe the place only as it already is in the image.",
   "- End with \"Sound:\" and the sounds of THIS clip (impacts, footsteps, breathing, cloth, the place's ambience such as the waterfall; music only if the user asks). Shouted or spoken lines go in \"lines\", not in the action.",
 ].join("\n");
@@ -231,9 +228,7 @@ export async function planifier(
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe, mise);
   const reponse = await texteLocal(systeme, demande + histoire, env);
   const parIA = reponse ? partiesDeReponse(reponse, n) : null;
-  // LTX : sans la règle du cadre fixe de Wan (« no zoom, same framing ») qui figeait la caméra et le combat (essai du 15/12/2026)
-  const tenue = mise.ltx ? TENUE_LTX : TENUE_SERIE;
-  const avecTenue = (p: PlanCree) => ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", tenue].filter(Boolean).join(" ") });
+  const avecTenue = (p: PlanCree) => ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
   if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
   const { reste, paroles } = parolesDuTexte(histoire);
   const mots = paroles.reduce((t, p) => t + p.texte.split(/\s+/).length, 0);

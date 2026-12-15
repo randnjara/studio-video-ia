@@ -302,8 +302,7 @@ export async function lancerSerieRapide(
   // Méthode du genre (drame, publicité, mariage…) : accroche, rythme, jeu, caméra, image de fin
   const genre = GENRES[genreChoisi(p.genre, histoire)];
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
-    // LTX : pas de minutage « 0-2s » (il entasse tout et saute de lieu) ; il est retiré de la méthode générale
-    methode: `${moteur === "ltx-720" ? METHODE_PRO.split("\n").filter((l) => !l.startsWith("- Timeline:")).join("\n") : METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
+    methode: `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
     mouvement: genre.mouvement,
     ltx: moteur === "ltx-720",
   });
@@ -316,7 +315,7 @@ export async function lancerSerieRapide(
     if (fiche) {
       const fin = parties.findIndex((x) => x.lieu || x.tenue);
       parties.forEach((x, i) => {
-        if (fin < 0 || i < fin) x.action = `${x.action} Look, identical in every frame: ${fiche}`;
+        if (fin < 0 || i < fin) x.action = `${x.action} Look, identical in every frame: ${fiche} The same number of people in every frame: nobody is duplicated, split in two or merged with another person.`;
       });
     }
   }
