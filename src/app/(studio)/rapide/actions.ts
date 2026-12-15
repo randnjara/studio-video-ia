@@ -11,7 +11,7 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { mouvementFort, promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, planifier } from "@/lib/serie";
+import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, decrireApparence, planifier } from "@/lib/serie";
 import { type Reference, demanderPhotos } from "@/lib/photos";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
@@ -307,6 +307,18 @@ export async function lancerSerieRapide(
     ltx: moteur === "ltx-720",
   });
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
+  // Toutes les vidéos (LTX, Wan…) : la fiche des vêtements et du lieu vus sur la photo va dans chacune. Les
+  // vêtements du début restent jusqu'à la fin, sauf si le texte demande une autre tenue ou une nouvelle scène.
+  {
+    const { data: lien } = await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60);
+    const fiche = lien?.signedUrl ? await decrireApparence(lien.signedUrl).catch(() => null) : null;
+    if (fiche) {
+      const fin = parties.findIndex((x) => x.lieu || x.tenue);
+      parties.forEach((x, i) => {
+        if (fin < 0 || i < fin) x.action = `${x.action} Look, identical in every frame: ${fiche}`;
+      });
+    }
+  }
   const avecParoles = parties.some((x) => x.paroles.length > 0);
   if (avecParoles && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };
   const suffixe = p.suffixe.trim().slice(0, 300);

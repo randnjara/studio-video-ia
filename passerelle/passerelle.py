@@ -585,6 +585,16 @@ async def texte(requete: Request):
     limite = max(1000, min(int(corps.get("limite") or 8000), 60000))
     delai = max(30, min(int(corps.get("delai") or 280), 1200))
 
+    # Image jointe (photo de départ) : Qwen la regarde (fiche des vêtements et du lieu, voir decrireApparence)
+    image = None
+    if corps.get("image_url"):
+        import base64
+        try:
+            with urllib.request.urlopen(str(corps["image_url"]), timeout=30) as r:
+                image = "data:image/jpeg;base64," + base64.b64encode(r.read()).decode()
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"photo illisible : {e}")
+
     def demander():
         with urllib.request.urlopen(f"{LMSTUDIO_URL}/v1/models", timeout=10) as r:
             modeles = [m["id"] for m in json.load(r).get("data", []) if "embed" not in m.get("id", "")]
@@ -595,7 +605,10 @@ async def texte(requete: Request):
             donnees = json.dumps({
                 "model": modeles[0],
                 "messages": [{"role": "system", "content": str(corps.get("systeme") or "")[:limite]},
-                             {"role": "user", "content": str(corps.get("demande") or "")[:limite] + "\n/no_think"}],
+                             {"role": "user", "content": (
+                                 [{"type": "text", "text": str(corps.get("demande") or "")[:limite] + "\n/no_think"},
+                                  {"type": "image_url", "image_url": {"url": image}}]
+                                 if image else str(corps.get("demande") or "")[:limite] + "\n/no_think")}],
                 "temperature": float(corps.get("temperature") or 0.7),
                 "max_tokens": jetons,
                 # Réflexion coupée quand le modèle le permet (sinon ignoré)
