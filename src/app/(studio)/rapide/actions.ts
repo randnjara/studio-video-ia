@@ -293,11 +293,12 @@ export async function lancerSerieRapide(
         // Toujours rempli (vide sans paroles) : dans un envoi groupé, une colonne absente d'une ligne vaut NULL, refusé ici
         voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
         // Nouvelle scène demandée par le texte : son image de départ est faite avec les mêmes personnes (voir plus bas)
-        intention: x.lieu ? NOUVELLE_SCENE : null,
+        // Colonnes NOT NULL (texte vide par défaut) : jamais null
+        intention: x.lieu ? NOUVELLE_SCENE : "",
         // Plan large : les corps entiers, de la tête aux pieds (comme la photo de départ), sinon la vidéo les coupe
         image_description: x.lieu
           ? `The same ${REF_PERSONNES} as in the reference image. ${x.lieu} Wide shot: every person's whole body is visible from head to feet, with space around them.`
-          : null,
+          : "",
       })),
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id, intention, image_description");
