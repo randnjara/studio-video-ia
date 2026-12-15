@@ -65,11 +65,23 @@ def telecharger_image(url):
 
 
 def derniere_image(chemin):
+    """Image de départ de la vidéo suivante : la plus nette des 8 dernières (une image floue en plein mouvement
+    ferait dériver visages et vêtements dans la vidéo suivante)."""
+    import numpy as np
+
+    fin = []
     with av.open(chemin) as c:
-        derniere = None
         for image in c.decode(video=0):
-            derniere = image
-        return derniere.to_image() if derniere is not None else None
+            fin.append(image.to_image())
+            fin = fin[-8:]
+    if not fin:
+        return None
+
+    def nettete(img):
+        g = np.asarray(img.convert("L").resize((480, 270)), dtype=np.float32)
+        return float(np.var(g[1:-1, 1:-1] * 4 - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]))
+
+    return max(reversed(fin), key=nettete)
 
 
 def meler_voix(chemin, voix_wav, dossier):

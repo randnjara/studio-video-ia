@@ -105,6 +105,18 @@ const PAROLE_TEXTE =
 const CADRE_LTX =
   "Camera: steady medium-wide shot that follows the action smoothly, no spinning, no aerial view, no sudden zoom. Both people stay fully in frame with their faces clearly recognizable, same place and lighting from start to end.";
 
+// LTX : drone, vue du dessus, caméra qui tourne à 360° = image retournée, floue, visages et vêtements qui changent
+// (essai du 15/12/2026). Ces phrases de caméra sont retirées ; l'action demandée (coups, chutes, sons) reste entière.
+const CAMERA_FOLLE = /drone|overhead|aerial|bird'?s[- ]eye|top[- ]down|360|orbit|rotat\w* around|circl\w* (around|above)|spins? around|descend\w* from|switch to a/i;
+export function cameraCalmeLtx(texte: string): string {
+  return texte
+    .split(/(?<=[.!?])\s+|\s+(?=- )|\s+(?=\*\*)/)
+    .filter((phrase) => !CAMERA_FOLLE.test(phrase))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 // LTX, plan d'action avec paroles : la voix du studio est mêlée au son du clip ; à l'image, la bouche s'ouvre sur les cris
 const CRIS_ACTION =
   "The characters shout their lines angrily during the action, mouths opening wide on each shout. Sound: impacts, quick footsteps, effort breaths, natural ambience, no music.";
@@ -753,13 +765,13 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       if (son && !lienSon?.data?.signedUrl) throw new Error("Morceau de voix off introuvable dans le stockage.");
       const jobId = await lancerGeneration({
         moteur: essai.moteur,
-        prompt: consigneVideo(
-          depart.consigne,
+        prompt: (essai.moteur === "ltx-720" ? `${CADRE_LTX} ` : "") + consigneVideo(
+          essai.moteur === "ltx-720" ? cameraCalmeLtx(depart.consigne) : depart.consigne,
           fiches(String(plan.image_description ?? "")),
           essai.moteur === "lipsync",
           // LTX avec voix : la personne crie pendant l'action, pas la gestuelle d'une conversation
           essai.moteur === "ltx-720" ? false : parleAlImage(morceau, plan.voiceover_text),
-        ) + (essai.moteur === "ltx-720" ? ` ${CADRE_LTX}` : "") + (essai.moteur === "ltx-720" && parle ? ` ${CRIS_ACTION}` : ""),
+        ) + (essai.moteur === "ltx-720" && parle ? ` ${CRIS_ACTION}` : ""),
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",
         duree,
