@@ -4,7 +4,7 @@ import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { type Reference, referencesCitees } from "@/lib/photos";
-import { modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
+import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
@@ -77,13 +77,14 @@ export function serveurDuMoteur(moteur: string, etat: Pick<EtatFile, "serveurVid
   if (moteur === "qualite") return undefined;
   if (moteur === "fidele-480") return etat.serveurVace ?? undefined;
   if (moteur === "lipsync") return etat.serveurLipsync ?? undefined;
+  if (moteur === "ltx-720") return SERVEURS_LOCAUX.ltx;
   return etat.serveurVideo ?? undefined;
 }
 
 // Moteurs qui passent par la file (la page Clips les envoie) : ils ont besoin d'informations lues au moment de l'envoi
 const PAR_LA_FILE: Moteur[] = ["fidele-480", "lipsync"];
 
-const resolutionDe = (moteur: Moteur) => (moteur === "eco-720" || moteur === "qualite" ? "720p" : "480p");
+const resolutionDe = (moteur: Moteur) => (moteur === "eco-720" || moteur === "qualite" || moteur === "ltx-720" ? "720p" : "480p");
 
 // Lip-sync : la bouche suit la voix off, la consigne du tableau ne décrit que gestes, regard et caméra
 // Montage du 2 décembre : personnage figé, mains posées presque tout le film. On demande donc le langage du corps d'une

@@ -123,7 +123,9 @@ const FONDS: Record<(typeof LISTE_GENRES)[number], string> = {
 
 // Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
 // 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
-function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "rapide" | "max", modele: boolean) {
+function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "rapide" | "max" | "ltx", modele: boolean) {
+  // LTX-2.3 (15/12/2026) : 5 s en 720p avec le son ≈ 3 min, chargement compris
+  if (vitesse === "ltx" && !modele) return `${Math.max(3, Math.round((3 * secondes) / 5))} min`;
   // Au-delà de 5 s, le 720p et le 1080p sont faits en 480p puis agrandis (voir tropLong720)
   const base = qualite === "480" || modele || secondes > 5 ? 75 : 160;
   const longueur = secondes <= 5 ? 1 : secondes <= 8 ? 1.5 : 1.85;
@@ -160,7 +162,7 @@ export function CreationRapide({
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
   const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
   // Vitesse : « rapide » (4 étapes) ou « max » (mouvement fort, 20 étapes, bien plus lent)
-  const [vitesse, setVitesse] = useState<"rapide" | "max">("rapide");
+  const [vitesse, setVitesse] = useState<"rapide" | "max" | "ltx">("rapide");
   // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
   const [duree, setDuree] = useState<"5" | "8" | "10">("5");
   const secondesClip = Number(duree);
@@ -427,6 +429,7 @@ export function CreationRapide({
               options={[
                 { id: "rapide", libelle: "Rapide" },
                 { id: "max", libelle: "Mouvement max (lent)" },
+                { id: "ltx", libelle: "LTX-2.3 : action + son" },
               ]}
             />
             <Pilule Icone={Monitor} titre="Format" valeur={format} choisir={setFormat} options={FORMATS} />
@@ -522,6 +525,12 @@ export function CreationRapide({
           <p className="text-xs text-sourdine">
             Mouvement max : 20 étapes au lieu de 4, environ 6 fois plus long. À garder pour la version finale d&apos;un plan
             dont le mouvement rapide ne suffit pas ; pour essayer des idées, restez en ⚡ Rapide.
+          </p>
+        )}
+        {vitesse === "ltx" && (
+          <p className="text-xs text-sourdine">
+            LTX-2.3 : vidéo en 720p à 24 images/s, faite d&apos;un coup (mouvements rapides nets) avec son propre son (coups,
+            pas, souffle, décor). Décrivez aussi les sons voulus dans le texte. Les plans qui parlent gardent leur voix.
           </p>
         )}
         {qualite === "1080" && (
