@@ -33,7 +33,7 @@ const ECRITURE_LTX = [
   "Writing each \"action\" for LTX-2.3 (it makes the image AND the sound of the clip), like a professional cinematographer:",
   "- 60 to 120 words, ONE flowing paragraph in the present tense, events in chronological order. Never timecodes (no \"0-2s\").",
   "- Body mechanics, concretely: which arm or leg moves, where it lands (chest, forearm, shoulder), the weight shift, and the visible reaction of the one who receives it (steps back, head turns, guard drops). Fast but physically real: every strike has weight and contact, arms and legs stay solid and sharp.",
-  "- 2 to 4 actions per clip, never a whole fight: what fits in the clip's seconds, at real speed.",
+  "- 3 to 5 strikes or moves per clip (attacks, blocks, counters, reactions), never a whole fight: what fits in the clip's seconds, at real fight speed.",
   "- Faces: the expression of each person (anger, effort, pain, a smile).",
   "- Camera, one simple sentence: e.g. \"Steady eye-level medium-wide shot tracking the two fighters smoothly\". Never drone, overhead, high angle, crane, orbit, spin, sudden zoom or cut.",
   "- Same place from the first to the last frame: describe the place only as it already is in the image.",

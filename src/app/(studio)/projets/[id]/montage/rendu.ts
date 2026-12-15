@@ -10,6 +10,7 @@ import {
   Mp4OutputFormat,
   Output,
   QUALITY_HIGH,
+  QUALITY_VERY_HIGH,
   QUALITY_MEDIUM,
   UrlSource,
   WebMOutputFormat,
@@ -107,7 +108,7 @@ function fermer(l: Lecteur | null) {
   }
 }
 
-export type Qualite = "480p" | "720p";
+export type Qualite = "480p" | "720p" | "1080p";
 
 export async function exporter(
   timeline: Timeline,
@@ -124,7 +125,7 @@ export async function exporter(
   if (duree <= 0) throw new Error("Le montage est vide.");
   const IMAGES_PAR_SECONDE = imagesParSeconde(timeline);
   const [largeur, hauteur] = (DIMENSIONS[format] ?? DIMENSIONS["9:16"])[qualite];
-  const qualiteVideo = qualite === "720p" ? QUALITY_HIGH : QUALITY_MEDIUM;
+  const qualiteVideo = qualite === "1080p" ? QUALITY_VERY_HIGH : qualite === "720p" ? QUALITY_HIGH : QUALITY_MEDIUM;
 
   // MP4 (H.264 + AAC) partout où c'est possible ; sinon WebM, lisible sur ordinateur
   let mp4 = await canEncodeVideo("avc", { width: largeur, height: hauteur, quality: qualiteVideo });

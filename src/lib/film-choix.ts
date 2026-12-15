@@ -6,7 +6,8 @@ export type PlanFilm = { position: number; validated_take_id: string | null; mot
 export const cheminFilm = (projectId: string) => `${projectId}/film/film.mp4`;
 
 // Taille du film selon le format du projet (720p)
-export const TAILLE_FILM: Record<string, [number, number]> = { "16:9": [1280, 720], "9:16": [720, 1280], "1:1": [720, 720] };
+// 1080p : les vidéos LTX sont faites en 1080p, le film les garde nettes (avant : ramenées en 720p)
+export const TAILLE_FILM: Record<string, [number, number]> = { "16:9": [1920, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080] };
 
 // La vidéo de chaque plan, dans l'ordre ; null tant qu'une vidéo est encore en cours (le film attend)
 export function videosDuFilm(plans: PlanFilm[]): { chemins: string[]; cle: string } | null {

@@ -79,6 +79,9 @@ export function Exporter({ timeline, liens, format, titre }: { timeline: Timelin
           <button type="button" className="bouton" disabled={vide} onClick={() => void lancer("720p")}>
             ⬇ 720p HD
           </button>
+          <button type="button" className="bouton" disabled={vide} onClick={() => void lancer("1080p")}>
+            ⬇ 1080p Full HD (le plus net)
+          </button>
         </div>
       )}
       {resultat && (
