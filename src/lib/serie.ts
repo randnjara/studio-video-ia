@@ -238,7 +238,8 @@ export async function planifier(
   const { reste, paroles } = parolesDuTexte(histoire);
   const mots = paroles.reduce((t, p) => t + p.texte.split(/\s+/).length, 0);
   const combien =
-    n === "auto" ? Math.max(1, Math.min(12, Math.ceil(mots / (secondes * MOTS_PAR_SECONDE)), Math.ceil((reste.match(/[.!?]/g)?.length ?? 1) / 2))) : n;
+    // Sans l'IA : assez de vidéos pour les paroles ET pour l'action (2 phrases par vidéo), 12 au plus
+    n === "auto" ? Math.max(1, Math.min(12, Math.max(Math.ceil(mots / (secondes * MOTS_PAR_SECONDE)), Math.ceil((reste.match(/[.!?]/g)?.length ?? 1) / 2)))) : n;
   const actions = decouperHistoire(reste || histoire, combien);
   const plans = actions.map((action, i) => ({
     action,

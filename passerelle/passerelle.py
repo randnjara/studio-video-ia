@@ -579,7 +579,27 @@ async def texte(requete: Request):
 
     corps = await requete.json()
     if os.path.isfile(FICHIER_PAUSE) or CONTENEURS.groupe in GROUPES_GOURMANDS:
-        raise HTTPException(status_code=503, detail="IA texte en pause (vidéo en cours)")
+        # Carte gardée par un conteneur au repos (gardé chaud après une vidéo) : on le libère pour Qwen, sinon une
+        # nouvelle création partait sans son texte (toute l'histoire dans une seule vidéo, 15/12/2026)
+        with VERROU, closing(connexion()) as c:
+            occupe = c.execute("SELECT 1 FROM travaux WHERE statut IN ('IN_QUEUE','IN_PROGRESS') LIMIT 1").fetchone()
+        if occupe:
+            raise HTTPException(status_code=503, detail="IA texte en pause (vidéo en cours)")
+        import asyncio
+
+        def liberer():
+            CONTENEURS.arreter("IA texte demandée")
+            lmstudio_reprise()
+            for _ in range(90):
+                try:
+                    with urllib.request.urlopen(f"{LMSTUDIO_URL}/v1/models", timeout=5) as r:
+                        if any("embed" not in m.get("id", "") for m in json.load(r).get("data", [])):
+                            return
+                except Exception:
+                    pass
+                time.sleep(2)
+
+        await asyncio.to_thread(liberer)
 
     # Tableau des plans (« Remplir automatiquement ») : consigne longue et réponse longue, jusqu'à 20 minutes
     limite = max(1000, min(int(corps.get("limite") or 8000), 60000))
