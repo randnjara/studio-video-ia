@@ -253,7 +253,7 @@ export async function lancerSerieRapide(
   const histoire = p.histoire.trim().slice(0, HISTOIRE_MAX);
   if (!histoire) return { erreur: "Racontez ce qui doit se passer dans la série." };
   const clips: Longueur = p.clips === "auto" ? "auto" : Math.max(1, Math.min(12, Math.round(Number(p.clips)) || 1));
-  const duree = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5;
+  const dureeDemandee = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5;
 
   // Photo de départ : celle envoyée, ou la dernière image de l'épisode précédent (copiée dans ce projet)
   let photo = p.photo ?? "";
@@ -293,6 +293,9 @@ export async function lancerSerieRapide(
         ? voulu
         : (disponibles.find((m) => m.startsWith("eco")) ?? disponibles[0]);
   if (!moteur) return { erreur: "Aucun moteur vidéo disponible." };
+  // LTX garde visages et lieu sur ~5-6 s ; au-delà il saute vers un autre lieu (essai du 15/12/2026). Avec LTX, chaque
+  // vidéo dure 5 s : l'IA écrit l'action pour 5 s, et une histoire plus longue devient plusieurs vidéos enchaînées.
+  const duree = moteur === "ltx-720" ? 5 : dureeDemandee;
   if ((await lireEtatFile(supabase, projectId)).serveurArrete) return { erreur: "Les générations sont en pause (page Clips)." };
 
   // Le texte de chaque vidéo, avant de lancer les vidéos (pendant une vidéo, l'IA texte du PC est en pause)
