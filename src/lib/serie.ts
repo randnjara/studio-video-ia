@@ -26,7 +26,9 @@ export const TENUE_SERIE =
 export type Mise = { methode?: string; mouvement?: string };
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
-export type Parole = { qui: "homme" | "femme"; texte: string };
+// qui : homme ou femme (pour la voix) ; nom : la personne qui parle, toujours le même d'une vidéo à l'autre (une voix
+// par personne) ; cote : où elle est dans l'image quand d'autres personnes y sont aussi (sa bouche seule bouge)
+export type Parole = { qui: "homme" | "femme"; texte: string; nom?: string; cote?: "gauche" | "droite" };
 // lieu : seulement quand le texte demande une nouvelle scène (autre lieu ou autre moment) ; la vidéo commence alors
 // par une coupe, sur une nouvelle image faite avec les mêmes personnes (voir lancerSerieRapide)
 // tenue : seulement quand le texte demande d'autres vêtements ; sinon les vêtements de la photo restent
@@ -46,13 +48,15 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
       : `Split the story into exactly ${n} clip${n > 1 ? "s" : ""}.`;
   const systeme = [
     "You are the director of a short video made with an image-to-video model (Wan): a film, an advert, a music clip, a vlog, anything the user's text asks for. The user's text is the only order: follow it exactly. The video is a sequence of clips, one single continuous shot per clip, starting from the user's photo.",
+    "People: exactly the people of the photo and of the text — one person alone, two, or a whole group. Never add or remove anyone the text does not bring in or send away.",
     `Each clip lasts ${secondes} seconds and starts EXACTLY on the last frame of the previous clip, unless it opens a new scene (see "scene" below).`,
     combien,
     `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
     ...(mise.methode ? [mise.methode] : []),
     "Lines:",
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
-    "- Each line: {\"speaker\": \"man\" or \"woman\", \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
+    "- Each line: {\"speaker\": who says it, a short name kept the same in every clip (their name if the text gives one, else \"the old man\", \"the girl\", \"man 2\"…), \"gender\": \"man\" or \"woman\", \"position\": \"left\", \"right\" or \"alone\" (where that person stands in the image; \"alone\" when nobody else is visible), \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
+    "- At most two different people speak in one clip: when more people talk, give the next ones their own clips.",
     `- At most ${mots} words of lines per clip (${secondes} s). Longer speech goes on to the next clips, cut between sentences.`,
     "- When someone speaks, the action says it: \"the woman speaks to the man, ...\" while the rest of the movement goes on.",
     "Actions:",
@@ -96,7 +100,17 @@ export function partiesDeReponse(reponse: string, n: Longueur): PlanCree[] | nul
         const o = (x ?? {}) as { action?: unknown; prompt?: unknown; lines?: unknown; scene?: unknown; outfit?: unknown };
         const action = String(o.action ?? o.prompt ?? Object.values(o).find((v) => typeof v === "string") ?? "");
         const paroles = (Array.isArray(o.lines) ? o.lines : [])
-          .map((l: { speaker?: unknown; text?: unknown }) => ({ qui: genre(l?.speaker), texte: String(l?.text ?? "").trim() }))
+          .map((l: { speaker?: unknown; gender?: unknown; position?: unknown; text?: unknown }): Parole => {
+            const nom = String(l?.speaker ?? "").trim().toLowerCase().slice(0, 60);
+            const pos = String(l?.position ?? "").toLowerCase();
+            return {
+              qui: genre(l?.gender ?? l?.speaker),
+              texte: String(l?.text ?? "").trim(),
+              ...(nom ? { nom } : {}),
+              ...(pos.startsWith("left") || pos.startsWith("gauche") ? { cote: "gauche" as const } : {}),
+              ...(pos.startsWith("right") || pos.startsWith("droite") ? { cote: "droite" as const } : {}),
+            };
+          })
           .filter((l: Parole) => l.texte);
         const lieu = typeof o.scene === "string" ? o.scene.replace(/\s+/g, " ").trim().slice(0, 500) : "";
         const tenue = typeof o.outfit === "string" ? o.outfit.replace(/\s+/g, " ").trim().slice(0, 400) : "";
@@ -159,7 +173,7 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
       headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json" },
       // Histoire longue (jusqu'à HISTOIRE_MAX) + méthode du genre : tout est lu par Qwen (contexte de 64k jetons)
       body: JSON.stringify({ systeme, demande, max_tokens: 16000, limite: 60000, delai: 900 }),
-      signal: AbortSignal.timeout(290_000),
+      signal: AbortSignal.timeout(590_000),
     });
     if (!r.ok) return null;
     const d = (await r.json()) as { texte?: string };

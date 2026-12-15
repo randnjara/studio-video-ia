@@ -91,29 +91,54 @@ async function poserParoles(
   return echec ? "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées." : null;
 }
 
-// Voix du studio pour un homme ou une femme qui parle cette langue : les voix naturelles d'abord
+// Voix du studio pour un homme ou une femme qui parle cette langue : les voix naturelles d'abord. Chaque personne
+// (son nom) garde sa voix d'une vidéo à l'autre, et deux personnes du même genre ont des voix différentes tant que
+// le studio en a assez.
 async function voixPour(supabase: Supa) {
   const { data } = await supabase.from("voix").select("id, langue, genre, reglages").order("par_defaut", { ascending: false });
   const liste = (data ?? []) as { id: string; langue: string; genre: string; reglages: { naturelle?: boolean } | null }[];
-  return (qui: Parole["qui"], texte: string) => {
+  const parPersonne = new Map<string, string>();
+  return (qui: Parole["qui"], texte: string, nom?: string) => {
+    const cle = `${qui}|${nom ?? ""}`;
+    if (nom && parPersonne.has(cle)) return parPersonne.get(cle)!;
     const langue = langueDuTexte(texte);
     const meme = liste
       .filter((v) => v.langue === langue || v.langue.startsWith(`${langue}-`))
       .sort((a, b) => Number(Boolean(b.reglages?.naturelle)) - Number(Boolean(a.reglages?.naturelle)));
-    return (meme.find((v) => v.genre === qui) ?? meme[0] ?? liste[0])?.id ?? "";
+    const prises = new Set(parPersonne.values());
+    const duGenre = meme.filter((v) => v.genre === qui);
+    const id = (duGenre.find((v) => !prises.has(v.id)) ?? duGenre[0] ?? meme[0] ?? liste[0])?.id ?? "";
+    if (nom) parPersonne.set(cle, id);
+    return id;
   };
 }
 
-// Paroles d'un plan planifié par l'IA : une personne (sa voix), ou un homme et une femme (dialogue, chacun à son côté)
-function paroleDuPlan(paroles: Parole[], voixDe: (qui: Parole["qui"], texte: string) => string, hommeA: "gauche" | "droite"): ParoleClip | null {
+// Paroles d'un plan planifié par l'IA, pour une personne seule, deux ou un groupe : chaque personne qui parle a sa
+// voix ; quand d'autres personnes sont à l'image, seule la bouche de celle qui parle bouge (son côté de l'image)
+function paroleDuPlan(
+  paroles: Parole[],
+  voixDe: (qui: Parole["qui"], texte: string, nom?: string) => string,
+  hommeA: "gauche" | "droite",
+): ParoleClip | null {
   if (paroles.length === 0) return null;
   const texte = paroles.map((p) => p.texte).join("\n");
-  const deux = new Set(paroles.map((p) => p.qui)).size > 1;
-  if (!deux) return { texte, voixId: voixDe(paroles[0].qui, texte) };
+  const cle = (p: Parole) => p.nom || p.qui;
+  const personnes = [...new Set(paroles.map(cle))];
+  // Côté de chaque personne : celui donné par l'IA, sinon l'homme du côté choisi ; deux personnes du même côté :
+  // la seconde passe de l'autre côté
+  const coteDe = new Map<string, "gauche" | "droite">();
+  for (const nom of personnes) {
+    const p = paroles.find((x) => cle(x) === nom)!;
+    let cote = p.cote ?? ((p.qui === "homme") === (hommeA === "gauche") ? "gauche" : "droite");
+    if (personnes.length > 1 && [...coteDe.values()].includes(cote)) cote = cote === "gauche" ? "droite" : "gauche";
+    coteDe.set(nom, cote);
+  }
+  const seule = personnes.length === 1 && !paroles[0].cote;
+  if (seule) return { texte, voixId: voixDe(paroles[0].qui, texte, paroles[0].nom) };
   const repliques: RepliqueRapide[] = paroles.map((p) => ({
     texte: p.texte,
-    voixId: voixDe(p.qui, texte),
-    personne: (p.qui === "homme") === (hommeA === "gauche") ? "gauche" : "droite",
+    voixId: voixDe(p.qui, texte, p.nom),
+    personne: coteDe.get(cle(p))!,
   }));
   return { texte, voixId: repliques[0].voixId, repliques };
 }
