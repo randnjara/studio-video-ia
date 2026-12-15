@@ -64,10 +64,10 @@ export const DUREE_IMAGE = 3;
 export const DUREE_MIN = 0.3;
 export const TRANSITION = 0.8;
 
-export const DIMENSIONS: Record<string, Record<"480p" | "720p", [number, number]>> = {
-  "9:16": { "480p": [480, 854], "720p": [720, 1280] },
-  "16:9": { "480p": [854, 480], "720p": [1280, 720] },
-  "1:1": { "480p": [480, 480], "720p": [720, 720] },
+export const DIMENSIONS: Record<string, Record<"480p" | "720p" | "1080p", [number, number]>> = {
+  "9:16": { "480p": [480, 854], "720p": [720, 1280], "1080p": [1080, 1920] },
+  "16:9": { "480p": [854, 480], "720p": [1280, 720], "1080p": [1920, 1080] },
+  "1:1": { "480p": [480, 480], "720p": [720, 720], "1080p": [1080, 1080] },
 };
 
 export const nouvelId = () => Math.random().toString(36).slice(2, 10);

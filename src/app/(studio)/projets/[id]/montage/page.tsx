@@ -341,7 +341,7 @@ export default async function PageMontage({
               )}
               {m.status === "valide" && (
                 <>
-                  <p className="text-sm text-succes">Validé. Téléchargez le film en 480p ou 720p HD dans l'éditeur ci-dessus.</p>
+                  <p className="text-sm text-succes">Validé. Téléchargez le film en 480p, 720p HD ou 1080p Full HD dans l'éditeur ci-dessus.</p>
                   <form action={changerStatutMontage.bind(null, id, m.id, "brouillon")}>
                     <BoutonEnvoi className="bouton-discret" enCours="…">
                       Rouvrir pour modifier
