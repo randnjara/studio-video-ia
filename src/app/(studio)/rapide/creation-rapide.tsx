@@ -377,7 +377,7 @@ export function CreationRapide({
                   onChange={(e) => setTexte(e.target.value)}
                   rows={3}
                   maxLength={HISTOIRE_MAX}
-                  placeholder={`Décrivez toute la vidéo en un seul texte (malagasy, français ou anglais) : ce qui se passe, dans l'ordre, et ce que disent les personnes entre guillemets. Ex. : Un homme et une femme se disputent près d'une cascade. La femme dit : « Tsy ho resinao aho ! » L'homme répond : « Andao hojerentsika ! » Puis ils se battent et finissent par se sourire.`}
+                  placeholder="Décrivez le contenu que vous souhaitez créer avec Studio Vidéo IA."
                   className="champ min-h-24 flex-1 resize-y rounded-xl pb-7 text-base"
                 />
                 <span className="pointer-events-none absolute right-3 bottom-2 text-sm text-sourdine">
