@@ -31,7 +31,7 @@ import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 // Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
 const MODELE_MAX_MO = 500;
 import { type ChoixGenre, GENRES, LISTE_GENRES, detecterGenre } from "@/lib/genres";
-import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide } from "./actions";
+import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
 
 // Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
 // la caméra complète la phrase en anglais (le modèle vidéo comprend surtout l'anglais).
@@ -264,6 +264,12 @@ export function CreationRapide({
         hommeA,
       });
       if ("erreur" in r) throw new Error(r.erreur);
+      // Voix et bouches : une vidéo à la fois
+      for (const [i, x] of r.paroles.entries()) {
+        setEtape(`Voix des vidéos : ${i + 1} / ${r.paroles.length}…`);
+        const v = await poserParolesRapide(projet.id, x);
+        if ("erreur" in v) throw new Error(v.erreur);
+      }
       router.push(`/projets/${projet.id}/clips?lances=${r.clips}`);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");

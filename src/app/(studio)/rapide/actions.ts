@@ -226,7 +226,7 @@ export async function lancerSerieRapide(
   projectId: string,
   p: { photo?: string; suiteDe?: string; histoire: string; suffixe: string; clips: Longueur; qualite: "480" | "720" | "1080";
     vitesse?: "rapide" | "max"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre },
-): Promise<{ ok: true; parIA: boolean; clips: number } | { erreur: string }> {
+): Promise<{ ok: true; parIA: boolean; clips: number; paroles: ParolesAPoser[] } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   const histoire = p.histoire.trim().slice(0, HISTOIRE_MAX);
   if (!histoire) return { erreur: "Racontez ce qui doit se passer dans la série." };
@@ -341,17 +341,29 @@ export async function lancerSerieRapide(
     if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
   }
   // Paroles de chaque vidéo : voix d'homme ou de femme choisie d'office, puis bouche posée sur le clip d'action
+  // Elles sont posées ensuite par la page, une vidéo par appel (poserParolesRapide) : Cloudflare limite le nombre
+  // d'appels d'une même requête, et six vidéos parlantes d'un coup le dépassaient (« Cette voix n'existe plus. »).
+  const paroles: ParolesAPoser[] = [];
   if (avecParoles) {
     const voixDe = await voixPour(supabase);
     for (const [i, x] of parties.entries()) {
       const parole = paroleDuPlan(x.paroles, voixDe, p.hommeA === "droite" ? "droite" : "gauche");
-      if (!parole || !ordre[i]) continue;
-      const echec = await poserParoles(supabase, profile.id, projectId, [ordre[i].id], parole, p.qualite, duree);
-      if (echec) return { erreur: echec };
+      if (parole && ordre[i]) paroles.push({ sceneId: ordre[i].id, parole, qualite: p.qualite, ...(duree ? { duree } : {}) });
     }
   }
   await journaliser(supabase, profile.id, "generation", "projet", projectId, { serie: parties.length, parIA, suite: p.suiteDe ?? null, scenes: scenesNeuves.length });
   await marquerEnProduction(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
-  return { ok: true, parIA, clips: parties.length };
+  return { ok: true, parIA, clips: parties.length, paroles };
+}
+
+export type ParolesAPoser = { sceneId: string; parole: ParoleClip; qualite: "480" | "720" | "1080"; duree?: number };
+
+// Paroles d'une vidéo de la série (voix puis bouche), chacune dans sa propre requête
+export async function poserParolesRapide(projectId: string, a: ParolesAPoser): Promise<{ ok: true } | { erreur: string }> {
+  const { supabase, profile } = await requireProfile();
+  const { data: plan } = await supabase.from("scenes").select("id").eq("id", a.sceneId).eq("project_id", projectId).maybeSingle();
+  if (!plan) return { erreur: "Plan introuvable." };
+  const echec = await poserParoles(supabase, profile.id, projectId, [plan.id], a.parole, a.qualite, a.duree);
+  return echec ? { erreur: echec } : { ok: true };
 }
