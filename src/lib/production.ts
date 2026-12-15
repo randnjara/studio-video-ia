@@ -84,7 +84,8 @@ export function serveurDuMoteur(moteur: string, etat: Pick<EtatFile, "serveurVid
 // Moteurs qui passent par la file (la page Clips les envoie) : ils ont besoin d'informations lues au moment de l'envoi
 const PAR_LA_FILE: Moteur[] = ["fidele-480", "lipsync"];
 
-const resolutionDe = (moteur: Moteur) => (moteur === "eco-720" || moteur === "qualite" || moteur === "ltx-720" ? "720p" : "480p");
+const resolutionDe = (moteur: Moteur) =>
+  moteur === "ltx-720" ? "1080p" : moteur === "eco-720" || moteur === "qualite" ? "720p" : "480p";
 
 // Lip-sync : la bouche suit la voix off, la consigne du tableau ne décrit que gestes, regard et caméra
 // Montage du 2 décembre : personnage figé, mains posées presque tout le film. On demande donc le langage du corps d'une
@@ -925,7 +926,7 @@ export async function suivreEssais(
           const { data: repris } = await supabase
             .from("takes")
             // Wan ne mêle pas de voix : le clip redevient muet, la voix passe alors par le montage
-            .update({ moteur: "eco-720", runpod_job_id: null, video_muette: true, error: `LTX : ${statut.erreur}`.slice(0, 500) })
+            .update({ moteur: "eco-720", resolution: "720p", runpod_job_id: null, video_muette: true, error: `LTX : ${statut.erreur}`.slice(0, 500) })
             .eq("id", essai.id)
             .eq("runpod_job_id", essai.runpod_job_id!)
             .eq("status", "en_cours")

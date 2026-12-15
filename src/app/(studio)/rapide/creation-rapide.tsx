@@ -541,7 +541,7 @@ export function CreationRapide({
         )}
         {vitesse === "auto" && !modele && (
           <p className="text-xs text-sourdine">
-            ✨ Auto : une photo et un texte suffisent, le studio fait le reste. Images et son par LTX-2.3 (720p, 24 images/s,
+            ✨ Auto : une photo et un texte suffisent, le studio fait le reste. Images et son par LTX-2.3 (1080p, 24 images/s,
             mouvements nets, sons décrits dans le texte), paroles et bouches par LongCat ; Wan prend le relais si besoin.
           </p>
         )}
