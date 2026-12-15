@@ -5,10 +5,10 @@ import { journaliser } from "@/lib/journal";
 import { FORMATS } from "@/lib/libelles";
 import { demanderEssais, demanderParoles, marquerEnProduction } from "@/lib/production";
 import { mettreAJourServeur } from "@/lib/runpod-admin";
-import { endpointDuMoteur, moteursDisponibles } from "@/lib/runpod";
+import { MOTEURS, endpointDuMoteur, moteursDisponibles } from "@/lib/runpod";
 import { parleEnUnePasse } from "@/lib/gpu-local";
 import { lireEtatFile } from "@/lib/file-attente";
-import { promptRapide } from "@/lib/risques";
+import { mouvementFort, promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
 import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, planifier } from "@/lib/serie";
@@ -58,6 +58,7 @@ async function poserParoles(
   parole: ParoleClip,
   qualite: "480" | "720" | "1080",
   duree?: number,
+  action = false,
 ): Promise<string | null> {
   const texte = parole.texte.trim().slice(0, 300);
   const repliques = (parole.repliques ?? [])
@@ -77,6 +78,25 @@ async function poserParoles(
     .insert(sceneIds.map((id) => ({ scene_id: id, source: "ia", voix_creation_id: v.id, audio_path: "", texte })))
     .select("id, scene_id");
   if (error || !morceaux?.length) return "La vidéo est partie, mais les paroles n'ont pas pu être ajoutées.";
+  // Action parlée : un clip LTX qui attend sa voix, puis la mêle au son de l'action (voir envoyerEssais)
+  if (action) {
+    const { error: errClip } = await supabase.from("takes").insert(
+      morceaux.map((m) => ({
+        scene_id: m.scene_id,
+        status: "en_cours",
+        seed: Math.floor(Math.random() * 2_000_000_000),
+        cost_usd: (MOTEURS["ltx-720"].prix5s * (duree ?? 5)) / 5,
+        moteur: "ltx-720",
+        resolution: "720p",
+        created_by: auteurId,
+        voice_clip_id: m.id,
+        video_muette: false,
+        ...(duree ? { controle: { duree } } : {}),
+      })),
+    );
+    if (!errClip) await supabase.from("scenes").update({ status: "en_generation" }).in("id", sceneIds);
+    return errClip ? "La vidéo d'action avec paroles n'a pas pu partir." : null;
+  }
   const echec = await demanderParoles(
     supabase,
     auteurId,
@@ -339,8 +359,15 @@ export async function lancerSerieRapide(
   // vidéos de la série gardent le clip d'action.
   const ordre = [...plans].sort((a, b) => Number(a.position) - Number(b.position));
   const unePasse = avecParoles && parleEnUnePasse(await endpointDuMoteur("lipsync"));
-  const parlants = new Set(unePasse ? ordre.filter((_, i) => parties[i]?.paroles.length).map((pl) => pl.id) : []);
-  const muets = plans.filter((pl) => !parlants.has(pl.id));
+  // Action avec paroles (crier en se battant…) et LTX présent : LTX fait l'action et son son, la voix du studio y est
+  // mêlée (LongCat ne sait faire que parler debout). Ces clips partent avec leur voix, depuis poserParolesRapide.
+  const actionParlee = new Set(
+    moteur === "ltx-720" ? ordre.filter((_, i) => parties[i]?.paroles.length && mouvementFort(parties[i].action)).map((pl) => pl.id) : [],
+  );
+  const parlants = new Set(
+    unePasse ? ordre.filter((pl, i) => parties[i]?.paroles.length && !actionParlee.has(pl.id)).map((pl) => pl.id) : [],
+  );
+  const muets = plans.filter((pl) => !parlants.has(pl.id) && !actionParlee.has(pl.id));
   if (muets.length) {
     const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, muets, moteur, {
       mouvement: p.vitesse === "max" ? "fort" : "normal",
@@ -357,7 +384,14 @@ export async function lancerSerieRapide(
     const voixDe = await voixPour(supabase);
     for (const [i, x] of parties.entries()) {
       const parole = paroleDuPlan(x.paroles, voixDe, p.hommeA === "droite" ? "droite" : "gauche");
-      if (parole && ordre[i]) paroles.push({ sceneId: ordre[i].id, parole, qualite: p.qualite, ...(duree ? { duree } : {}) });
+      if (parole && ordre[i])
+        paroles.push({
+          sceneId: ordre[i].id,
+          parole,
+          qualite: p.qualite,
+          ...(duree ? { duree } : {}),
+          ...(actionParlee.has(ordre[i].id) ? { action: true } : {}),
+        });
     }
   }
   await journaliser(supabase, profile.id, "generation", "projet", projectId, { serie: parties.length, parIA, suite: p.suiteDe ?? null, scenes: scenesNeuves.length });
@@ -366,13 +400,14 @@ export async function lancerSerieRapide(
   return { ok: true, parIA, clips: parties.length, paroles };
 }
 
-export type ParolesAPoser = { sceneId: string; parole: ParoleClip; qualite: "480" | "720" | "1080"; duree?: number };
+// action : clip LTX qui sort avec la voix mêlée à son son (pas de vidéo qui parle LongCat)
+export type ParolesAPoser = { sceneId: string; parole: ParoleClip; qualite: "480" | "720" | "1080"; duree?: number; action?: boolean };
 
 // Paroles d'une vidéo de la série (voix puis bouche), chacune dans sa propre requête
 export async function poserParolesRapide(projectId: string, a: ParolesAPoser): Promise<{ ok: true } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   const { data: plan } = await supabase.from("scenes").select("id").eq("id", a.sceneId).eq("project_id", projectId).maybeSingle();
   if (!plan) return { erreur: "Plan introuvable." };
-  const echec = await poserParoles(supabase, profile.id, projectId, [plan.id], a.parole, a.qualite, a.duree);
+  const echec = await poserParoles(supabase, profile.id, projectId, [plan.id], a.parole, a.qualite, a.duree, a.action);
   return echec ? { erreur: echec } : { ok: true };
 }

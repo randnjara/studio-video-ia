@@ -101,6 +101,10 @@ const PAROLE = `The person speaks, the mouth clearly articulates every syllable 
 const PAROLE_TEXTE =
   `The person is talking the whole time, mouth clearly opening and closing as if saying the words, natural jaw movement, expressive face. ${VISAGE_PARLE} ${CORPS_PARLE}`;
 
+// LTX, plan d'action avec paroles : la voix du studio est mêlée au son du clip ; à l'image, la bouche s'ouvre sur les cris
+const CRIS_ACTION =
+  "The characters shout their lines angrily during the action, mouths opening wide on each shout. Sound: impacts, quick footsteps, effort breaths, natural ambience, no music.";
+
 const consigneVideo = (consigne: string, fiches: string, lipsync = false, parle = false) =>
   [`${consigne.trim().replace(/[.\s]+$/, "")}.`, lipsync ? PAROLE : parle ? PAROLE_TEXTE : "", fiches, STABILITE]
     .filter(Boolean)
@@ -582,6 +586,8 @@ export async function demanderParoles(
 async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAttente: EssaiEnCours[], etat: EtatFile) {
   if (enAttente.length === 0) return;
   const lipsync = enAttente.filter((e) => e.moteur === "lipsync").map((e) => e.id);
+  // Clips qui sortent avec une voix : lip-sync, et LTX quand la personne parle pendant l'action (voix mêlée au son du clip)
+  const avecVoix = enAttente.filter((e) => e.moteur === "lipsync" || e.moteur === "ltx-720").map((e) => e.id);
   const scenesIds = [...new Set(enAttente.map((e) => e.scene_id))];
   const [{ data: projet }, { data: scenes }, fiches, { data: sons }, morceaux, { data: choix }] = await Promise.all([
     supabase.from("projects").select("aspect_ratio").eq("id", projectId).single(),
@@ -592,8 +598,8 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       .in("id", scenesIds),
     fichesPersonnages(supabase, projectId),
     // Lip-sync : le morceau de voix off inscrit avec chaque clip
-    lipsync.length
-      ? supabase.from("takes").select("id, audio_path, audio_debut_s, audio_fin_s, video_muette, voice_clip_id").in("id", lipsync)
+    avecVoix.length
+      ? supabase.from("takes").select("id, audio_path, audio_debut_s, audio_fin_s, video_muette, voice_clip_id").in("id", avecVoix)
       : Promise.resolve({ data: [] as SonLipsync[] }),
     // Autres moteurs : la réplique audio de chaque plan (durée exacte, et la personne parle à l'image)
     morceauxVoix(supabase, scenesIds),
@@ -632,7 +638,8 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       : null;
     if (depart === "attendre") continue; // reste dans la file, sans numéro RunPod
     // « Création rapide » avec paroles : clip qui sort avec sa voix (video_muette = false), bouche posée sur le clip d'action
-    const sonEssai = essai.moteur === "lipsync" ? (sons as SonLipsync[] | null)?.find((s) => s.id === essai.id) : undefined;
+    const sonEssai =
+      essai.moteur === "lipsync" || essai.moteur === "ltx-720" ? (sons as SonLipsync[] | null)?.find((s) => s.id === essai.id) : undefined;
     const parle = sonEssai?.video_muette === false;
     const clipsDuPlan = ((clipsVace ?? []) as (EssaiDuPlan & { scene_id: string })[]).filter((c) => c.scene_id === plan?.id);
     const source =
@@ -644,7 +651,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
             : clipADoubler(clipsDuPlan, plan.validated_take_id)
         : null;
     if (source === "attendre") continue;
-    if (parle && !source && !unePasse) {
+    if (essai.moteur === "lipsync" && parle && !source && !unePasse) {
       await echecEssai(supabase, essai, "Le clip d'action a échoué : la parole n'a rien sur quoi se poser. Relancez la vidéo.");
       continue;
     }
@@ -691,6 +698,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       const dureeSon = son ? Math.max(0.5, Number(son.audio_fin_s) - Number(son.audio_debut_s)) || 0 : 0;
       const duree = unePasse
         ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0)
+        : essai.moteur === "ltx-720" && dureeSon
+        ? // Action parlée : le clip dure au moins toute la voix (10 s au plus)
+          Math.min(10, Math.max(dureeVoulue ?? (Number(plan.duration_s) || 5), Math.ceil(dureeSon)))
         : dureeVoulue && essai.moteur !== "lipsync"
         ? dureeVoulue
         : son
@@ -738,8 +748,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
           depart.consigne,
           fiches(String(plan.image_description ?? "")),
           essai.moteur === "lipsync",
-          parleAlImage(morceau, plan.voiceover_text),
-        ),
+          // LTX avec voix : la personne crie pendant l'action, pas la gestuelle d'une conversation
+          essai.moteur === "ltx-720" ? false : parleAlImage(morceau, plan.voiceover_text),
+        ) + (essai.moteur === "ltx-720" && parle ? ` ${CRIS_ACTION}` : ""),
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",
         duree,
@@ -892,7 +903,8 @@ export async function suivreEssais(
         if (essai.moteur === "ltx-720") {
           const { data: repris } = await supabase
             .from("takes")
-            .update({ moteur: "eco-720", runpod_job_id: null, error: `LTX : ${statut.erreur}`.slice(0, 500) })
+            // Wan ne mêle pas de voix : le clip redevient muet, la voix passe alors par le montage
+            .update({ moteur: "eco-720", runpod_job_id: null, video_muette: true, error: `LTX : ${statut.erreur}`.slice(0, 500) })
             .eq("id", essai.id)
             .eq("runpod_job_id", essai.runpod_job_id!)
             .eq("status", "en_cours")
