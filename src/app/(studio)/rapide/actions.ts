@@ -304,6 +304,7 @@ export async function lancerSerieRapide(
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
     methode: `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
     mouvement: genre.mouvement,
+    ltx: moteur === "ltx-720",
   });
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
   const avecParoles = parties.some((x) => x.paroles.length > 0);

@@ -23,7 +23,22 @@ export const TENUE_SERIE =
   "Exactly the same people (same faces, same gender, same clothes) and the same place and colours as in the first frame. Same framing as the first frame (bodies visible head to feet stay visible), no zoom. Sharp, clear image, no motion blur.";
 
 // Méthode du genre (genres.ts), passée en texte pour garder ce fichier sans import
-export type Mise = { methode?: string; mouvement?: string };
+// ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
+export type Mise = { methode?: string; mouvement?: string; ltx?: boolean };
+
+// Smart Prompt Engine pour LTX-2.3 : ce que le modèle suit le mieux (guide de Lightricks et essais du 15/12/2026).
+// Un seul paragraphe au présent, dans l'ordre chronologique ; gestes précis (quel bras, quelle jambe, où ça touche,
+// le poids, la réaction de celui qui reçoit) ; une caméra simple ; puis les sons du clip. Pas de minutage, pas de drone.
+const ECRITURE_LTX = [
+  "Writing each \"action\" for LTX-2.3 (it makes the image AND the sound of the clip), like a professional cinematographer:",
+  "- 60 to 120 words, ONE flowing paragraph in the present tense, events in chronological order. Never timecodes (no \"0-2s\").",
+  "- Body mechanics, concretely: which arm or leg moves, where it lands (chest, forearm, shoulder), the weight shift, and the visible reaction of the one who receives it (steps back, head turns, guard drops). Fast but physically real: every strike has weight and contact, arms and legs stay solid and sharp.",
+  "- 2 to 4 actions per clip, never a whole fight: what fits in the clip's seconds, at real speed.",
+  "- Faces: the expression of each person (anger, effort, pain, a smile).",
+  "- Camera, one simple sentence: e.g. \"Steady eye-level medium-wide shot tracking the two fighters smoothly\". Never drone, overhead, high angle, crane, orbit, spin, sudden zoom or cut.",
+  "- Same place from the first to the last frame: describe the place only as it already is in the image.",
+  "- End with \"Sound:\" and the sounds of THIS clip (impacts, footsteps, breathing, cloth, the place's ambience such as the waterfall; music only if the user asks). Shouted or spoken lines go in \"lines\", not in the action.",
+].join("\n");
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
 // qui : homme ou femme (pour la voix) ; nom : la personne qui parle, toujours le même d'une vidéo à l'autre (une voix
@@ -47,11 +62,14 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
       ? `Choose the number of clips yourself (1 to 12): enough to tell the whole story and say every line, no more.`
       : `Split the story into exactly ${n} clip${n > 1 ? "s" : ""}.`;
   const systeme = [
-    "You are the director of a short video made with an image-to-video model (Wan): a film, an advert, a music clip, a vlog, anything the user's text asks for. The user's text is the only order: follow it exactly. The video is a sequence of clips, one single continuous shot per clip, starting from the user's photo.",
+    `You are the director of a short video made with an image-to-video model (${mise.ltx ? "LTX-2.3, which also makes the sound" : "Wan"}): a film, an advert, a music clip, a vlog, anything the user's text asks for. The user's text is the only order: follow it exactly. The video is a sequence of clips, one single continuous shot per clip, starting from the user's photo.`,
     "People: exactly the people of the photo and of the text — one person alone, two, or a whole group. Never add or remove anyone the text does not bring in or send away.",
     `Each clip lasts ${secondes} seconds and starts EXACTLY on the last frame of the previous clip, unless it opens a new scene (see "scene" below).`,
     combien,
-    `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
+    mise.ltx
+      ? `For each clip give: "action", the English prompt of that clip written as below; and "lines", what is said aloud during that clip.`
+      : `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
+    ...(mise.ltx ? [ECRITURE_LTX] : []),
     ...(mise.methode ? [mise.methode] : []),
     "Lines:",
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
