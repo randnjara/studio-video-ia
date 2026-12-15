@@ -638,8 +638,10 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       : null;
     if (depart === "attendre") continue; // reste dans la file, sans numéro RunPod
     // « Création rapide » avec paroles : clip qui sort avec sa voix (video_muette = false), bouche posée sur le clip d'action
+    // LTX : seulement le clip d'action parlée (video_muette = false) porte une voix ; un clip LTX ordinaire n'en a pas
+    const trouve = (sons as SonLipsync[] | null)?.find((s) => s.id === essai.id);
     const sonEssai =
-      essai.moteur === "lipsync" || essai.moteur === "ltx-720" ? (sons as SonLipsync[] | null)?.find((s) => s.id === essai.id) : undefined;
+      essai.moteur === "lipsync" || (essai.moteur === "ltx-720" && trouve?.video_muette === false) ? trouve : undefined;
     const parle = sonEssai?.video_muette === false;
     const clipsDuPlan = ((clipsVace ?? []) as (EssaiDuPlan & { scene_id: string })[]).filter((c) => c.scene_id === plan?.id);
     const source =
