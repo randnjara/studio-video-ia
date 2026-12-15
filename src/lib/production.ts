@@ -104,13 +104,27 @@ const PAROLE_TEXTE =
 
 // LTX : la caméra suit sans tourner autour, les personnes restent entières et reconnaissables, même lieu
 const CADRE_LTX =
-  "Camera: steady medium-wide shot that follows the action smoothly, no spinning, no aerial view, no sudden zoom. Both people stay fully in frame with their faces clearly recognizable, same place and lighting from start to end.";
+  "Camera: steady medium-wide shot that follows the action smoothly, no spinning, no aerial view, no sudden zoom. Both people stay fully in frame with their faces clearly recognizable, same place and lighting from start to end. One single continuous shot: no cut, no jump to another place or moment.";
 
 // LTX : drone, vue du dessus, caméra qui tourne à 360° = image retournée, floue, visages et vêtements qui changent
 // (essai du 15/12/2026). Ces phrases de caméra sont retirées ; l'action demandée (coups, chutes, sons) reste entière.
-const CAMERA_FOLLE = /drone|overhead|aerial|bird'?s[- ]eye|top[- ]down|360|orbit|rotat\w* around|circl\w* (around|above)|spins? around|descend\w* from|switch to a/i;
-export function cameraCalmeLtx(texte: string): string {
-  return texte
+const CAMERA_FOLLE = /drone|overhead|aerial|bird'?s[- ]eye|top[- ]down|high[- ]angle|crane|rises? (in)?to|360|orbit|rotat\w* around|circl\w* (around|above)|spins? around|descend\w* from|switch to a/i;
+// Minutage écrit pour plus long que le clip (« 8-10s: … ») : LTX y caserait tout et sauterait d'un lieu à l'autre.
+// Les morceaux qui commencent après la fin du clip sont retirés.
+function couperMinutage(texte: string, duree: number): string {
+  const marque = /(?:\*\*)?\b(\d{1,2})\s*(?:s|sec|seconds?)?\s*[-–]\s*\d{1,2}\s*(?:s|sec|seconds?)\b\s*:?(?:\*\*)?\s*:?/gi;
+  const reperes = [...texte.matchAll(marque)];
+  if (!reperes.length) return texte;
+  let sortie = texte.slice(0, reperes[0].index);
+  reperes.forEach((r, i) => {
+    const fin = i + 1 < reperes.length ? reperes[i + 1].index : texte.length;
+    if (Number(r[1]) < duree) sortie += texte.slice(r.index, fin);
+  });
+  return sortie;
+}
+
+export function cameraCalmeLtx(texte: string, duree = 6): string {
+  return couperMinutage(texte, duree)
     .split(/(?<=[.!?])\s+|\s+(?=- )|\s+(?=\*\*)/)
     .filter((phrase) => !CAMERA_FOLLE.test(phrase))
     .join(" ")
@@ -767,7 +781,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       const jobId = await lancerGeneration({
         moteur: essai.moteur,
         prompt: (essai.moteur === "ltx-720" ? `${CADRE_LTX} ` : "") + consigneVideo(
-          essai.moteur === "ltx-720" ? cameraCalmeLtx(depart.consigne) : depart.consigne,
+          essai.moteur === "ltx-720" ? cameraCalmeLtx(depart.consigne, Math.min(6, dureeBrute)) : depart.consigne,
           fiches(String(plan.image_description ?? "")),
           essai.moteur === "lipsync",
           // LTX avec voix : la personne crie pendant l'action, pas la gestuelle d'une conversation
