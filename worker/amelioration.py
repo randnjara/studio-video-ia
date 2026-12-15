@@ -110,7 +110,10 @@ def fluidifier(images, par_lot=8):
         for i in range(0, len(images) - 1, par_lot):
             a, b = images[i : min(i + par_lot, len(images) - 1)], images[i + 1 : min(i + par_lot, len(images) - 1) + 1]
             temps = torch.full((len(a), 1, 1, 1), 0.5, device=APPAREIL)
-            milieux.append(modele(a, b, temps, [8, 4, 2, 1], True, False).clamp(0, 1))
+            # Échelles grossières (scale 0,5 de Practical-RIFE) : un pied qui part en coup de pied bouge de plus de
+            # 100 pixels entre deux images ; avec [8, 4, 2, 1] le flux le perdait et la jambe devenait transparente
+            # (combat près de la cascade, 15/12/2026). [16, 8, 4, 2] garde la jambe entière.
+            milieux.append(modele(a, b, temps, [16, 8, 4, 2], True, False).clamp(0, 1))
     milieux = torch.cat(milieux)
     sortie = torch.empty((len(images) * 2 - 1, *images.shape[1:]), device=APPAREIL, dtype=images.dtype)
     sortie[0::2], sortie[1::2] = images, milieux.to(images.dtype)
