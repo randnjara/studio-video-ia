@@ -104,7 +104,7 @@ const PAROLE_TEXTE =
 
 // LTX : la caméra suit sans tourner autour, les personnes restent entières et reconnaissables, même lieu
 const CADRE_LTX =
-  "Camera: steady medium-wide shot that follows the action smoothly, no spinning, no aerial view, no sudden zoom. Both people stay fully in frame with their faces clearly recognizable, same place and lighting from start to end. One single continuous shot: no cut, no jump to another place or moment.";
+  "Camera: handheld at eye level, following the action closely and moving with it, no spinning, no aerial view. Faces stay clearly recognizable, same place and lighting from start to end. One single continuous shot: no cut, no jump to another place or moment.";
 
 // LTX : drone, vue du dessus, caméra qui tourne à 360° = image retournée, floue, visages et vêtements qui changent
 // (essai du 15/12/2026). Ces phrases de caméra sont retirées ; l'action demandée (coups, chutes, sons) reste entière.
