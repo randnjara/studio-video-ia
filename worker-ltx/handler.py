@@ -32,6 +32,8 @@ AGRANDISSEUR = f"{POIDS}/ltx-2.3-spatial-upscaler-x2-1.1.safetensors"
 IMAGES_PAR_SECONDE = 24
 # Tailles multiples de 64 (la première passe travaille à mi-taille, en blocs de 32)
 TAILLES = {
+    # 1080p par défaut depuis le 15/12/2026 : bras et jambes nets dans les combats (≈ 2,5 min pour 6 s)
+    "1080p": {"16:9": (1920, 1088), "9:16": (1088, 1920), "1:1": (1408, 1408)},
     "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960)},
     "480p": {"16:9": (832, 448), "9:16": (448, 832), "1:1": (640, 640)},
 }
@@ -147,7 +149,7 @@ def generer(entree):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
     debut = time.time()
-    tailles = TAILLES.get(entree.get("resolution"), TAILLES["720p"])
+    tailles = TAILLES.get(entree.get("resolution"), TAILLES["1080p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
     n = nombre_images(entree.get("duration", 5))
     signaler("demarrage", None, f"LTX-2.3 : {n} images {largeur}x{hauteur}", forcer=True)

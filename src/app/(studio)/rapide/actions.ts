@@ -87,7 +87,7 @@ async function poserParoles(
         seed: Math.floor(Math.random() * 2_000_000_000),
         cost_usd: (MOTEURS["ltx-720"].prix5s * (duree ?? 5)) / 5,
         moteur: "ltx-720",
-        resolution: "720p",
+        resolution: "1080p",
         created_by: auteurId,
         voice_clip_id: m.id,
         video_muette: false,

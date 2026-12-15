@@ -41,7 +41,7 @@ export const MOTEURS: Record<Moteur, { libelle: string; prix5s: number }> = {
   "eco-720": { libelle: "Économique 720p", prix5s: LOCAL ? local5s(420) : 0.12 },
   "fidele-480": { libelle: "Visage fidèle 480p (VACE)", prix5s: LOCAL ? local5s(300) : 0.08 },
   lipsync: { libelle: "Vidéo qui parle (lip-sync)", prix5s: LOCAL ? local5s(600) : 0.12 },
-  "ltx-720": { libelle: "Action + son 720p (LTX-2.3)", prix5s: local5s(200) },
+  "ltx-720": { libelle: "Action + son 1080p (LTX-2.3)", prix5s: local5s(200) },
   qualite: { libelle: "Qualité max 720p", prix5s: 0.3 },
 };
 
@@ -398,7 +398,7 @@ export async function lancerGeneration(p: {
           prompt: p.prompt,
           image_url: p.imageUrl,
           negative_prompt: mouvementFort(p.prompt) ? PROMPT_NEGATIF_ACTION : PROMPT_NEGATIF,
-          resolution: p.moteur === "ltx-720" ? "720p" : p.moteur === "eco-720" && !tropLong720(p.duree) ? "720p" : "480p",
+          resolution: p.moteur === "ltx-720" ? "1080p" : p.moteur === "eco-720" && !tropLong720(p.duree) ? "720p" : "480p",
           format: p.format,
           duration: p.duree,
           seed: p.seed,
