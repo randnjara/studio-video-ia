@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import { ICONES_GENRES } from "@/components/icones-genres";
 import {
   Camera,
   Clapperboard,
@@ -11,7 +9,6 @@ import {
   FileText,
   Gauge,
   ImageIcon,
-  Layers,
   type LucideIcon,
   Monitor,
   MonitorPlay,
@@ -31,7 +28,7 @@ import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 
 // Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
 const MODELE_MAX_MO = 500;
-import { type ChoixGenre, GENRES, type Genre, LISTE_GENRES, detecterGenre } from "@/lib/genres";
+import { type ChoixGenre, GENRES, type Genre, detecterGenre } from "@/lib/genres";
 import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
 
 // Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
@@ -108,21 +105,8 @@ function Pilule<T extends string>({
   );
 }
 
-// Cartes « Choisissez un style de vidéo » : un clic ouvre la page à part de ce style (dégradé et icône du genre)
-// Publicité et action ont leur menu à part (16/12) : la page générale ne les propose plus
-const STYLES = ["action", "drame", "publicite", "temoignage", "vlog", "explication", "histoire", "mariage", "clip"] as const satisfies readonly (typeof LISTE_GENRES)[number][];
+// Publicité et action ont leur page à part : la page générale ne les devine pas
 const A_PART = new Set<string>(["publicite", "action"]);
-const FONDS: Record<(typeof LISTE_GENRES)[number], string> = {
-  action: "from-orange-700 to-stone-900",
-  drame: "from-rose-800 to-slate-900",
-  publicite: "from-violet-700 to-indigo-950",
-  temoignage: "from-amber-600 to-stone-800",
-  vlog: "from-sky-500 to-teal-800",
-  explication: "from-blue-600 to-slate-900",
-  histoire: "from-amber-800 to-zinc-900",
-  mariage: "from-pink-400 to-rose-900",
-  clip: "from-fuchsia-600 to-purple-950",
-};
 
 // Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
 // 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
@@ -336,11 +320,9 @@ export function CreationRapide({
   const retirerModele = () => (setModele(null), setApercuModele(null), setDureeModele(0));
   const zoneTexte = useRef<HTMLTextAreaElement>(null);
   const zoneReglages = useRef<HTMLDivElement>(null);
-  const zoneStyles = useRef<HTMLElement>(null);
   const rail = [
     { Icone: ImageIcon, titre: "Photo ou vidéo de départ", agir: () => entree.current?.click(), actif: true },
     { Icone: FileText, titre: "Scénario", agir: () => zoneTexte.current?.focus() },
-    ...(specialite ? [] : [{ Icone: Layers, titre: "Styles de vidéo", agir: () => zoneStyles.current?.scrollIntoView({ behavior: "smooth", block: "center" }) }]),
     { Icone: Settings, titre: "Paramètres", agir: () => zoneReglages.current?.scrollIntoView({ behavior: "smooth", block: "center" }) },
   ];
 
@@ -642,35 +624,6 @@ export function CreationRapide({
           </details>
         )}
       </div>
-      {!specialite && (
-      <section ref={zoneStyles} className="flex flex-col gap-3">
-        <h2 className="flex items-center gap-2 text-xl font-bold">
-          <Sparkles className="size-6 text-accent" aria-hidden /> Choisissez un style de vidéo
-        </h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-9">
-          {STYLES.map((g) => {
-            return (
-              <Link
-                key={g}
-                href={`/creer/${g}`}
-                className="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-ligne text-left transition hover:border-accent"
-                title={`Ouvrir ${GENRES[g].libelle}`}
-              >
-                <span className={`absolute inset-0 bg-gradient-to-br ${FONDS[g]}`} aria-hidden />
-                <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" aria-hidden />
-                <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 p-2.5 text-sm leading-tight font-semibold text-white">
-                  {(() => {
-                    const IconeStyle = ICONES_GENRES[g];
-                    return <IconeStyle aria-hidden className="size-5 shrink-0" />;
-                  })()}
-                  {GENRES[g].libelle}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-      )}
     </div>
   );
 }
