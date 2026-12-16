@@ -27,6 +27,21 @@ from progression import commencer, signaler
 
 POIDS = os.environ.get("LTX_POIDS", "/hf/ltx-2.3")
 MODELE = f"{POIDS}/ltx-2.3-22b-distilled-1.1.safetensors"
+# Fianarana an'alina (LoRA « mouvement » : ady, dihy, fandehanana…) : ampiasaina raha misy ilay rakitra.
+# Ny hery dia vakiana ao amin'ny force.txt isaky ny video (ovaina tsy mila mamerina mandefa ; 0 = tsy ampiasaina).
+LORA = f"{POIDS}/lora/mouvement_v1.safetensors"
+LORA_FORCE = f"{POIDS}/lora/force.txt"
+
+
+def lora_args():
+    try:
+        force = float(open(LORA_FORCE).read().strip() or 0)
+    except (OSError, ValueError):
+        force = 0.0
+    if force <= 0 or not os.path.isfile(LORA):
+        return []
+    print(f"LoRA mouvement_v1, force {force}", flush=True)
+    return ["--lora", LORA, str(force)]
 GEMMA = f"{POIDS}/gemma-3-12b-it"
 AGRANDISSEUR = f"{POIDS}/ltx-2.3-spatial-upscaler-x2-1.1.safetensors"
 IMAGES_PAR_SECONDE = 24
@@ -169,7 +184,7 @@ def generer(entree):
             "--seed", str(int(entree.get("seed", 0)) % 2**31),
             "--prompt", str(entree["prompt"])[:4000],
             "--output-path", sortie,
-        ]
+        ] + lora_args()
         journal = []
         with subprocess.Popen(commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
             for ligne in p.stdout:
