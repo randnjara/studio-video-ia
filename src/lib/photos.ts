@@ -97,6 +97,8 @@ export function promptPhoto(
       ),
     p.style.trim() ? `Film style: ${p.style.trim()}.` : "",
     "One single natural photographic moment that can be the first frame of a five-second video. Full-frame image filling the whole format: no collage, no storyboard sheet, no grid, no split screen, no blurred side bars, no border, no added text, no caption, no extra logo, no watermark (only the product's own label if a product is shown).",
+    // Pub du 16/12 : cheveux collés au bord haut de la photo, la tête sortait du cadre dès que la personne bougeait
+    "Framing: every person's whole head and hair are inside the frame with clear space above the head (about one tenth of the image height); never crop the top of the head.",
     "Natural anatomy: exactly two arms and two hands, five fingers per hand, realistic contact with objects. Cinematic lighting, realistic depth of field, natural skin texture.",
     // Plan 5 du Projet Mama : soleil couchant derrière elle, visage sombre et silhouette à contre-jour à chaque essai
     "The person's face and body are always clearly and softly lit from the front (soft fill light), bright and readable: never a dark backlit silhouette, even with the sun behind.",
