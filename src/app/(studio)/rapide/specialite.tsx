@@ -1,3 +1,4 @@
+import { ICONES_GENRES } from "@/components/icones-genres";
 import { GENRES } from "@/lib/genres";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
@@ -10,7 +11,8 @@ const SOUS_TITRES: Partial<Record<Specialite, string>> = {
 };
 
 export async function PageSpecialite({ specialite }: { specialite: Specialite }) {
-  const titre = `${GENRES[specialite].icone} ${GENRES[specialite].libelle}`;
+  const titre = GENRES[specialite].libelle;
+  const Icone = ICONES_GENRES[specialite];
   const sousTitre = SOUS_TITRES[specialite] ?? "Une photo et un texte : le studio fait la vidéo dans ce style.";
   const { supabase } = await requireProfile();
   const [{ data: voix }, lipsync, { data: episodes }] = await Promise.all([
@@ -23,7 +25,12 @@ export async function PageSpecialite({ specialite }: { specialite: Specialite })
   return (
     <div className="flex flex-col gap-6">
       <div className="text-center">
-        <h1 className="text-3xl font-bold tracking-tight md:text-[2.4rem]">{titre}</h1>
+        <h1 className="flex items-center justify-center gap-3 text-3xl font-bold tracking-tight md:text-[2.4rem]">
+          <span className="degrade flex size-11 items-center justify-center rounded-2xl" aria-hidden>
+            <Icone className="size-6" />
+          </span>
+          {titre}
+        </h1>
         <p className="mt-2 text-lg text-encre/80">{sousTitre}</p>
       </div>
       <CreationRapide

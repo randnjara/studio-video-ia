@@ -14,7 +14,7 @@ export default async function StudioLayout({ children }: { children: React.React
   const entrees: Entree[] = [
     { href: "/rapide", libelle: "Accueil", icone: "accueil" },
     // Un menu par style de vidéo (publicité, action, drame…), regroupés sous « Créer »
-    ...LISTE_GENRES.map((g): Entree => ({ href: `/creer/${g}`, libelle: GENRES[g].libelle, icone: "creer", emoji: GENRES[g].icone, groupe: "Créer une vidéo" })),
+    ...LISTE_GENRES.map((g): Entree => ({ href: `/creer/${g}`, libelle: GENRES[g].libelle, icone: "creer", style: g, groupe: "Créer une vidéo" })),
     { href: "/rapide?mode=projet", libelle: "Nouveau projet", icone: "creer" },
     { href: "/", libelle: "Projets", icone: "projets" },
     { href: "/voix", libelle: "Voix IA", icone: "voix" },

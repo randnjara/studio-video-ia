@@ -2,10 +2,12 @@
 
 import { AudioLines, Clapperboard, Folder, History, House, type LucideIcon, Megaphone, Mic, Swords, UserRound, Users } from "lucide-react";
 import Link from "next/link";
+import { ICONES_GENRES } from "@/components/icones-genres";
+import type { Genre } from "@/lib/genres";
 import { usePathname, useSearchParams } from "next/navigation";
 
-// emoji : affiché à la place de l'icône ; groupe : titre affiché avant la première entrée du groupe (entrées plus petites)
-export type Entree = { href: string; libelle: string; icone: keyof typeof ICONES; emoji?: string; groupe?: string };
+// style : icône du style de vidéo à la place de l'icône ; groupe : titre affiché avant la première entrée du groupe
+export type Entree = { href: string; libelle: string; icone: keyof typeof ICONES; style?: Genre; groupe?: string };
 
 const ICONES = {
   accueil: House,
@@ -35,7 +37,7 @@ export function Navigation({ entrees }: { entrees: Entree[] }) {
     <nav className="flex gap-1 overflow-x-auto md:flex-col md:gap-1.5 md:overflow-visible">
       {entrees.map((e, i) => {
         const actif = estActif(e.href);
-        const Icone = ICONES[e.icone];
+        const Icone = e.style ? ICONES_GENRES[e.style] : ICONES[e.icone];
         const titre = e.groupe && entrees[i - 1]?.groupe !== e.groupe ? e.groupe : null;
         return (
           <div key={e.href} className="contents">
@@ -48,13 +50,7 @@ export function Navigation({ entrees }: { entrees: Entree[] }) {
                 actif ? "degrade font-semibold shadow-[0_6px_24px_-6px_var(--accent)]" : "text-encre/85 hover:bg-surface-2 hover:text-encre"
               }`}
             >
-              {e.emoji ? (
-                <span aria-hidden className="w-5 shrink-0 text-center">
-                  {e.emoji}
-                </span>
-              ) : (
-                <Icone aria-hidden className="size-5 shrink-0" strokeWidth={actif ? 2.4 : 2} />
-              )}
+              <Icone aria-hidden className={`${e.groupe ? "size-[18px]" : "size-5"} shrink-0`} strokeWidth={actif ? 2.4 : 2} />
               {e.libelle}
             </Link>
           </div>
