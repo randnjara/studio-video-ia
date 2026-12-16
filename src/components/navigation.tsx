@@ -9,6 +9,7 @@ import {
   GraduationCap,
   History,
   House,
+  ListOrdered,
   type LucideIcon,
   Megaphone,
   Mic,
@@ -68,6 +69,7 @@ const sections = (equipe: boolean): Section[] => [
   {
     titre: "Outils de production",
     entrees: [
+      { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
       { href: "/voix", libelle: "Studio d'enregistrement", Icone: Mic },
       { href: "/lipsync", libelle: "Doublage & Synchronisation", Icone: AudioLines },
     ],
@@ -131,8 +133,8 @@ export function Navigation({ equipe }: { equipe: boolean }) {
     <>
       {/* Ordinateur : sections et groupes */}
       <nav className="hidden flex-col gap-4 md:flex">
-        <Link href="/rapide?mode=projet" className="degrade flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-semibold shadow-[0_6px_24px_-6px_var(--accent)]">
-          <Plus aria-hidden className="size-5" /> Nouveau projet
+        <Link href="/rapide#creation" className="degrade flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-semibold shadow-[0_6px_24px_-6px_var(--accent)]">
+          <Plus aria-hidden className="size-5" /> Nouvelle vidéo
         </Link>
         {liste.map((s, i) => (
           <div key={s.titre ?? i} className={`flex flex-col gap-0.5 ${s.titre ? "" : "border-t border-ligne pt-3"}`}>
@@ -152,7 +154,7 @@ export function Navigation({ equipe }: { equipe: boolean }) {
       </nav>
       {/* Téléphone : une seule ligne qui défile */}
       <nav className="flex gap-1 overflow-x-auto md:hidden">
-        <Link href="/rapide?mode=projet" className={`${LIGNE} degrade`}>
+        <Link href="/rapide#creation" className={`${LIGNE} degrade`}>
           <Plus aria-hidden className="size-5" /> Nouveau
         </Link>
         {liste.flatMap((s) => s.entrees.flatMap((e) => (e.sous ? e.sous.map((x) => ({ ...x, Icone: e.Icone })) : [e]))).map((e) => (

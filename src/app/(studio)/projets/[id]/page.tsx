@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { CATEGORIES, type Categorie, lireCategorie } from "@/lib/categories";
@@ -29,6 +30,9 @@ export default async function PageProjet({
   const { id } = await params;
   const sp = await searchParams;
   const supabase = await getClient();
+  // Vidéo faite par la création (pas étape par étape) : on montre directement ses vidéos
+  const { data: sorte } = await supabase.from("projects").select("categorie").eq("id", id).maybeSingle();
+  if (sorte?.categorie === "clip") redirect(`/projets/${id}/clips`);
 
   const [
     { profile },

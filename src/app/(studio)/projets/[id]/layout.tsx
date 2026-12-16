@@ -20,7 +20,7 @@ export default async function CadreProjet({
     requireProfile(),
     supabase
       .from("projects")
-      .select("id, title, client_name, aspect_ratio, status")
+      .select("id, title, client_name, aspect_ratio, status, categorie")
       .eq("id", id)
       .is("deleted_at", null)
       .maybeSingle(),
@@ -101,7 +101,8 @@ export default async function CadreProjet({
           </span>
         </div>
       </div>
-      <EtapesProjet etapes={etapes} />
+      {/* Étapes seulement pour les projets « étape par étape » ; une vidéo de la création n'en a pas */}
+      {projet.categorie !== "clip" && <EtapesProjet etapes={etapes} />}
       {children}
     </div>
   );
