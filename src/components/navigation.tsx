@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, Clapperboard, Folder, History, House, type LucideIcon, Mic, UserRound, Users } from "lucide-react";
+import { AudioLines, Clapperboard, Folder, History, House, type LucideIcon, Megaphone, Mic, Swords, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
@@ -12,6 +12,8 @@ const ICONES = {
   projets: Folder,
   voix: Mic,
   lipsync: AudioLines,
+  publicite: Megaphone,
+  film: Swords,
   historique: History,
   equipe: Users,
   compte: UserRound,

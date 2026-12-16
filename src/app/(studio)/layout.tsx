@@ -14,6 +14,8 @@ export default async function StudioLayout({ children }: { children: React.React
     { href: "/rapide", libelle: "Accueil", icone: "accueil" },
     { href: "/rapide?mode=projet", libelle: "Nouveau projet", icone: "creer" },
     { href: "/", libelle: "Projets", icone: "projets" },
+    { href: "/publicite", libelle: "Publicité", icone: "publicite" },
+    { href: "/film", libelle: "Film / Action", icone: "film" },
     { href: "/voix", libelle: "Voix IA", icone: "voix" },
     { href: "/lipsync", libelle: "Lip-sync", icone: "lipsync" },
     { href: "/historique", libelle: "Historique", icone: "historique" },
