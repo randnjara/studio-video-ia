@@ -8,9 +8,13 @@ Le site appelle exactement les mêmes chemins que chez RunPod :
   GET  /v2/{serveur}/health                                    -> {jobs: {inQueue, inProgress}, workers: {...}}
 protégés par « Authorization: Bearer <GPU_LOCAL_TOKEN> ».
 
-Une seule carte graphique : une seule file d'attente globale, un travail à la fois, un seul conteneur en mémoire.
-Quand le travail suivant demande une autre image Docker, le conteneur en cours est arrêté avant de lancer l'autre ;
-il reste chaud quelques minutes après le dernier travail pour enchaîner un lot sans recharger les modèles.
+Une seule carte graphique, deux places (16/12) :
+- une place « lourde » (vidéo, photo, lip-sync, LongCat, LTX) : un conteneur, un travail à la fois ;
+- une place « légère » (voix, musique) : un petit conteneur qui tourne À CÔTÉ du lourd quand la place mesurée sur la
+  carte le permet (pics notés dans vram-pics.json) ; sinon ils passent l'un après l'autre, comme avant.
+Les travaux du moteur déjà chargé passent d'abord (par lots), tant qu'un travail d'un autre moteur n'attend pas depuis
+plus de LOT_MAX_MIN minutes : moins de rechargements de modèles (plusieurs minutes chacun).
+Un conteneur reste chaud quelques minutes après son dernier travail pour enchaîner sans recharger les modèles.
 
 Côté conteneur, hote_local.py demande les travaux à la passerelle (chemins /interne/...), envoie la progression et le
 résultat. L'état des travaux est gardé dans SQLite : il survit à un redémarrage du PC.
@@ -92,6 +96,14 @@ DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worke
 # Mémoire maximale d'un conteneur : LongCat a pris jusqu'à 25 Go du PC pendant son chargement, et la base du studio
 # (même Docker) ne répondait plus. Plafonné, il s'arrête au lieu de bloquer les comptes et le site.
 MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g")}
+
+# Place légère : la voix et la musique (quelques Go) n'arrêtent plus le gros moteur chargé (LTX arrêté pour 37 s de
+# musique puis rechargé pendant plusieurs minutes, 16/12) : elles tournent à côté s'il reste la place, mesurée.
+GROUPES_LEGERS = {g.strip() for g in os.environ.get("GROUPES_LEGERS", "voix,musique").split(",") if g.strip()}
+LOT_MAX_MS = int(float(os.environ.get("LOT_MAX_MIN", "20")) * 60_000)
+MARGE_GO = float(os.environ.get("MARGE_VRAM_GO", "2"))
+# Pic de mémoire de la carte encore jamais mesuré : on suppose le pire (lourd = toute la carte, donc pas côte à côte)
+PIC_INCONNU_GO = {"lourd": float(os.environ.get("PIC_LOURD_INCONNU_GO", "46")), "leger": float(os.environ.get("PIC_LEGER_INCONNU_GO", "12"))}
 
 
 def montages_code(groupe):
@@ -289,9 +301,10 @@ def lmstudio_reprise():
 # ---------------------------------------------------------------- conteneurs
 
 class Conteneurs:
-    """Un seul conteneur à la fois sur la carte. Rien n'est lancé en mode simulation (tests)."""
+    """Un conteneur à la fois sur une place de la carte. Rien n'est lancé en mode simulation (tests)."""
 
-    def __init__(self):
+    def __init__(self, place):
+        self.place = place
         self.groupe = None
         self.nom = None
         self.dernier_travail = time.time()
@@ -321,7 +334,7 @@ class Conteneurs:
         lieu d'être recréé au travail suivant (le modèle resterait à recharger, plusieurs minutes)."""
         if SIMULATION:
             return
-        for groupe in GROUPES:
+        for groupe in [g for g in GROUPES if place(g) == self.place]:
             nom = f"serveur-local-{groupe}"
             r = self.docker("inspect", "-f", "{{.State.Running}}", nom)
             if r.returncode == 0 and r.stdout.strip() == "true":
@@ -361,11 +374,17 @@ class Conteneurs:
         journal.info(f"Conteneur {groupe} lancé ({GROUPES[groupe]})")
 
 
-CONTENEURS = Conteneurs()
+CONTENEURS = Conteneurs("lourd")  # vidéo, photo, lip-sync…
+LEGER = Conteneurs("leger")  # voix, musique : à côté du lourd quand la place le permet
+
+
+def conteneur_de(groupe):
+    return LEGER if place(groupe) == "leger" else CONTENEURS
 
 
 def orchestrateur():
     """Toutes les 2 s : délais (ttl, executionTimeout), choix du conteneur pour le prochain travail, mise en veille."""
+    dernier_releve = 0
     while True:
         try:
             with VERROU, closing(connexion()) as c, c:
@@ -379,25 +398,44 @@ def orchestrateur():
                         c.execute("UPDATE travaux SET statut='TIMED_OUT', erreur=?, fin_ms=? WHERE id=?",
                                   ("Calcul trop long (executionTimeout)", t_ms, t["id"]))
                         journal.info(f"Travail {t['id']} coupé (executionTimeout)")
-                        CONTENEURS.arreter("calcul trop long")
-                en_cours = c.execute("SELECT groupe FROM travaux WHERE statut='IN_PROGRESS' LIMIT 1").fetchone()
-                suivant = c.execute("SELECT groupe FROM travaux WHERE statut='IN_QUEUE' ORDER BY cree_ms LIMIT 1").fetchone()
-            if en_cours:
-                CONTENEURS.dernier_travail = time.time()
-            elif suivant:
-                try:
-                    CONTENEURS.demarrer(suivant["groupe"])
-                except RuntimeError:
-                    time.sleep(30)
-            elif CONTENEURS.groupe and time.time() - CONTENEURS.dernier_travail > GARDER_CHAUD_S:
-                CONTENEURS.arreter("aucun travail depuis quelques minutes")
+                        conteneur_de(t["groupe"]).arreter("calcul trop long")
+                (va_lourd, va_leger), cours, lourds, legers = tours(c, t_ms)
+            maintenant = time.time()
+            if "lourd" in cours:
+                CONTENEURS.dernier_travail = maintenant
+            if "leger" in cours:
+                LEGER.dernier_travail = maintenant
+            # Pic de mémoire du moteur lourd seul sur la carte (IA texte en pause) : sert à savoir ce qui tient à côté
+            if "lourd" in cours and CONTENEURS.groupe and not LEGER.groupe and maintenant - dernier_releve > 6 and not SIMULATION:
+                dernier_releve = maintenant
+                noter_pic(CONTENEURS.groupe, nvidia("memory.used"))
+            if va_lourd and not (CONTENEURS.groupe == va_lourd and CONTENEURS.en_marche()):
+                if LEGER.groupe and "leger" not in cours and not ensemble_possible(va_lourd, {LEGER.groupe}):
+                    LEGER.arreter(f"place pour {va_lourd}")
+                if not LEGER.groupe or ensemble_possible(va_lourd, {LEGER.groupe}):
+                    try:
+                        CONTENEURS.demarrer(va_lourd)
+                    except RuntimeError:
+                        time.sleep(30)
+            if va_leger and not (LEGER.groupe == va_leger and LEGER.en_marche()):
+                if CONTENEURS.groupe and "lourd" not in cours and not ensemble_possible(CONTENEURS.groupe, {va_leger}):
+                    CONTENEURS.arreter(f"place pour {va_leger}")
+                if not CONTENEURS.groupe or ensemble_possible(CONTENEURS.groupe, {va_leger}):
+                    try:
+                        LEGER.demarrer(va_leger)
+                    except RuntimeError:
+                        time.sleep(30)
+            for cont, file in ((CONTENEURS, lourds), (LEGER, legers)):
+                if not cont.groupe or cont.place in cours:
+                    continue
+                if not any(g == cont.groupe for g, _ in file) and maintenant - cont.dernier_travail > GARDER_CHAUD_S:
+                    cont.arreter("aucun travail depuis quelques minutes")
+                elif not cont.en_marche():
+                    journal.warning(f"Le conteneur {cont.groupe} s'est arrêté tout seul")
+                    cont.groupe, cont.nom = None, None
+            if not CONTENEURS.groupe and not lourds and os.path.isfile(FICHIER_PAUSE):
+                # Carte rendue (ou passerelle relancée pendant une pause) : l'IA texte revient
                 lmstudio_reprise()
-            elif not CONTENEURS.groupe and os.path.isfile(FICHIER_PAUSE):
-                # Passerelle relancée pendant une pause, ou conteneur arrêté autrement : la carte est libre
-                lmstudio_reprise()
-            elif CONTENEURS.groupe and not CONTENEURS.en_marche():
-                journal.warning(f"Le conteneur {CONTENEURS.groupe} s'est arrêté tout seul")
-                CONTENEURS.groupe, CONTENEURS.nom = None, None
         except Exception as e:
             journal.exception(f"Orchestrateur : {e}")
         time.sleep(2)
@@ -492,7 +530,7 @@ def annuler(serveur: str, id_: str):
             journal.info(f"Travail {id_} annulé")
             if t["statut"] == "IN_PROGRESS":
                 # Le calcul en cours ne s'arrête qu'avec son conteneur
-                CONTENEURS.arreter("annulation du travail en cours")
+                conteneur_de(t["groupe"]).arreter("annulation du travail en cours")
     return {"id": id_, "status": "CANCELLED"}
 
 
@@ -512,7 +550,7 @@ def sante(serveur: str):
     with closing(connexion()) as c:
         file = c.execute("SELECT COUNT(*) FROM travaux WHERE serveur=? AND statut='IN_QUEUE'", (serveur,)).fetchone()[0]
         cours = c.execute("SELECT COUNT(*) FROM travaux WHERE serveur=? AND statut='IN_PROGRESS'", (serveur,)).fetchone()[0]
-    chaud = CONTENEURS.groupe == conf["groupe"]
+    chaud = conteneur_de(conf["groupe"]).groupe == conf["groupe"]
     return {
         "jobs": {"inQueue": file, "inProgress": cours},
         "workers": {"idle": int(chaud and not cours), "initializing": 0, "ready": int(chaud and not cours),
@@ -525,14 +563,20 @@ def sante(serveur: str):
 @app.get("/interne/travail", dependencies=[Depends(autorise)])
 def prochain_travail(groupe: str):
     """Donne le plus ancien travail en file du groupe, seulement si c'est bien son tour sur la carte."""
+    cont = conteneur_de(groupe)
+    autre = LEGER if cont is CONTENEURS else CONTENEURS
     with VERROU, closing(connexion()) as c, c:
-        if c.execute("SELECT 1 FROM travaux WHERE statut='IN_PROGRESS' LIMIT 1").fetchone():
+        (va_lourd, va_leger), _, _, _ = tours(c, maintenant_ms())
+        if groupe not in (va_lourd, va_leger) or cont.groupe != groupe:
             return Response(status_code=204)
-        t = c.execute("SELECT * FROM travaux WHERE statut='IN_QUEUE' ORDER BY cree_ms LIMIT 1").fetchone()
-        if not t or t["groupe"] != groupe:
+        # L'autre place garde un moteur qui ne tient pas à côté : il sera arrêté par l'orchestrateur, on attend
+        if autre.groupe and not ensemble_possible(*((groupe, {autre.groupe}) if cont is CONTENEURS else (autre.groupe, {groupe}))):
+            return Response(status_code=204)
+        t = c.execute("SELECT * FROM travaux WHERE statut='IN_QUEUE' AND groupe=? ORDER BY cree_ms LIMIT 1", (groupe,)).fetchone()
+        if not t:
             return Response(status_code=204)
         c.execute("UPDATE travaux SET statut='IN_PROGRESS', debut_ms=?, essais=essais+1 WHERE id=?", (maintenant_ms(), t["id"]))
-    CONTENEURS.dernier_travail = time.time()
+    cont.dernier_travail = time.time()
     journal.info(f"Travail {t['id']} confié au conteneur {groupe}")
     return {"id": t["id"], "input": json.loads(t["entree"])}
 
@@ -549,7 +593,9 @@ async def progression(id_: str, requete: Request):
 async def resultat(id_: str, requete: Request):
     corps = await requete.json()
     with VERROU, closing(connexion()) as c, c:
-        t = c.execute("SELECT statut FROM travaux WHERE id=?", (id_,)).fetchone()
+        t = c.execute("SELECT statut, groupe FROM travaux WHERE id=?", (id_,)).fetchone()
+        if t and corps.get("vram_go"):
+            noter_pic(t["groupe"], corps["vram_go"])
         if not t or t["statut"] != "IN_PROGRESS":
             return {"ok": False, "raison": "travail annulé ou expiré"}
         if "erreur_hote" in corps:
@@ -559,7 +605,8 @@ async def resultat(id_: str, requete: Request):
             # Comme RunPod : un échec métier du handler ({"error": …}) reste COMPLETED, l'erreur dans output
             c.execute("UPDATE travaux SET statut='COMPLETED', sortie=?, fin_ms=? WHERE id=?",
                       (json.dumps(corps.get("output")), maintenant_ms(), id_))
-    CONTENEURS.dernier_travail = time.time()
+    if t:
+        conteneur_de(t["groupe"]).dernier_travail = time.time()
     journal.info(f"Travail {id_} terminé")
     return {"ok": True}
 
@@ -735,6 +782,112 @@ def sante_simple():
     return {"ok": True}
 
 
+# ------------------------------------------------- partage de la carte (deux places, lots)
+
+def place(groupe):
+    return "leger" if groupe in GROUPES_LEGERS else "lourd"
+
+
+FICHIER_PICS = os.path.join(DOSSIER_DONNEES, "vram-pics.json")
+PICS = {}
+if os.path.isfile(FICHIER_PICS):
+    try:
+        with open(FICHIER_PICS, encoding="utf-8") as f:
+            PICS.update({k: float(v) for k, v in json.load(f).items()})
+    except Exception as e:
+        journal.warning(f"vram-pics.json illisible : {e}")
+
+
+def noter_pic(groupe, go):
+    """Garde le plus haut pic de mémoire de carte vu pour ce groupe (Go)."""
+    try:
+        go = round(float(go), 1)
+    except (TypeError, ValueError):
+        return
+    if go <= 0 or go <= PICS.get(groupe, 0) + 0.2:
+        return
+    PICS[groupe] = go
+    journal.info(f"Pic de mémoire de la carte pour {groupe} : {go} Go")
+    try:
+        with open(FICHIER_PICS, "w", encoding="utf-8") as f:
+            json.dump(PICS, f, indent=1)
+    except OSError as e:
+        journal.warning(f"vram-pics.json non écrit : {e}")
+
+
+def besoin(groupe):
+    return PICS.get(groupe) or PIC_INCONNU_GO[place(groupe)]
+
+
+def nvidia(champ):
+    """Valeur (Go) de nvidia-smi pour la carte 0, ou None."""
+    try:
+        r = subprocess.run(["nvidia-smi", f"--query-gpu={champ}", "--format=csv,noheader,nounits"], capture_output=True,
+                           text=True, timeout=15, creationflags=0x08000000 if os.name == "nt" else 0)
+        return float(r.stdout.split()[0]) / 1024 if r.returncode == 0 else None
+    except Exception:
+        return None
+
+
+_CAPACITE = []
+
+
+def capacite():
+    if not _CAPACITE:
+        _CAPACITE.append(float(os.environ.get("CAPACITE_VRAM_GO") or (None if SIMULATION else nvidia("memory.total")) or 48))
+    return _CAPACITE[0]
+
+
+def ensemble_possible(lourd, legers):
+    """Le moteur lourd et ces moteurs légers tiennent-ils ensemble sur la carte (pics mesurés + marge) ?"""
+    legers = [g for g in legers if g]
+    if not lourd or not legers:
+        return True
+    return besoin(lourd) + max(besoin(g) for g in legers) + MARGE_GO <= capacite()
+
+
+def groupe_suivant(file, charge, t_ms):
+    """file : travaux lourds en attente [(groupe, cree_ms)], du plus ancien au plus récent. Renvoie (groupe, cree_ms)
+    du prochain : le moteur déjà chargé garde la carte tant que le plus ancien travail d'un autre moteur attend depuis
+    moins de LOT_MAX_MS ; sinon, le plus ancien travail passe."""
+    if not file:
+        return None, None
+    if charge:
+        du_charge = [t for t in file if t[0] == charge]
+        autres = [t for t in file if t[0] != charge]
+        if du_charge and (not autres or t_ms - autres[0][1] < LOT_MAX_MS):
+            return du_charge[0]
+    return file[0]
+
+
+def decider(lourds, legers, cours, charge_lourd, charge_leger, t_ms):
+    """Qui peut prendre un travail maintenant : (groupe lourd ou None, groupe léger ou None).
+    lourds / legers : files [(groupe, cree_ms)] ; cours : places qui calculent ({"lourd", "leger"}) ;
+    charge_* : groupe du conteneur chargé sur chaque place (ou None)."""
+    gl, tl = groupe_suivant(lourds, charge_lourd, t_ms)
+    gL, tL = legers[0] if legers else (None, None)
+    va_lourd = gl if gl and "lourd" not in cours else None
+    va_leger = gL if gL and "leger" not in cours else None
+    # Lot en cours du moteur lourd déjà chargé : un léger qui ne tient pas à côté attend (jusqu'à LOT_MAX_MS)
+    lot = gl is not None and gl == charge_lourd and gL is not None and t_ms - tL < LOT_MAX_MS
+    if va_lourd and not ensemble_possible(gl, {charge_leger, gL}):
+        if ("leger" in cours and not ensemble_possible(gl, {charge_leger})) or (gL and not ensemble_possible(gl, {gL}) and tL < tl and not lot):
+            va_lourd = None
+    voisin = charge_lourd or gl
+    if va_leger and voisin and not ensemble_possible(voisin, {gL}):
+        if "lourd" in cours or (gl and (tl <= tL or lot)):
+            va_leger = None
+    return va_lourd, va_leger
+
+
+def tours(c, t_ms):
+    file = c.execute("SELECT groupe, cree_ms FROM travaux WHERE statut='IN_QUEUE' ORDER BY cree_ms").fetchall()
+    cours = {place(r["groupe"]) for r in c.execute("SELECT groupe FROM travaux WHERE statut='IN_PROGRESS'").fetchall()}
+    lourds = [(r["groupe"], r["cree_ms"]) for r in file if place(r["groupe"]) == "lourd"]
+    legers = [(r["groupe"], r["cree_ms"]) for r in file if place(r["groupe"]) == "leger"]
+    return decider(lourds, legers, cours, CONTENEURS.groupe, LEGER.groupe, t_ms), cours, lourds, legers
+
+
 initialiser_base()
 
 if __name__ == "__main__":
@@ -743,6 +896,7 @@ if __name__ == "__main__":
     if not JETON or len(JETON) < 32:
         raise SystemExit("GPU_LOCAL_TOKEN manquant ou trop court (32 caractères au moins) : voir passerelle.env.example")
     CONTENEURS.reprendre()
+    LEGER.reprendre()
     threading.Thread(target=orchestrateur, daemon=True).start()
     if STUDIO_URL.lower() != "aucun":
         threading.Thread(target=pilote_file, daemon=True).start()

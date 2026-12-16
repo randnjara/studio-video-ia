@@ -52,6 +52,18 @@ import handler  # noqa: E402
 
 print(f"Hôte local prêt (groupe {GROUPE}, handler chargé en {time.time() - debut:.0f} s)", flush=True)
 
+def pic_vram():
+    """Pic de mémoire de la carte pris par ce conteneur (Go, + contexte CUDA) : la passerelle s'en sert pour savoir
+    quels moteurs tiennent ensemble sur la carte."""
+    torch = sys.modules.get("torch")
+    try:
+        if torch is not None and torch.cuda.is_available() and torch.cuda.max_memory_reserved() > 0:
+            return round(torch.cuda.max_memory_reserved() / 1e9 + 1.5, 1)
+    except Exception:
+        pass
+    return None
+
+
 while True:
     try:
         r = requests.get(f"{URL}/interne/travail", params={"groupe": GROUPE}, headers=ENTETES, timeout=30)
@@ -67,7 +79,7 @@ while True:
     debut = time.time()
     try:
         sortie = handler.handler(job)
-        envoyer(f"/interne/resultat/{job['id']}", {"output": sortie})
+        envoyer(f"/interne/resultat/{job['id']}", {"output": sortie, "vram_go": pic_vram()})
     except Exception as e:  # le handler attrape déjà ses erreurs ; ceci couvre le reste
         traceback.print_exc()
         envoyer(f"/interne/resultat/{job['id']}", {"erreur_hote": f"{type(e).__name__} : {e}"[:2000]})
