@@ -151,7 +151,12 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
       setEtape("Lancement de la vidéo…");
       const r = await lancerLipsync(projet.id, { photo, gestes, voix: voixChoisie });
       if ("erreur" in r) throw new Error(r.erreur);
-      router.push(`/projets/${projet.id}/clips?lances=1`);
+      // Pas d'étapes de projet : on reste ici, la vidéo apparaît dans « Vos vidéos lip-sync » quand elle est finie
+      setEtape(null);
+      setTexte("");
+      setGestes("");
+      choisirAudio(null);
+      router.refresh();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
       setEtape(null);

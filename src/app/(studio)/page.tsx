@@ -23,6 +23,8 @@ export default async function Accueil({
     supabase
       .from("projects")
       .select("id, title, client_name, status, aspect_ratio, workspace_id, updated_at, deleted_at, scenes(count)")
+      // Vidéos du menu « Lip-sync » : rangées et montrées sur leur propre page, pas parmi les projets
+      .not("title", "like", "Lip-sync ·%")
       .order("updated_at", { ascending: false }),
   ]);
 
