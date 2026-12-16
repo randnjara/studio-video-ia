@@ -29,7 +29,7 @@ export async function creerProjet(formData: FormData) {
   if (error || !data) redirect("/rapide?mode=projet&erreur=projet-refuse");
 
   await journaliser(supabase, profile.id, "creation", "projet", data.id, { title });
-  revalidatePath("/");
+  revalidatePath("/projets");
   redirect(`/projets/${data.id}`);
 }
 
@@ -37,16 +37,16 @@ export async function supprimerProjet(projectId: string) {
   const { supabase, profile } = await requireProfile();
   await supabase.from("projects").update({ deleted_at: new Date().toISOString() }).eq("id", projectId);
   await journaliser(supabase, profile.id, "corbeille", "projet", projectId);
-  revalidatePath("/");
-  redirect("/?supprime=1");
+  revalidatePath("/projets");
+  redirect("/projets?supprime=1");
 }
 
 export async function restaurerProjet(projectId: string) {
   const { supabase, profile } = await requireProfile();
   await supabase.from("projects").update({ deleted_at: null }).eq("id", projectId);
   await journaliser(supabase, profile.id, "restauration", "projet", projectId);
-  revalidatePath("/");
-  redirect("/?corbeille=1");
+  revalidatePath("/projets");
+  redirect("/projets?corbeille=1");
 }
 
 // Efface pour de bon les projets de la corbeille (avec leurs plans et leur historique)
@@ -54,6 +54,6 @@ export async function viderCorbeille() {
   const { supabase, profile } = await requireProfile();
   const { data } = await supabase.from("projects").delete().not("deleted_at", "is", null).select("id");
   await journaliser(supabase, profile.id, "vidage-corbeille", "projet", null, { nombre: data?.length ?? 0 });
-  revalidatePath("/");
-  redirect("/?vide=1");
+  revalidatePath("/projets");
+  redirect("/projets?vide=1");
 }

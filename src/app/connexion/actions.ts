@@ -25,7 +25,7 @@ export async function seConnecter(formData: FormData) {
     redirect("/connexion?erreur=identifiants");
   }
   await noterConnexion(compte.email, "connexion-reussie", "mot de passe");
-  redirect("/");
+  redirect("/rapide");
 }
 
 // Mot de passe oublié : lien par e-mail si la limite le permet, et dans tous les cas le responsable est prévenu

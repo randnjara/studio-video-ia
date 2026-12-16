@@ -40,7 +40,7 @@ export async function enregistrerProjet(projectId: string, formData: FormData) {
       .from("project_versions")
       .insert({ project_id: projectId, kind: "scenario", data: { scenario_text: script }, created_by: profile.id });
   revalidatePath(`/projets/${projectId}`, "layout");
-  revalidatePath("/");
+  revalidatePath("/projets");
   redirect(`/projets/${projectId}/chatgpt?infos=1`);
 }
 
@@ -48,6 +48,6 @@ export async function mettreALaCorbeille(projectId: string) {
   const { supabase, profile } = await requireProfile();
   await supabase.from("projects").update({ deleted_at: new Date().toISOString() }).eq("id", projectId);
   await journaliser(supabase, profile.id, "corbeille", "projet", projectId);
-  revalidatePath("/");
-  redirect("/?supprime=1");
+  revalidatePath("/projets");
+  redirect("/projets?supprime=1");
 }

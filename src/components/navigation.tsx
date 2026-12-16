@@ -34,7 +34,7 @@ const sections = (equipe: boolean): Section[] => [
     titre: "Espace de travail",
     entrees: [
       { href: "/rapide", libelle: "Accueil", Icone: House },
-      { href: "/", libelle: "Mes productions", Icone: Folder },
+      { href: "/projets", libelle: "Mes productions", Icone: Folder },
     ],
   },
   {
@@ -87,7 +87,7 @@ function useActif() {
   return (href: string) => {
     if (href === "/rapide") return chemin === "/rapide" && !modeProjet;
     if (href === "/rapide?mode=projet") return chemin === "/rapide" && modeProjet;
-    if (href === "/") return chemin === "/" || chemin.startsWith("/projets");
+    if (href === "/projets") return chemin.startsWith("/projets");
     return chemin === href || chemin.startsWith(`${href}/`);
   };
 }

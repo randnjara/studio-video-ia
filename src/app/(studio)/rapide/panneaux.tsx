@@ -115,7 +115,7 @@ export function VideosRecentes({ videos }: { videos: VideoRecente[] }) {
         <h2 className="flex items-center gap-2 text-xl font-bold">
           <Film className="size-6 text-accent" aria-hidden /> Projets récents
         </h2>
-        <Link href="/" className="flex items-center gap-1 font-medium text-encre/85 hover:text-accent">
+        <Link href="/projets" className="flex items-center gap-1 font-medium text-encre/85 hover:text-accent">
           Voir tout <ChevronRight className="size-4" />
         </Link>
       </div>
