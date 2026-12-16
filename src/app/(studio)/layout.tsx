@@ -1,4 +1,4 @@
-import { CircleCheck, Clapperboard, Power } from "lucide-react";
+import { CircleCheck, Power } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
@@ -20,9 +20,8 @@ export default async function StudioLayout({ children }: { children: React.React
     <div className="min-h-screen md:flex">
       <aside className="sticky top-0 z-10 flex flex-col gap-3 border-b border-ligne bg-surface/80 px-4 py-3 backdrop-blur md:h-screen md:w-72 md:shrink-0 md:gap-6 md:overflow-y-auto md:border-r md:border-b-0 md:px-5 md:py-7">
         <Link href="/rapide" className="flex items-center gap-3 px-1">
-          <span className="degrade flex size-12 shrink-0 items-center justify-center rounded-2xl shadow-[0_6px_24px_-6px_var(--accent)]">
-            <Clapperboard className="size-6" aria-hidden />
-          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/logo-studio.png" alt="" aria-hidden className="size-14 shrink-0 rounded-2xl shadow-[0_6px_24px_-6px_var(--accent)]" />
           <span className="leading-tight">
             <span className="block text-2xl font-bold tracking-wide">STUDIO</span>
             <span className="hidden text-sm text-encre/80 md:block">Production audiovisuelle</span>
