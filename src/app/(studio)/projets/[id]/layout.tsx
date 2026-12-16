@@ -79,7 +79,7 @@ export default async function CadreProjet({
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Link href="/" className="lien text-sm">
+        <Link href="/projets" className="lien text-sm">
           ← Tous les projets
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">

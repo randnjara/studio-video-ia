@@ -13,7 +13,7 @@ type Supabase = Awaited<ReturnType<typeof requireProfile>>["supabase"];
 async function retour(supabase: Supabase, projectId: string, params = "", statut = false): Promise<never> {
   if (statut) await majStatutProjet(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
-  revalidatePath("/");
+  revalidatePath("/projets");
   redirect(`/projets/${projectId}/montage${params}`);
 }
 
