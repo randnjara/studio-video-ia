@@ -4,7 +4,7 @@ import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { CONTROLES_CLIP, STATUTS_PLAN, couleurStatut } from "@/lib/libelles";
 import { ARRETE_A_LA_DEMANDE, signerLiens, suivreEssais } from "@/lib/production";
 import { modeLocal } from "@/lib/gpu-local";
-import { MOTEURS, type Moteur, endpointLipsync, estMoteur, moteurParDefaut } from "@/lib/runpod";
+import { type Moteur, endpointLipsync, estMoteur, moteurParDefaut } from "@/lib/runpod";
 import { lireEtatFile } from "@/lib/file-attente";
 import { requireProfile } from "@/lib/session";
 import { ControleFile } from "../controle-file";
@@ -246,7 +246,7 @@ export default async function PageClips({
                       className="bouton-discret px-3 py-1.5 text-sm"
                       enCours="Lancement…"
                       disabled={tourne}
-                      confirmer={`Générer un nouveau clip (${MOTEURS[prochainMoteur].libelle}) ?`}
+                      confirmer="Générer un nouveau clip ?"
                     >
                       ↻ Regénérer{prochainMoteur === "lipsync" ? " (lip-sync)" : ""}
                     </BoutonEnvoi>
@@ -300,9 +300,6 @@ export default async function PageClips({
                     <div key={t.id} className={`rounded-lg border p-3 ${choisi ? "border-succes bg-succes-doux" : "border-ligne"}`}>
                       <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
                         Vidéo {toutes.length - k}
-                        <span className="font-normal text-sourdine">
-                          · {etapes.length > 1 ? "Mouvement + bouche qui parle" : MOTEURS[moteurDe(t)].libelle}
-                        </span>
                         {choisi && <span className="pastille bg-succes text-surface">✓ Validé</span>}
                       </p>
                       {tourneIci && <AnneauPlan etapes={etapes} />}

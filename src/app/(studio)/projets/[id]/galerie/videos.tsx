@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { STATUTS_PLAN, couleurStatut } from "@/lib/libelles";
-import { MOTEURS, estMoteur } from "@/lib/runpod";
 import { regenerer, retirerValidation, supprimerClip, validerClip } from "../clips/actions";
 import { FORMULAIRE } from "./constantes";
 import { BarreSelection } from "./selection";
@@ -68,7 +67,6 @@ export function GalerieVideos({ projectId, plans, lipsync }: { projectId: string
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {plan.essais.map((e, k) => {
                 const choisi = plan.valide === e.id;
-                const moteur = estMoteur(e.moteur) ? MOTEURS[e.moteur].libelle : e.moteur;
                 return (
                   <div key={e.id} className={`flex flex-col gap-2 rounded-lg border p-2 ${choisi ? "border-succes bg-succes-doux" : "border-ligne"}`}>
                     <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
@@ -85,7 +83,6 @@ export function GalerieVideos({ projectId, plans, lipsync }: { projectId: string
                         className="h-4 w-4"
                       />
                       Essai {plan.essais.length - k}
-                      <span className="font-normal text-sourdine">· {moteur}</span>
                       {choisi && <span className="pastille bg-succes text-surface">✓ Validé</span>}
                     </p>
                     {e.video ? (
