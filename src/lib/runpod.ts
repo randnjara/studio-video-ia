@@ -424,7 +424,16 @@ export async function lancerGeneration(p: {
             : finitionsDe(p.moteur, p.finale, p.resolution),
         };
   // Notre serveur : RunPod coupe lui-même un calcul bloqué, même page fermée (le service tout prêt a ses propres limites)
-  const policy = p.moteur === "qualite" ? undefined : modeLocal() ? POLICE_VIDEO_LOCAL : POLICE_VIDEO;
+  // Vidéo qui parle sur le PC : elle dure toute la voix, sans limite (menu Lip-sync). LongCat met ~3 min par fenêtre de
+  // 3,6 s (16/12) : on lui laisse ~75 s de calcul par seconde de voix, et au moins les 2 h habituelles.
+  const policy =
+    p.moteur === "qualite"
+      ? undefined
+      : modeLocal()
+        ? p.moteur === "lipsync"
+          ? { ...POLICE_VIDEO_LOCAL, executionTimeout: Math.max(POLICE_VIDEO_LOCAL.executionTimeout, (p.duree * 75 + 30 * 60) * 1000) }
+          : POLICE_VIDEO_LOCAL
+        : POLICE_VIDEO;
   const data = await appel(p.moteur, "/run", { method: "POST", body: JSON.stringify({ input, policy }) }, p.serveur);
   return String(data.id);
 }

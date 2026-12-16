@@ -11,7 +11,6 @@ import { lancerCreation } from "@/lib/voix-serveur";
 // enregistrement au micro) = une vidéo où la personne dit cette voix. Gestes : ceux demandés, sinon le moteur les choisit.
 // Rangée dans un petit projet (catégorie « clip ») comme la création rapide, pour la retrouver, la prolonger ou la monter.
 
-const DUREE_VOIX_MAX = 60;
 // Sans consigne : la personne parle face caméra et ses gestes accompagnent naturellement les mots (voir PAROLE)
 const GESTES_AUTO = "The person talks to the camera, natural expressive gestures that follow the meaning of the words";
 
@@ -29,7 +28,8 @@ export async function lancerLipsync(projectId: string, p: { photo: string; geste
   if (p.voix.mode === "audio") {
     const { chemin, duree } = p.voix;
     if (!chemin.startsWith(`${projectId}/voix/`) || chemin.includes("..")) return { erreur: "Fichier audio refusé." };
-    if (!Number.isFinite(duree) || duree < 0.5 || duree > DUREE_VOIX_MAX + 1) return { erreur: `La voix doit durer entre 1 et ${DUREE_VOIX_MAX} secondes.` };
+    // Pas de durée maximale : la vidéo dure toute la voix
+    if (!Number.isFinite(duree) || duree < 0.5) return { erreur: "La voix est trop courte ou illisible." };
   }
 
   const { data: plan, error } = await supabase
@@ -55,7 +55,7 @@ export async function lancerLipsync(projectId: string, p: { photo: string; geste
     if (v.erreur || !v.id) return { erreur: `Voix : ${v.erreur ?? "création impossible."}` };
     creationId = v.id;
   } else {
-    const duree = Math.round(Math.min(p.voix.duree, DUREE_VOIX_MAX) * 100) / 100;
+    const duree = Math.round(p.voix.duree * 100) / 100;
     const { data: v, error: e } = await supabase
       .from("voix_creations")
       .insert({
