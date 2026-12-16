@@ -53,7 +53,9 @@ POIDS_NETTETE = os.environ.get("ESRGAN_WEIGHTS", "/app/modeles/realesr-general-x
 PART_NETTETE = float(os.environ.get("ESRGAN_MIX", "0.6"))
 TAILLES_1080 = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 ETAPES = 8
-SEGMENTS_MAX = 8  # ≈ 29 s
+# Plus de plafond (16/12) : à 8 fenêtres (≈ 29 s), une chanson de 4 min restait figée sur sa dernière image après 30 s.
+# La vidéo dure toute la voix ; LONGCAT_SEGMENTS_MAX > 0 remet une limite si besoin.
+SEGMENTS_MAX = int(os.environ.get("LONGCAT_SEGMENTS_MAX", "0")) or 10**6
 NEGATIF = (
     "Close-up, bright tones, overexposed, static, blurred details, subtitles, style, works, paintings, images, static, "
     "overall gray, worst quality, low quality, JPEG compression residue, ugly, incomplete, extra fingers, poorly drawn "
@@ -328,7 +330,13 @@ def generer(entree):
             generator=generateur, audio_emb=fenetre_voix(0), use_distill=True, **options,
         )
         images = (sortie[0] * 255).astype(np.uint8)
-        toutes = [images]
+        # Images rangées sur le disque au fil des fenêtres (une voix de 4 min = ~6 000 images, trop pour la mémoire vive
+        # plafonnée du conteneur si on les gardait toutes, puis les recopiait)
+        hauteur_c, largeur_c = images.shape[1:3]
+        toutes = np.lib.format.open_memmap(os.path.join(dossier, "images.npy"), mode="w+", dtype=np.uint8,
+                                           shape=(max(nombre, utile), hauteur_c, largeur_c, 3))
+        rangees = min(len(images), len(toutes))
+        toutes[:rangees] = images[:rangees]
         signaler("calcul", 100 / total, f"fenêtre 1/{total}", forcer=True)
         courant = [Image.fromarray(i) for i in images]
         reference = latent[:, :, :1].clone()
@@ -344,11 +352,14 @@ def generer(entree):
                 ref_latent=reference, ref_img_index=10, mask_frame_range=0, use_distill=True, **options,
             )
             nouvelles = (sortie[0] * 255).astype(np.uint8)
-            toutes.append(nouvelles[IMAGES_REPRISE:])
+            suite = nouvelles[IMAGES_REPRISE:][: len(toutes) - rangees]
+            toutes[rangees : rangees + len(suite)] = suite
+            rangees += len(suite)
             courant = [Image.fromarray(i) for i in nouvelles]
             signaler("calcul", 100 * (k + 1) / total, f"fenêtre {k + 1}/{total}", forcer=True)
             torch.cuda.empty_cache()
-        images = np.concatenate(toutes)[:nombre]
+        toutes.flush()
+        images = toutes[: min(nombre, rangees)]
 
         chemin = os.path.join(dossier, "clip.mp4")
         calcul_longcat = f"{largeur}x{hauteur}"
