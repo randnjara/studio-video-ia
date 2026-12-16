@@ -61,7 +61,6 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
   const [enregistre, setEnregistre] = useState(false);
   const [gestes, setGestes] = useState("");
   const [format, setFormat] = useState("9:16");
-  const [accord, setAccord] = useState(false);
   const [dureeVoix, setDureeVoix] = useState<number | null>(null);
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -120,7 +119,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
   }
 
   const voixPrete = mode === "texte" ? Boolean(texte.trim() && voixId) : Boolean(audio);
-  const pret = Boolean(media && voixPrete && accord && !etape && !enregistre);
+  const pret = Boolean(media && voixPrete && !etape && !enregistre);
 
   async function creer() {
     if (!pret || !media) return;
@@ -299,12 +298,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
           </span>
         </div>
       </div>
-      <label className="flex items-start gap-2 px-1 text-sm text-sourdine">
-        <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
-        La personne de la photo et la voix sont d&apos;accord pour cette vidéo.
-      </label>
       {erreur ? <p className="message-erreur">{erreur}</p> : null}
-      <p className="px-1 text-xs text-sourdine">La vidéo durera toute la voix ; sans gestes écrits, le moteur fait des gestes naturels.</p>
     </div>
   );
 }

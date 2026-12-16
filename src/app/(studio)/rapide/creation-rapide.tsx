@@ -187,7 +187,6 @@ export function CreationRapide({
   const secondesClip = Number(duree);
   // Vidéo de gestes plus longue qu'un clip : autant de clips qui s'enchaînent (12 au plus)
   const clipsDuModele = modele && dureeModele > secondesClip + 0.5 ? Math.min(SUITE_MODELE_MAX, Math.ceil((dureeModele - 0.5) / secondesClip)) : 1;
-  const [accord, setAccord] = useState(false);
   // Paroles écrites dans le prompt : quand un homme et une femme se parlent, le côté de chacun sur la photo
   const [hommeA, setHommeA] = useState<"gauche" | "droite">("gauche");
   // Nombre de vidéos enchaînées (chacune part de la dernière image de la précédente) : « auto » = l'IA décide
@@ -219,7 +218,7 @@ export function CreationRapide({
   const suffixeModele = [GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
   // Paroles repérées dans le prompt (entre guillemets) : aperçu de qui parle ; l'IA du PC fait le vrai découpage
   const { paroles } = parolesDuTexte(texte);
-  const pret = Boolean((fichier || suiteDe) && histoire && accord && !etape);
+  const pret = Boolean((fichier || suiteDe) && histoire && !etape);
 
   // Vidéo modèle (gestes recopiés, VACE) : une seule vidéo, paroles du prompt posées dessus avec la voix de qui parle
   function paroleModele() {
@@ -492,7 +491,7 @@ export function CreationRapide({
                 type="button"
                 onClick={creer}
                 disabled={!pret}
-                title={pret ? "Créer la vidéo" : "Ajoutez une photo, un texte et cochez l'accord"}
+                title={pret ? "Créer la vidéo" : "Ajoutez une photo et un texte"}
                 aria-label="Créer la vidéo"
                 className="degrade flex size-10 items-center justify-center rounded-full shadow-[0_6px_20px_-6px_var(--accent)] transition disabled:opacity-35 disabled:shadow-none"
               >
@@ -506,10 +505,6 @@ export function CreationRapide({
           <input ref={entreeModele} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
         </div>
       </div>
-      <label className="flex items-center gap-2 px-1 text-sm text-sourdine">
-        <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
-        J&apos;ai le droit d&apos;utiliser cette photo et l&apos;accord des personnes visibles.
-      </label>
       {erreur && <p className="px-1 text-sm text-alerte">{erreur}</p>}
       {paroles.length > 0 && (
         <div className="flex flex-col gap-2 rounded-xl bg-surface-2/50 p-3 text-sm">
@@ -532,37 +527,6 @@ export function CreationRapide({
           )}
         </div>
       )}
-      <details className="px-1 text-xs text-sourdine">
-        <summary className="cursor-pointer">Comment le studio fait la vidéo</summary>
-        <div className="mt-2 flex flex-col gap-2">
-          <p>
-            Un seul texte suffit : l&apos;IA du PC choisit {longueur === "auto" ? "le nombre de vidéos" : `${longueur} vidéo${longueur === "1" ? "" : "s"}`} de{" "}
-            {secondesClip} s, écrit les gestes de chacune et répartit les paroles. Chaque vidéo part de la dernière image de la
-            précédente, sans coupure ; les voix (homme ou femme) et les bouches (lip-sync) sont faites d&apos;office. Les vidéos
-            se font l&apos;une après l&apos;autre (≈ {tempsEstime(qualite, secondesClip, vitesse, false)} chacune
-            {paroles.length ? ", plus quelques minutes pour les paroles" : ""}).
-            {suiteDe ? " Épisode suivant : il part de la dernière image de l'épisode choisi." : ""}
-          </p>
-          <p>Référence : ajoutez la photo du lieu (gardé tel quel) et celle d&apos;un produit à montrer.</p>
-          {modele && (
-            <p>
-              Contrôle du mouvement : les personnes de la photo refont tous les gestes de la vidéo modèle
-              {clipsDuModele > 1
-                ? ` (${Math.round(dureeModele)} s → ${clipsDuModele} clips de ${secondesClip} s qui s'enchaînent${dureeModele > SUITE_MODELE_MAX * secondesClip ? `, les ${SUITE_MODELE_MAX * secondesClip} premières secondes` : ""})`
-                : ` (les ${secondesClip} premières secondes)`}{" "}
-              (moteur Visage fidèle, 480p). Filmez-la au téléphone, cadrée comme la photo, corps entiers visibles.
-            </p>
-          )}
-          {secondesClip > 5 && <p>Vidéo de {secondesClip} s en une seule prise : calcul environ {secondesClip === 8 ? "2" : "3"} fois plus long qu&apos;une vidéo de 5 s.</p>}
-          {vitesse === "max" && <p>Mouvement max : 20 étapes au lieu de 4, environ 6 fois plus long.</p>}
-          {vitesse === "auto" && !modele && (
-            <p>Auto : images et son par LTX-2.3, paroles et bouches par LongCat ; Wan prend le relais si besoin.</p>
-          )}
-          {qualite === "1080" && <p>1080P : le clip est fait en 720p puis agrandi et affiné (Real-ESRGAN).</p>}
-          {(genreVu === "action" || genreVu === "clip") && <p>Pour un combat, une photo où les deux corps sont entiers donne le meilleur résultat.</p>}
-          {prompt && <p>Texte envoyé au modèle : {prompt}</p>}
-        </div>
-      </details>
     </div>
   );
 }
