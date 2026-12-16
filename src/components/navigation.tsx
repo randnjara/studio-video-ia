@@ -166,23 +166,10 @@ export function Navigation({ equipe }: { equipe: boolean }) {
   );
 }
 
-// Barre du haut : accès rapides et compte
+// Barre du haut : le compte seulement (les pages sont dans le menu de gauche)
 export function BarreHaut({ initiale, nom }: { initiale: string; nom: string }) {
-  const actif = useActif();
-  const onglets = [
-    { href: "/rapide", libelle: "Accueil", Icone: House },
-    { href: "/", libelle: "Projets", Icone: Folder },
-    { href: "/historique", libelle: "Historique", Icone: History },
-  ];
   return (
-    <div className="mb-6 hidden items-center justify-between gap-4 border-b border-ligne pb-4 md:flex">
-      <div className="flex items-center gap-2">
-        {onglets.map((o) => (
-          <Link key={o.href} href={o.href} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-[15px] font-medium transition ${actif(o.href) ? ACTIF : REPOS}`}>
-            <o.Icone aria-hidden className="size-5" /> {o.libelle}
-          </Link>
-        ))}
-      </div>
+    <div className="mb-4 hidden justify-end md:flex">
       <Link href="/compte" className="flex items-center gap-3 rounded-full py-1 pr-1 pl-3 text-[15px] font-medium text-encre/85 hover:bg-surface-2" title="Préférences">
         {nom}
         <span className="degrade flex size-10 items-center justify-center rounded-full text-base font-bold">{initiale}</span>
