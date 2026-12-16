@@ -3,7 +3,6 @@ import type { EspaceListe } from "@/components/liste-projets";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type VoixRapide } from "./creation-rapide";
-import { ArrowRight } from "lucide-react";
 
 const ERREURS: Record<string, string> = {
   "projet-incomplet": "Donnez un titre au projet et choisissez un espace.",
@@ -47,18 +46,19 @@ export default async function PageRapide({
       {!enProjet && (
         <>
           {/* Bannière */}
-          <section className="relative overflow-hidden rounded-3xl border border-ligne bg-[#120c26] text-white">
-            {/* L'image remplit toute la bannière : coucher de soleil large, cameraman à droite */}
-            <img src="/images/banniere-studio-large.jpg" alt="" aria-hidden className="absolute inset-0 size-full object-cover object-right" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#120c26]/80 via-[#120c26]/30 to-transparent" aria-hidden />
-            <div className="relative flex max-w-xl flex-col items-start gap-4 p-7 md:p-10">
-              <span className="rounded-full border border-white/40 bg-white/10 px-3 py-1 text-sm font-semibold tracking-wide">STUDIO</span>
-              <h1 className="text-3xl leading-tight font-bold md:text-[2.6rem]">Créez vos productions à la demande</h1>
-              <p className="text-lg text-white/85">Films • Publicités • Événements • Clips • Tutoriels • et plus…</p>
-              <a href="#creation" className="degrade mt-1 flex items-center gap-2 rounded-full px-6 py-3 text-lg font-semibold shadow-[0_6px_24px_-6px_var(--accent)]">
-                Démarrer un projet <ArrowRight className="size-5" aria-hidden />
-              </a>
-            </div>
+          <section className="relative overflow-hidden rounded-3xl bg-[#120c26]">
+            {/* Bannière fournie (texte compris) ; le bouton dessiné dessus est rendu cliquable */}
+            <img
+              src="/images/banniere-accueil.jpg"
+              alt="Studio — Créez vos productions à la demande. Des vidéos, films et contenus créatifs, selon vos idées et vos besoins."
+              className="block h-auto w-full"
+            />
+            <a
+              href="#creation"
+              aria-label="Démarrer un projet"
+              className="absolute rounded-full focus-visible:ring-2 focus-visible:ring-white"
+              style={{ left: "2.8%", top: "73%", width: "20.8%", height: "18.5%" }}
+            />
           </section>
           <h2 id="creation" className="scroll-mt-6 text-2xl font-bold">Création libre</h2>
         </>
