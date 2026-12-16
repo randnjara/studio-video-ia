@@ -148,6 +148,12 @@ export const PROMPT_NEGATIF_ACTION =
 export const PROMPT_NEGATIF =
   "blurry, distorted, text, watermark, deformed face, deformed hands, extra fingers, static frame, oversaturated, low quality, morphing face, shifting facial features, changing hair colour, younger face, flickering, jitter, sudden movements, fast hand movements, motion blur, blurry hands";
 
+// Vidéos qui parlent (pub du 16/12) : chaque plan part de la dernière image du précédent, et la caméra s'avançait un peu à
+// chaque plan : la tête montait jusqu'à sortir du cadre. Cadre fixe, tête entière avec de l'air au-dessus.
+export const CADRE_PAROLE =
+  "Locked-off static camera with the exact same framing from the first to the last frame: no zoom in, no push in, no tilt. The whole head and hair always stay fully inside the frame, with clear space above the head.";
+const NEGATIF_PAROLE = `${PROMPT_NEGATIF}, head cut off, cropped head, top of the head out of frame, forehead cut by the frame edge, camera zoom in, camera push in, camera tilting down`;
+
 // Limites données à RunPod avec chaque travail, qui s'appliquent même si personne n'a la page ouverte :
 // « executionTimeout » coupe un calcul commencé qui ne finit pas, « ttl » abandonne un travail resté trop longtemps
 // chez RunPod (file comprise). Une vidéo d'un lot peut attendre son tour longtemps, d'où un ttl large.
@@ -359,7 +365,7 @@ export async function lancerGeneration(p: {
     p.moteur === "lipsync"
       ? {
           mode: "lipsync",
-          prompt: p.prompt,
+          prompt: `${p.prompt.trim()} ${CADRE_PAROLE}`,
           image_url: p.imageUrl,
           audio_url: p.audioUrl,
           ...(p.sourceVideoUrl ? { source_video_url: p.sourceVideoUrl } : {}),
@@ -369,7 +375,7 @@ export async function lancerGeneration(p: {
           ...(p.parties?.length ? { parties: p.parties } : {}),
           ...(p.garderDureeSource && p.sourceVideoUrl ? { garder_duree_source: true } : {}),
           ...(lipsyncHaut && p.sourceVideoUrl ? { bouche_seule: true } : {}),
-          negative_prompt: PROMPT_NEGATIF,
+          negative_prompt: NEGATIF_PAROLE,
           // InfiniteTalk toujours en 480p : en 720p, il manquait de mémoire (« CUDA out of memory »). En 720p / 1080p,
           // seule sa bouche est posée sur le clip (bouche_seule), qui garde sa résolution.
           resolution: "480p",
