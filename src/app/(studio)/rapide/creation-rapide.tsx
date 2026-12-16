@@ -108,7 +108,9 @@ function Pilule<T extends string>({
 }
 
 // Cartes « Choisissez un style de vidéo » : un clic choisit le genre (dégradé et icône du genre)
-const STYLES = ["action", "drame", "publicite", "temoignage", "vlog", "explication", "histoire", "mariage", "clip"] as const satisfies readonly (typeof LISTE_GENRES)[number][];
+// Publicité et action ont leur menu à part (16/12) : la page générale ne les propose plus
+const STYLES = ["drame", "temoignage", "vlog", "explication", "histoire", "mariage", "clip"] as const satisfies readonly (typeof LISTE_GENRES)[number][];
+const A_PART = new Set<string>(["publicite", "action"]);
 const FONDS: Record<(typeof LISTE_GENRES)[number], string> = {
   action: "from-orange-700 to-stone-900",
   drame: "from-rose-800 to-slate-900",
@@ -139,14 +141,25 @@ export type VoixRapide = { id: string; nom: string; langue: string; genre: "femm
 // Paroles : environ 2,5 mots par seconde ; au-delà de 5 s, la vidéo est ralentie pour suivre la voix
 const MOTS_PAR_SECONDE = 2.5;
 
+// Menus à part (Publicité, Film / Action) : le même formulaire, genre fixé, sans les styles des autres genres
+export type Specialite = "publicite" | "action";
+
+const TEXTE_VIDE: Record<Specialite | "libre", string> = {
+  libre: "Décrivez le contenu que vous souhaitez créer avec Studio Vidéo IA.",
+  publicite: "Décrivez la publicité : ce que fait la personne avec le produit, l'ambiance, ce qu'elle dit entre guillemets…",
+  action: "Racontez la scène d'action : qui se bat ou poursuit qui, où, comment ça se termine…",
+};
+
 export function CreationRapide({
   voix,
   lipsync,
   episodes = [],
+  specialite,
 }: {
   voix: VoixRapide[];
   lipsync: boolean;
   episodes?: { id: string; title: string }[];
+  specialite?: Specialite;
 }) {
   const router = useRouter();
   const entree = useRef<HTMLInputElement>(null);
@@ -161,7 +174,19 @@ export function CreationRapide({
   const entreeLieu = useRef<HTMLInputElement>(null);
   const entreeProduit = useRef<HTMLInputElement>(null);
   const [texte, setTexte] = useState("");
-  const [genre, setGenre] = useState<ChoixGenre>("auto");
+  const [genre, setGenre] = useState<ChoixGenre>(specialite ?? "auto");
+  // Publicité : ce qui est vendu, son prix et le message de fin (ajoutés au texte pour l'IA du PC)
+  const [pub, setPub] = useState({ produit: "", prix: "", slogan: "" });
+  const infosPub =
+    specialite === "publicite"
+      ? [
+          pub.produit.trim() && `Produit vendu : ${pub.produit.trim()}${pub.prix.trim() ? `, au prix de ${pub.prix.trim()}` : ""}. Le produit est bien visible et mis en valeur.`,
+          pub.slogan.trim() && `Dernière image : le produit bien visible, avec le message « ${pub.slogan.trim()} ».`,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
+  const histoire = [texte.trim(), infosPub].filter(Boolean).join("\n");
   const [camera, setCamera] = useState<(typeof CAMERAS)[number]["id"]>("auto");
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
   const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
@@ -198,10 +223,12 @@ export function CreationRapide({
   };
 
   // Genre deviné d'après le texte en mode Auto : affiché sur la puce pour que l'on voie ce que l'IA va suivre
-  const genreVu = genre === "auto" ? detecterGenre(texte) : genre;
+  // Page générale : un texte qui ressemble à une publicité ou à de l'action reste ici une « histoire » (menus à part)
+  const devine = detecterGenre(texte);
+  const genreVu = genre === "auto" ? (!specialite && A_PART.has(devine) ? "histoire" : devine) : genre;
   const optionsGenre = [
     { id: "auto" as const, libelle: texte.trim() ? `✨ Auto · ${GENRES[genreVu].icone} ${GENRES[genreVu].libelle}` : "✨ Auto" },
-    ...LISTE_GENRES.map((g) => ({ id: g, libelle: `${GENRES[g].icone} ${GENRES[g].libelle}` })),
+    ...LISTE_GENRES.filter((g) => !A_PART.has(g)).map((g) => ({ id: g, libelle: `${GENRES[g].icone} ${GENRES[g].libelle}` })),
   ];
   const cameraTexte = CAMERAS.find((c) => c.id === camera)?.texte ?? "";
   const prompt = [promptRapide(texte), GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
@@ -209,7 +236,7 @@ export function CreationRapide({
   const suffixeModele = [GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
   // Paroles repérées dans le prompt (entre guillemets) : aperçu de qui parle ; l'IA du PC fait le vrai découpage
   const { paroles } = parolesDuTexte(texte);
-  const pret = Boolean((fichier || suiteDe) && texte.trim() && accord && !etape);
+  const pret = Boolean((fichier || suiteDe) && histoire && accord && !etape);
 
   // Vidéo modèle (gestes recopiés, VACE) : une seule vidéo, paroles du prompt posées dessus avec la voix de qui parle
   function paroleModele() {
@@ -233,7 +260,7 @@ export function CreationRapide({
     try {
       setEtape("Création du projet…");
       const ancien = episodes.find((e) => e.id === suiteDe);
-      const titre = ancien ? `${ancien.title.replace(/^Suite · /, "")} · suite` : texte.trim().split(/\s+/).slice(0, 6).join(" ");
+      const titre = ancien ? `${ancien.title.replace(/^Suite · /, "")} · suite` : histoire.split(/\s+/).slice(0, 6).join(" ");
       const projet = await creerProjetRapide(titre, format);
       if ("erreur" in projet) throw new Error(projet.erreur);
       let photo: string | undefined;
@@ -269,9 +296,9 @@ export function CreationRapide({
         lieu,
         produit,
         suiteDe: suiteDe || undefined,
-        histoire: texte,
+        histoire,
         suffixe: cameraTexte,
-        genre,
+        genre: specialite ?? genreVu,
         clips: longueur === "auto" ? "auto" : Number(longueur),
         qualite,
         vitesse,
@@ -309,7 +336,7 @@ export function CreationRapide({
   const rail = [
     { Icone: ImageIcon, titre: "Photo ou vidéo de départ", agir: () => entree.current?.click(), actif: true },
     { Icone: FileText, titre: "Scénario", agir: () => zoneTexte.current?.focus() },
-    { Icone: Layers, titre: "Styles de vidéo", agir: () => zoneStyles.current?.scrollIntoView({ behavior: "smooth", block: "center" }) },
+    ...(specialite ? [] : [{ Icone: Layers, titre: "Styles de vidéo", agir: () => zoneStyles.current?.scrollIntoView({ behavior: "smooth", block: "center" }) }]),
     { Icone: Settings, titre: "Paramètres", agir: () => zoneReglages.current?.scrollIntoView({ behavior: "smooth", block: "center" }) },
   ];
 
@@ -421,7 +448,7 @@ export function CreationRapide({
                   onChange={(e) => setTexte(e.target.value)}
                   rows={3}
                   maxLength={HISTOIRE_MAX}
-                  placeholder="Décrivez le contenu que vous souhaitez créer avec Studio Vidéo IA."
+                  placeholder={TEXTE_VIDE[specialite ?? "libre"]}
                   className="champ min-h-24 flex-1 resize-y rounded-xl pb-7 text-base"
                 />
                 <span className="pointer-events-none absolute right-3 bottom-2 text-sm text-sourdine">
@@ -430,6 +457,25 @@ export function CreationRapide({
               </div>
             </div>
           </div>
+          {specialite === "publicite" && (
+            <div className="grid gap-3 rounded-2xl border border-ligne bg-surface-2/30 p-4 sm:grid-cols-3">
+              <label className="flex flex-col gap-1 text-sm font-semibold">
+                📦 Produit vendu
+                <input className="champ font-normal" value={pub.produit} maxLength={120} placeholder="Ex. : plaque à induction 2000 W" onChange={(e) => setPub((x) => ({ ...x, produit: e.target.value }))} />
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold">
+                💰 Prix (facultatif)
+                <input className="champ font-normal" value={pub.prix} maxLength={40} placeholder="Ex. : 150 000 Ar" onChange={(e) => setPub((x) => ({ ...x, prix: e.target.value }))} />
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold">
+                📣 Message de fin (facultatif)
+                <input className="champ font-normal" value={pub.slogan} maxLength={120} placeholder="Ex. : Disponible dès maintenant !" onChange={(e) => setPub((x) => ({ ...x, slogan: e.target.value }))} />
+              </label>
+              <p className="text-xs text-sourdine sm:col-span-3">
+                Ajoutez la photo du produit avec « + Produit / objet » (après la photo de la personne) : il sera montré tel quel.
+              </p>
+            </div>
+          )}
           {paroles.length > 0 && (
             <div className="flex flex-col gap-2 rounded-xl bg-surface-2/50 p-3 text-sm">
               <p className="font-semibold">🗣 Paroles repérées (voix et bouches faites d&apos;office)</p>
@@ -462,7 +508,7 @@ export function CreationRapide({
             </button>
             {options && (
               <>
-            <Pilule Icone={Star} titre="Genre" valeur={genre} choisir={setGenre} options={optionsGenre} />
+            {!specialite && <Pilule Icone={Star} titre="Genre" valeur={genre} choisir={setGenre} options={optionsGenre} />}
             <Pilule Icone={Camera} titre="Caméra" valeur={camera} choisir={setCamera} options={CAMERAS} />
             <Pilule
               Icone={Gauge}
@@ -593,6 +639,7 @@ export function CreationRapide({
           </details>
         )}
       </div>
+      {!specialite && (
       <section ref={zoneStyles} className="flex flex-col gap-3">
         <h2 className="flex items-center gap-2 text-xl font-bold">
           <Sparkles className="size-6 text-accent" aria-hidden /> Choisissez un style de vidéo
@@ -624,6 +671,7 @@ export function CreationRapide({
           })}
         </div>
       </section>
+      )}
     </div>
   );
 }
