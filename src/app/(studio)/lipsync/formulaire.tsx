@@ -10,8 +10,7 @@ import { lancerLipsync } from "./actions";
 
 export type VoixLipsync = { id: string; nom: string; langue: string; genre: string };
 
-const DUREE_MAX = 60;
-const AUDIO_MAX_MO = 50;
+const AUDIO_MAX_MO = 200;
 type Mode = "texte" | "audio" | "micro";
 
 // Image de départ d'une vidéo : son image à 0,1 s (le moteur part d'une image ; la bouche et les gestes sont refaits)
@@ -63,6 +62,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
   const [gestes, setGestes] = useState("");
   const [format, setFormat] = useState("9:16");
   const [accord, setAccord] = useState(false);
+  const [dureeVoix, setDureeVoix] = useState<number | null>(null);
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const entree = useRef<HTMLInputElement>(null);
@@ -93,6 +93,8 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
     if (ecoute) URL.revokeObjectURL(ecoute);
     setAudio(f);
     setEcoute(f ? URL.createObjectURL(f) : null);
+    setDureeVoix(null);
+    if (f) dureeAudio(f).then(setDureeVoix, () => setDureeVoix(null));
   }
 
   async function demarrerMicro() {
@@ -130,7 +132,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
         duree = await dureeAudio(audio).catch(() => {
           throw new Error("Audio illisible : essayez un fichier MP3 ou WAV.");
         });
-        if (duree > DUREE_MAX) throw new Error(`La voix dure ${Math.round(duree)} s : ${DUREE_MAX} s au plus.`);
+        setDureeVoix(duree);
       }
       setEtape("Création…");
       const titre = `Lip-sync · ${(mode === "texte" ? texte : audio?.name ?? "voix").trim().split(/\s+/).slice(0, 6).join(" ")}`;
@@ -219,7 +221,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
           ) : mode === "audio" ? (
             <>
               <button type="button" className="bouton-discret" onClick={() => entreeAudio.current?.click()}>
-                <Upload className="size-4" aria-hidden /> {audio ? audio.name : `Choisir un audio (MP3, WAV, M4A, WebM · ${DUREE_MAX} s au plus)`}
+                <Upload className="size-4" aria-hidden /> {audio ? audio.name : "Choisir un audio (MP3, WAV, M4A, WebM)"}
               </button>
               <input ref={entreeAudio} type="file" accept="audio/*" hidden onChange={(e) => choisirAudio(e.target.files?.[0] ?? null)} />
             </>
@@ -234,6 +236,14 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
             </button>
           )}
           {mode !== "texte" && ecoute ? <audio controls src={ecoute} className="w-full" /> : null}
+          {mode !== "texte" && dureeVoix ? (
+            <p className="text-sm text-sourdine">
+              La vidéo durera toute la voix : {Math.floor(dureeVoix / 60) ? `${Math.floor(dureeVoix / 60)} min ` : ""}
+              {Math.round(dureeVoix % 60)} s. Calcul sur le PC : environ {Math.max(2, Math.round(dureeVoix * 0.9))} min.
+            </p>
+          ) : mode === "texte" ? (
+            <p className="text-sm text-sourdine">La vidéo durera exactement le temps de la voix.</p>
+          ) : null}
         </div>
 
         <label className="flex flex-col gap-2">
