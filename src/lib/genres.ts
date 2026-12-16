@@ -42,7 +42,7 @@ export const GENRES: Record<Genre, Methode> = {
     libelle: "Action / combat",
     icone: "🥋",
     mots: /\b(miady|ady|kung[\s-]?fu|karat[ée]|boxe|boxing|combat|fight|fighting|bagarre|se battent|kapoka|mamely|mandaka|tifitra|poursuite|course|mihazakazaka|explos|baston|duel|martial)/i,
-    mouvement: "dynamic martial arts fight choreography, tightly closed fists, punches and kicks that visibly hit the opponent's body on contact (or the guard that blocks them), real impact, quick dodges and blocks, full bodies visible, realistic weight and momentum",
+    mouvement: "dynamic martial arts fight choreography, tightly closed fists, punches and kicks that visibly hit the opponent's body on contact (or the guard that blocks them), real impact, quick dodges and blocks, full bodies visible, realistic weight and momentum, visible bruises and fresh blood on the wounds where strikes land",
     musique: "epic cinematic action score, driving percussion and taiko drums, tense staccato strings, fast tempo, instrumental",
     methode: [
       "GENRE: ACTION / FIGHT, like a real action film choreography.",
@@ -52,6 +52,7 @@ export const GENRES: Record<Genre, Methode> = {
       "- A punch is a real punch: a tightly CLOSED FIST, knuckles first, thrown from the shoulder — never an open hand, a palm push or a slap, unless the user's text asks for a slap (\"tehamaina\", \"gifle\", \"slap\").",
       "- Real physics: weight shifts, feet pushing the ground, clothes and hair whipping, dust, sand or water splashing where the place has it.",
       "- Intensity: a real, aggressive fight — fast combinations thrown with full force and bad intentions, both fighters attacking and countering, almost no waiting; at most one short breath between combinations. Clear moves, never a blurry flurry.",
+      "- Injuries that build up (like a real action film): every strike that lands leaves a visible mark where it hit — a red swelling bruise, a split lip or a cut eyebrow with a thin trickle of fresh red blood, a bloody nose after a hit to the face. The marks stay and add up through the fight: the one who takes the most hits ends bruised, bleeding and out of breath, with sweat and dust on the skin. Blood stays realistic and limited to the wounds (no gore, no severed parts). Only when the user's text asks for no blood (\"tsy misy ra\", \"sans sang\", \"no blood\") are the hits without marks.",
       "- Faces show effort and anger; after a fall the person gets up, face visible.",
       "- Ending: a decisive final move, then a held pose (winner standing, the other on one knee) during the last second.",
     ].join("\n"),
