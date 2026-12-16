@@ -449,9 +449,8 @@ export function CreationRapide({
           {/* Réglages en ligne + envoi */}
           <div className="flex flex-wrap items-center gap-x-1 gap-y-2 border-t border-ligne pt-3 text-sm">
             {/* Moteur : au nom du studio */}
-            <span className="degrade ml-1 flex size-5 items-center justify-center rounded-md" aria-hidden>
-              <Clapperboard className="size-3" />
-            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/images/logo-studio.png" alt="" aria-hidden className="ml-1 size-6 rounded-md" />
             <Choix
               titre="Moteur"
               valeur={vitesse}

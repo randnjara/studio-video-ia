@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, AudioLines, FileAudio, Loader2, Mic, Plus, Square, Type, Upload } from "lucide-react";
+import { ArrowUp, FileAudio, Loader2, Mic, Plus, Square, Type, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
@@ -258,9 +258,8 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-ligne pt-3 text-sm">
-          <span className="degrade ml-1 flex size-5 items-center justify-center rounded-md" aria-hidden>
-            <AudioLines className="size-3" />
-          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/logo-studio.png" alt="" aria-hidden className="ml-1 size-6 rounded-md" />
           <span className="font-medium text-encre/85">Studio Vidéo IA</span>
           <span className="text-ligne">|</span>
           {mode === "texte" ? (
