@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ICONES_GENRES } from "@/components/icones-genres";
 import {
   Camera,
   Clapperboard,
@@ -463,15 +464,15 @@ export function CreationRapide({
           {specialite === "publicite" && (
             <div className="grid gap-3 rounded-2xl border border-ligne bg-surface-2/30 p-4 sm:grid-cols-3">
               <label className="flex flex-col gap-1 text-sm font-semibold">
-                📦 Produit vendu
+                Produit vendu
                 <input className="champ font-normal" value={pub.produit} maxLength={120} placeholder="Ex. : plaque à induction 2000 W" onChange={(e) => setPub((x) => ({ ...x, produit: e.target.value }))} />
               </label>
               <label className="flex flex-col gap-1 text-sm font-semibold">
-                💰 Prix (facultatif)
+                Prix (facultatif)
                 <input className="champ font-normal" value={pub.prix} maxLength={40} placeholder="Ex. : 150 000 Ar" onChange={(e) => setPub((x) => ({ ...x, prix: e.target.value }))} />
               </label>
               <label className="flex flex-col gap-1 text-sm font-semibold">
-                📣 Message de fin (facultatif)
+                Message de fin (facultatif)
                 <input className="champ font-normal" value={pub.slogan} maxLength={120} placeholder="Ex. : Disponible dès maintenant !" onChange={(e) => setPub((x) => ({ ...x, slogan: e.target.value }))} />
               </label>
               <p className="text-xs text-sourdine sm:col-span-3">
@@ -658,9 +659,10 @@ export function CreationRapide({
                 <span className={`absolute inset-0 bg-gradient-to-br ${FONDS[g]}`} aria-hidden />
                 <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" aria-hidden />
                 <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 p-2.5 text-sm leading-tight font-semibold text-white">
-                  <span className="text-lg" aria-hidden>
-                    {GENRES[g].icone}
-                  </span>
+                  {(() => {
+                    const IconeStyle = ICONES_GENRES[g];
+                    return <IconeStyle aria-hidden className="size-5 shrink-0" />;
+                  })()}
                   {GENRES[g].libelle}
                 </span>
               </Link>
