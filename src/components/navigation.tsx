@@ -8,7 +8,7 @@ import {
   Folder,
   GraduationCap,
   History,
-  LayoutGrid,
+  House,
   type LucideIcon,
   Megaphone,
   Mic,
@@ -33,7 +33,7 @@ const sections = (equipe: boolean): Section[] => [
   {
     titre: "Espace de travail",
     entrees: [
-      { href: "/rapide", libelle: "Vue d'ensemble", Icone: LayoutGrid },
+      { href: "/rapide", libelle: "Accueil", Icone: House },
       { href: "/", libelle: "Mes productions", Icone: Folder },
     ],
   },
@@ -170,7 +170,7 @@ export function Navigation({ equipe }: { equipe: boolean }) {
 export function BarreHaut({ initiale, nom }: { initiale: string; nom: string }) {
   const actif = useActif();
   const onglets = [
-    { href: "/rapide", libelle: "Accueil", Icone: LayoutGrid },
+    { href: "/rapide", libelle: "Accueil", Icone: House },
     { href: "/", libelle: "Projets", Icone: Folder },
     { href: "/historique", libelle: "Historique", Icone: History },
   ];

@@ -10,7 +10,7 @@ const ERREURS: Record<string, string> = {
   "projet-refuse": "Le projet n'a pas pu être créé. Réessayez dans un instant.",
 };
 
-// Vue d'ensemble : la bannière et le formulaire de création libre, rien d'autre (les styles ont leur menu).
+// Accueil : la bannière et le formulaire de création libre, rien d'autre (les styles ont leur menu).
 // « ?mode=projet » (depuis « Mes projets ») : projet manuel, plan par plan.
 export default async function PageRapide({
   searchParams,
