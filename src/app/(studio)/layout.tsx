@@ -1,3 +1,4 @@
+import { GENRES, LISTE_GENRES } from "@/lib/genres";
 import { CircleCheck, Power } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -12,10 +13,10 @@ export default async function StudioLayout({ children }: { children: React.React
   // « Accueil » : la page de création rapide ; « Nouveau projet » : un projet fait plan par plan
   const entrees: Entree[] = [
     { href: "/rapide", libelle: "Accueil", icone: "accueil" },
+    // Un menu par style de vidéo (publicité, action, drame…), regroupés sous « Créer »
+    ...LISTE_GENRES.map((g): Entree => ({ href: `/creer/${g}`, libelle: GENRES[g].libelle, icone: "creer", emoji: GENRES[g].icone, groupe: "Créer une vidéo" })),
     { href: "/rapide?mode=projet", libelle: "Nouveau projet", icone: "creer" },
     { href: "/", libelle: "Projets", icone: "projets" },
-    { href: "/publicite", libelle: "Publicité", icone: "publicite" },
-    { href: "/film", libelle: "Film / Action", icone: "film" },
     { href: "/voix", libelle: "Voix IA", icone: "voix" },
     { href: "/lipsync", libelle: "Lip-sync", icone: "lipsync" },
     { href: "/historique", libelle: "Historique", icone: "historique" },

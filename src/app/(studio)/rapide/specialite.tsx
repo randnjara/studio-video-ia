@@ -1,9 +1,17 @@
+import { GENRES } from "@/lib/genres";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { CreationRapide, type Specialite, type VoixRapide } from "./creation-rapide";
 
 // Page d'un menu à part (Publicité, Film / Action) : le formulaire de création, genre fixé, rien des autres genres
-export async function PageSpecialite({ specialite, titre, sousTitre }: { specialite: Specialite; titre: string; sousTitre: string }) {
+const SOUS_TITRES: Partial<Record<Specialite, string>> = {
+  publicite: "Une photo de la personne, la photo du produit, et le studio fait la publicité.",
+  action: "Une photo des personnages et l'histoire : combats, poursuites, scènes de film.",
+};
+
+export async function PageSpecialite({ specialite }: { specialite: Specialite }) {
+  const titre = `${GENRES[specialite].icone} ${GENRES[specialite].libelle}`;
+  const sousTitre = SOUS_TITRES[specialite] ?? "Une photo et un texte : le studio fait la vidéo dans ce style.";
   const { supabase } = await requireProfile();
   const [{ data: voix }, lipsync, { data: episodes }] = await Promise.all([
     supabase.from("voix").select("id, nom, langue, genre, reglages").order("par_defaut", { ascending: false }).order("nom"),

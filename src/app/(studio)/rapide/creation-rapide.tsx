@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   Camera,
   Clapperboard,
@@ -17,7 +18,6 @@ import {
   Settings,
   Sparkles,
   SquarePen,
-  Star,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -30,7 +30,7 @@ import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 
 // Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
 const MODELE_MAX_MO = 500;
-import { type ChoixGenre, GENRES, LISTE_GENRES, detecterGenre } from "@/lib/genres";
+import { type ChoixGenre, GENRES, type Genre, LISTE_GENRES, detecterGenre } from "@/lib/genres";
 import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
 
 // Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
@@ -107,9 +107,9 @@ function Pilule<T extends string>({
   );
 }
 
-// Cartes « Choisissez un style de vidéo » : un clic choisit le genre (dégradé et icône du genre)
+// Cartes « Choisissez un style de vidéo » : un clic ouvre la page à part de ce style (dégradé et icône du genre)
 // Publicité et action ont leur menu à part (16/12) : la page générale ne les propose plus
-const STYLES = ["drame", "temoignage", "vlog", "explication", "histoire", "mariage", "clip"] as const satisfies readonly (typeof LISTE_GENRES)[number][];
+const STYLES = ["action", "drame", "publicite", "temoignage", "vlog", "explication", "histoire", "mariage", "clip"] as const satisfies readonly (typeof LISTE_GENRES)[number][];
 const A_PART = new Set<string>(["publicite", "action"]);
 const FONDS: Record<(typeof LISTE_GENRES)[number], string> = {
   action: "from-orange-700 to-stone-900",
@@ -141,13 +141,20 @@ export type VoixRapide = { id: string; nom: string; langue: string; genre: "femm
 // Paroles : environ 2,5 mots par seconde ; au-delà de 5 s, la vidéo est ralentie pour suivre la voix
 const MOTS_PAR_SECONDE = 2.5;
 
-// Menus à part (Publicité, Film / Action) : le même formulaire, genre fixé, sans les styles des autres genres
-export type Specialite = "publicite" | "action";
+// Chaque style a son menu à part (/creer/<style>) : le même formulaire, genre fixé, sans les autres styles
+export type Specialite = Genre;
 
-const TEXTE_VIDE: Record<Specialite | "libre", string> = {
+const TEXTE_VIDE: Partial<Record<Specialite | "libre", string>> = {
   libre: "Décrivez le contenu que vous souhaitez créer avec Studio Vidéo IA.",
   publicite: "Décrivez la publicité : ce que fait la personne avec le produit, l'ambiance, ce qu'elle dit entre guillemets…",
   action: "Racontez la scène d'action : qui se bat ou poursuit qui, où, comment ça se termine…",
+  drame: "Racontez la scène : qui, où, ce qui se passe entre les personnages, ce qu'ils disent entre guillemets…",
+  mariage: "Décrivez l'événement : les mariés ou les invités, le lieu, les moments à montrer…",
+  temoignage: "Ce que la personne raconte face caméra (entre guillemets) et son ton…",
+  clip: "Décrivez le clip : la danse ou le chant, l'ambiance, la musique…",
+  vlog: "Décrivez le souvenir ou la journée à montrer…",
+  explication: "Ce que la personne explique ou montre, étape par étape…",
+  histoire: "Racontez l'histoire : qui, où, ce qui se passe, comment ça se termine…",
 };
 
 export function CreationRapide({
@@ -174,7 +181,7 @@ export function CreationRapide({
   const entreeLieu = useRef<HTMLInputElement>(null);
   const entreeProduit = useRef<HTMLInputElement>(null);
   const [texte, setTexte] = useState("");
-  const [genre, setGenre] = useState<ChoixGenre>(specialite ?? "auto");
+  const genre: ChoixGenre = specialite ?? "auto";
   // Publicité : ce qui est vendu, son prix et le message de fin (ajoutés au texte pour l'IA du PC)
   const [pub, setPub] = useState({ produit: "", prix: "", slogan: "" });
   const infosPub =
@@ -226,10 +233,6 @@ export function CreationRapide({
   // Page générale : un texte qui ressemble à une publicité ou à de l'action reste ici une « histoire » (menus à part)
   const devine = detecterGenre(texte);
   const genreVu = genre === "auto" ? (!specialite && A_PART.has(devine) ? "histoire" : devine) : genre;
-  const optionsGenre = [
-    { id: "auto" as const, libelle: texte.trim() ? `✨ Auto · ${GENRES[genreVu].icone} ${GENRES[genreVu].libelle}` : "✨ Auto" },
-    ...LISTE_GENRES.filter((g) => !A_PART.has(g)).map((g) => ({ id: g, libelle: `${GENRES[g].icone} ${GENRES[g].libelle}` })),
-  ];
   const cameraTexte = CAMERAS.find((c) => c.id === camera)?.texte ?? "";
   const prompt = [promptRapide(texte), GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
   // Vidéo modèle (une seule vidéo, sans le réalisateur) : la qualité de mouvement du genre est ajoutée au texte
@@ -448,7 +451,7 @@ export function CreationRapide({
                   onChange={(e) => setTexte(e.target.value)}
                   rows={3}
                   maxLength={HISTOIRE_MAX}
-                  placeholder={TEXTE_VIDE[specialite ?? "libre"]}
+                  placeholder={TEXTE_VIDE[specialite ?? "libre"] ?? TEXTE_VIDE.libre}
                   className="champ min-h-24 flex-1 resize-y rounded-xl pb-7 text-base"
                 />
                 <span className="pointer-events-none absolute right-3 bottom-2 text-sm text-sourdine">
@@ -508,7 +511,6 @@ export function CreationRapide({
             </button>
             {options && (
               <>
-            {!specialite && <Pilule Icone={Star} titre="Genre" valeur={genre} choisir={setGenre} options={optionsGenre} />}
             <Pilule Icone={Camera} titre="Caméra" valeur={camera} choisir={setCamera} options={CAMERAS} />
             <Pilule
               Icone={Gauge}
@@ -646,16 +648,12 @@ export function CreationRapide({
         </h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-9">
           {STYLES.map((g) => {
-            const choisi = genre === g;
             return (
-              <button
+              <Link
                 key={g}
-                type="button"
-                onClick={() => setGenre(choisi ? "auto" : g)}
-                className={`group relative aspect-[4/3] overflow-hidden rounded-2xl border text-left transition ${
-                  choisi ? "border-accent ring-2 ring-accent" : "border-ligne hover:border-accent"
-                }`}
-                title={choisi ? "Revenir au genre automatique" : `Style ${GENRES[g].libelle}`}
+                href={`/creer/${g}`}
+                className="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-ligne text-left transition hover:border-accent"
+                title={`Ouvrir ${GENRES[g].libelle}`}
               >
                 <span className={`absolute inset-0 bg-gradient-to-br ${FONDS[g]}`} aria-hidden />
                 <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" aria-hidden />
@@ -665,8 +663,7 @@ export function CreationRapide({
                   </span>
                   {GENRES[g].libelle}
                 </span>
-                {choisi && <span className="degrade absolute top-2 right-2 rounded-full px-2 py-0.5 text-xs font-bold">Choisi</span>}
-              </button>
+              </Link>
             );
           })}
         </div>
