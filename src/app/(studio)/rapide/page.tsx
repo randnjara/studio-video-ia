@@ -48,11 +48,9 @@ export default async function PageRapide({
         <>
           {/* Bannière */}
           <section className="relative overflow-hidden rounded-3xl border border-ligne bg-[#120c26] text-white">
-            {/* Le cameraman en entier, à droite, fondu dans le fond à gauche */}
-            <div className="absolute inset-y-0 right-0 h-full" aria-hidden>
-              <img src="/images/banniere-studio.jpg" alt="" className="h-full w-auto max-w-none" />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#120c26] via-[#120c26]/0 to-transparent" />
-            </div>
+            {/* L'image remplit toute la bannière : coucher de soleil large, cameraman à droite */}
+            <img src="/images/banniere-studio-large.jpg" alt="" aria-hidden className="absolute inset-0 size-full object-cover object-right" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#120c26]/80 via-[#120c26]/30 to-transparent" aria-hidden />
             <div className="relative flex max-w-xl flex-col items-start gap-4 p-7 md:p-10">
               <span className="rounded-full border border-white/40 bg-white/10 px-3 py-1 text-sm font-semibold tracking-wide">STUDIO</span>
               <h1 className="text-3xl leading-tight font-bold md:text-[2.6rem]">Créez vos productions à la demande</h1>
