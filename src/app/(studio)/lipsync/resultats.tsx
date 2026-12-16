@@ -2,8 +2,16 @@
 
 import { Download } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
+
+const ETAPES: Record<string, string> = {
+  demarrage: "Démarrage du moteur",
+  telechargement: "Préparation",
+  calcul: "Création de la vidéo",
+  envoi: "Envoi de la vidéo",
+};
 
 export type ResultatLipsync = {
   id: string;
@@ -18,6 +26,8 @@ export type ResultatLipsync = {
 // page se rafraîchit quand l'une est finie
 export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
   const router = useRouter();
+  // Avancement de chaque vidéo en cours (pourcentage envoyé par le PC), par envoi
+  const [avancements, setAvancements] = useState<Record<string, Avancement>>({});
   const enCours = resultats.filter((r) => r.etat === "en_cours").map((r) => r.id);
   const cle = enCours.join(",");
 
@@ -27,10 +37,19 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
     const ids = cle.split(",");
     const tour = async () => {
       const r = await Promise.all(ids.map((id) => actualiserEssais(id).catch(() => null)));
-      if (actif && r.some((x) => x && x.restants === 0)) router.refresh();
+      if (!actif) return;
+      setAvancements((avant) => {
+        const suite = { ...avant };
+        r.forEach((x, i) => {
+          const a = x && Object.values(x.avancements ?? {})[0];
+          if (a) suite[ids[i]] = a;
+        });
+        return suite;
+      });
+      if (r.some((x) => x && x.restants === 0)) router.refresh();
     };
     tour();
-    const boucle = setInterval(tour, 10_000);
+    const boucle = setInterval(tour, 5_000);
     return () => {
       actif = false;
       clearInterval(boucle);
@@ -51,10 +70,7 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
                 {r.etat === "echec" ? (
                   <span className="text-alerte">Échec{r.erreur ? ` : ${r.erreur}` : ""}</span>
                 ) : (
-                  <>
-                    <span className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                    <span>Vidéo en cours… (quelques minutes, gardez la page ouverte)</span>
-                  </>
+                  <EnCours a={avancements[r.id]} />
                 )}
               </div>
             )}
@@ -72,6 +88,29 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// Barre et pourcentage de la vidéo en cours
+function EnCours({ a }: { a?: Avancement }) {
+  const pct = a?.pct ?? null;
+  const texte = !a
+    ? "Envoi au PC…"
+    : a.enFile
+      ? "En attente de son tour…"
+      : `${ETAPES[a.etape ?? ""] ?? "Création de la vidéo"}${pct !== null ? ` : ${Math.round(pct)} %` : "…"}`;
+  return (
+    <div className="flex w-full flex-col items-center gap-3">
+      <span className="text-3xl font-bold tabular-nums">{pct !== null && !a?.enFile ? `${Math.round(pct)} %` : "…"}</span>
+      <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
+        <div
+          className={`degrade h-full rounded-full transition-all duration-700 ${pct === null ? "w-1/4 animate-pulse" : ""}`}
+          style={pct !== null ? { width: `${Math.max(3, Math.min(100, pct))}%` } : undefined}
+        />
+      </div>
+      <span className="text-sourdine">{texte}</span>
+      <span className="text-xs text-sourdine">Gardez cette page ouverte : la vidéo s&apos;affiche ici dès qu&apos;elle est finie.</span>
     </div>
   );
 }
