@@ -156,6 +156,10 @@ export function CreationRapide({
   const [dureeModele, setDureeModele] = useState(0);
   const [fichier, setFichier] = useState<File | null>(null);
   const [apercu, setApercu] = useState<string | null>(null);
+  // Photos en plus (facultatives) : le lieu, gardé tel quel, et un produit / objet à montrer
+  const [enPlus, setEnPlus] = useState<{ lieu?: { f: File; url: string }; produit?: { f: File; url: string } }>({});
+  const entreeLieu = useRef<HTMLInputElement>(null);
+  const entreeProduit = useRef<HTMLInputElement>(null);
   const [texte, setTexte] = useState("");
   const [genre, setGenre] = useState<ChoixGenre>("auto");
   const [camera, setCamera] = useState<(typeof CAMERAS)[number]["id"]>("auto");
@@ -233,9 +237,13 @@ export function CreationRapide({
       const projet = await creerProjetRapide(titre, format);
       if ("erreur" in projet) throw new Error(projet.erreur);
       let photo: string | undefined;
+      let lieu: string | undefined;
+      let produit: string | undefined;
       if (!suiteDe && fichier) {
         setEtape("Envoi de la photo…");
         photo = await envoyerPhoto(projet.id, fichier);
+        if (!modele && enPlus.lieu) lieu = await envoyerPhoto(projet.id, enPlus.lieu.f);
+        if (!modele && enPlus.produit) produit = await envoyerPhoto(projet.id, enPlus.produit.f);
       }
       if (modele && photo) {
         setEtape("Envoi de la vidéo modèle…");
@@ -258,6 +266,8 @@ export function CreationRapide({
       setEtape("L'IA prépare les vidéos et les paroles…");
       const r = await lancerSerieRapide(projet.id, {
         photo,
+        lieu,
+        produit,
         suiteDe: suiteDe || undefined,
         histoire: texte,
         suffixe: cameraTexte,
@@ -340,6 +350,17 @@ export function CreationRapide({
                       <span className="absolute inset-x-0 bottom-0 bg-black/60 py-0.5 text-xs text-white">Photo</span>
                     </button>
                   )}
+                  {(["lieu", "produit"] as const).map((k) =>
+                    enPlus[k] ? (
+                      <div key={k} className="relative size-28 overflow-hidden rounded-xl border-2 border-accent">
+                        <img src={enPlus[k].url} alt={k === "lieu" ? "Lieu" : "Produit"} className="size-full object-cover" />
+                        <span className="absolute inset-x-0 bottom-0 bg-black/60 py-0.5 text-xs text-white">{k === "lieu" ? "Lieu" : "Produit"}</span>
+                        <button type="button" onClick={() => setEnPlus((e) => ({ ...e, [k]: undefined }))} className="absolute top-1 right-1 rounded-full bg-black/70 p-0.5 text-white" aria-label={k === "lieu" ? "Retirer la photo du lieu" : "Retirer la photo du produit"}>
+                          <X className="size-4" />
+                        </button>
+                      </div>
+                    ) : null,
+                  )}
                   {apercuModele && (
                     <div className="relative size-28 overflow-hidden rounded-xl border-2 border-accent">
                       <video src={apercuModele} muted autoPlay loop playsInline className="size-full object-cover" />
@@ -353,6 +374,16 @@ export function CreationRapide({
                     <button type="button" onClick={() => entree.current?.click()} className="bouton-discret px-3 py-1.5 text-sm">
                       {apercu ? "Changer la photo" : "Ajouter la photo"}
                     </button>
+                    {apercu && !modele && !suiteDe && (
+                      <>
+                        <button type="button" onClick={() => entreeLieu.current?.click()} className="bouton-discret px-3 py-1.5 text-sm" title="Facultatif : le lieu où se passe la vidéo, gardé tel quel (sauf si le texte demande d'en changer)">
+                          + Photo du lieu
+                        </button>
+                        <button type="button" onClick={() => entreeProduit.current?.click()} className="bouton-discret px-3 py-1.5 text-sm" title="Facultatif : un produit ou un objet à montrer dans la vidéo">
+                          + Produit / objet
+                        </button>
+                      </>
+                    )}
                     {!modele && (
                       <button type="button" onClick={() => entreeModele.current?.click()} className="bouton-discret px-3 py-1.5 text-sm" title="Facultatif : une vidéo dont les gestes seront recopiés">
                         + Gestes d&apos;une vidéo
@@ -372,8 +403,10 @@ export function CreationRapide({
                   </span>
                 </button>
               )}
-              <p className="text-xs text-sourdine">Image : JPG, PNG · vidéo de gestes (facultative) : MP4, {MODELE_MAX_MO} Mo au plus</p>
+              <p className="text-xs text-sourdine">Image : JPG, PNG · lieu et produit en photos à part (facultatif) · vidéo de gestes (facultative) : MP4, {MODELE_MAX_MO} Mo au plus</p>
               <input ref={entree} type="file" accept="image/*,video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
+              <input ref={entreeLieu} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f?.type.startsWith("image/")) setEnPlus((x) => ({ ...x, lieu: { f, url: URL.createObjectURL(f) } })); e.target.value = ""; }} />
+              <input ref={entreeProduit} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f?.type.startsWith("image/")) setEnPlus((x) => ({ ...x, produit: { f, url: URL.createObjectURL(f) } })); e.target.value = ""; }} />
               <input ref={entreeModele} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
             </div>
             <div className="flex flex-col gap-2 rounded-2xl border border-ligne bg-surface-2/30 p-4">

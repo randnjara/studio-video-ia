@@ -11,7 +11,7 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { mouvementFort, promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, decrireApparence, planifier } from "@/lib/serie";
+import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, decrireApparence, decrireLieu, planifier } from "@/lib/serie";
 import { type Reference, demanderPhotos } from "@/lib/photos";
 import { langueDuTexte } from "@/lib/langue-texte";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
@@ -247,7 +247,9 @@ export async function lancerClipRapide(
 export async function lancerSerieRapide(
   projectId: string,
   p: { photo?: string; suiteDe?: string; histoire: string; suffixe: string; clips: Longueur; qualite: "480" | "720" | "1080";
-    vitesse?: "auto" | "rapide" | "max" | "ltx"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre },
+    vitesse?: "auto" | "rapide" | "max" | "ltx"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre;
+    // Photos en plus de celle des personnes : le lieu (gardé tel quel) et un produit / objet à montrer
+    lieu?: string; produit?: string },
 ): Promise<{ ok: true; parIA: boolean; clips: number; paroles: ParolesAPoser[] } | { erreur: string }> {
   const { supabase, profile } = await requireProfile();
   const histoire = p.histoire.trim().slice(0, HISTOIRE_MAX);
@@ -281,6 +283,10 @@ export async function lancerSerieRapide(
     if (error) return { erreur: `Dernière image de l'épisode précédent introuvable : ${error.message}` };
   }
   if (!photo.startsWith(`${projectId}/photos/`) || photo.includes("..")) return { erreur: "Photo invalide." };
+  // Lieu et produit : seulement pour une nouvelle création (pas la suite d'un épisode, qui part de sa dernière image)
+  const enPlus = (x?: string) => (x && !p.suiteDe && x.startsWith(`${projectId}/photos/`) && !x.includes("..") ? x : undefined);
+  const photoLieu = enPlus(p.lieu);
+  const photoProduit = enPlus(p.produit);
 
   const disponibles = await moteursDisponibles();
   const voulu = p.qualite === "480" ? "eco-480" : "eco-720";
@@ -311,7 +317,11 @@ export async function lancerSerieRapide(
   // vêtements du début restent jusqu'à la fin, sauf si le texte demande une autre tenue ou une nouvelle scène.
   {
     const { data: lien } = await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60);
-    const fiche = lien?.signedUrl ? await decrireApparence(lien.signedUrl).catch(() => null) : null;
+    const habits = lien?.signedUrl ? await decrireApparence(lien.signedUrl, process.env, !photoLieu).catch(() => null) : null;
+    // Lieu donné en photo : c'est lui qui est décrit (le fond de la photo des personnes ne compte plus)
+    const { data: lienLieu } = photoLieu ? await supabase.storage.from("medias").createSignedUrl(photoLieu, 15 * 60) : { data: null };
+    const decor = lienLieu?.signedUrl ? await decrireLieu(lienLieu.signedUrl).catch(() => null) : null;
+    const fiche = [habits, decor ? `Place, unchanged in every frame: ${decor}` : ""].filter(Boolean).join(" ") || null;
     if (fiche) {
       const fin = parties.findIndex((x) => x.lieu || x.tenue);
       parties.forEach((x, i) => {
@@ -339,11 +349,13 @@ export async function lancerSerieRapide(
         voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
         // Nouvelle scène demandée par le texte : son image de départ est faite avec les mêmes personnes (voir plus bas)
         // Colonnes NOT NULL (texte vide par défaut) : jamais null
-        intention: x.lieu ? NOUVELLE_SCENE : "",
+        intention: x.lieu || (i === 0 && (photoLieu || photoProduit)) ? NOUVELLE_SCENE : "",
         // Plan large : les corps entiers, de la tête aux pieds (comme la photo de départ), sinon la vidéo les coupe
         image_description: x.lieu
           ? `The same ${REF_PERSONNES} as in the reference image. ${x.lieu} Wide shot: every person's whole body is visible from head to feet, with space around them.`
-          : "",
+          : i === 0 && (photoLieu || photoProduit)
+            ? imageDeDepart(Boolean(photoLieu), Boolean(photoProduit))
+            : "",
       })),
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id, intention, image_description");
@@ -353,11 +365,15 @@ export async function lancerSerieRapide(
   const scenesNeuves = plans.filter((pl) => pl.intention === NOUVELLE_SCENE && pl.image_description);
   const ordreNeuf = [...plans].sort((a, b) => Number(a.position) - Number(b.position));
   if (scenesNeuves.length) {
-    const { data: ref } = await supabase
+    const { data: refs } = await supabase
       .from("film_refs")
-      .insert({ project_id: projectId, nom: REF_PERSONNES, genre: "personnage", description: "", image_path: photo, created_by: profile.id })
-      .select("id, nom, genre, description, image_path")
-      .single();
+      .insert([
+        { project_id: projectId, nom: REF_PERSONNES, genre: "personnage", description: "", image_path: photo, created_by: profile.id },
+        ...(photoLieu ? [{ project_id: projectId, nom: REF_LIEU, genre: "lieu", description: "", image_path: photoLieu, created_by: profile.id }] : []),
+        ...(photoProduit ? [{ project_id: projectId, nom: REF_PRODUIT, genre: "produit", description: "", image_path: photoProduit, created_by: profile.id }] : []),
+      ])
+      .select("id, nom, genre, description, image_path");
+    const ref = refs?.length ? (refs as Reference[]) : null;
     // Vêtements : ceux de la photo, sauf si le texte en demande d'autres (ils passent alors avant la règle de la tenue)
     if (ref)
       for (const pl of scenesNeuves) {
@@ -366,7 +382,7 @@ export async function lancerSerieRapide(
           supabase,
           profile.id,
           [{ id: pl.id, image_description: String(pl.image_description) }],
-          [ref as Reference],
+          ref,
           tenue ? { voulu: `The people now wear these clothes instead of the reference clothes (same faces): ${tenue}` } : {},
         );
       }
@@ -414,6 +430,24 @@ export async function lancerSerieRapide(
   await marquerEnProduction(supabase, projectId);
   revalidatePath(`/projets/${projectId}`, "layout");
   return { ok: true, parIA, clips: parties.length, paroles };
+}
+
+// Noms des références « lieu » et « produit » : cités dans la description, ils font partir leur photo avec elle
+const REF_LIEU = "decor";
+const REF_PRODUIT = "produit";
+
+// Image de départ faite avec les photos données : les personnes dans le lieu tel quel, le produit bien visible
+function imageDeDepart(lieu: boolean, produit: boolean) {
+  return [
+    `The same ${REF_PERSONNES} as in their reference image (same faces, same hair, same clothes).`,
+    lieu
+      ? `They are in the ${REF_LIEU} exactly as shown in its reference image: the same place, background, furniture, objects, colours and light. Do not change, add or remove anything in the ${REF_LIEU}.`
+      : "They are in the same place as in their reference image.",
+    produit ? `The ${REF_PRODUIT} from its reference image is clearly visible in the scene, identical to its reference image (same shape, colours, logo and labels).` : "",
+    "Wide shot: every person's whole body is visible from head to feet, with space around them.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 // action : clip LTX qui sort avec la voix mêlée à son son (pas de vidéo qui parle LongCat)
