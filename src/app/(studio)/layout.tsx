@@ -15,6 +15,7 @@ export default async function StudioLayout({ children }: { children: React.React
     { href: "/rapide?mode=projet", libelle: "Nouveau projet", icone: "creer" },
     { href: "/", libelle: "Projets", icone: "projets" },
     { href: "/voix", libelle: "Voix IA", icone: "voix" },
+    { href: "/lipsync", libelle: "Lip-sync", icone: "lipsync" },
     { href: "/historique", libelle: "Historique", icone: "historique" },
     ...(profile.role === "responsable" ? [{ href: "/equipe", libelle: "Équipe", icone: "equipe" } as Entree] : []),
     { href: "/compte", libelle: "Mon compte", icone: "compte" },
