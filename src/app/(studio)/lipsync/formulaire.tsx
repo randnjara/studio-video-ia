@@ -1,6 +1,6 @@
 "use client";
 
-import { Mic, Square, Upload } from "lucide-react";
+import { ArrowUp, AudioLines, FileAudio, Loader2, Mic, Plus, Square, Type, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
@@ -165,118 +165,147 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
     }
   }
 
-  const onglet = (m: Mode, libelle: string) => (
-    <button
-      type="button"
-      onClick={() => setMode(m)}
-      className={`flex-1 rounded-xl px-3 py-2 font-medium transition ${mode === m ? "degrade" : "text-encre/80 hover:bg-surface-2"}`}
-    >
-      {libelle}
-    </button>
-  );
+  const onglets: { id: Mode; libelle: string; Icone: typeof Mic }[] = [
+    { id: "texte", libelle: "Texte", Icone: Type },
+    { id: "audio", libelle: "Fichier audio", Icone: FileAudio },
+    { id: "micro", libelle: "Micro", Icone: Mic },
+  ];
+  const video = Boolean(apercu && media?.type.startsWith("video/"));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <div className="carte flex flex-col gap-4 p-4">
-        <button
-          type="button"
-          onClick={() => entree.current?.click()}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            choisirMedia(e.dataTransfer.files[0]);
-          }}
-          className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-ligne bg-surface-2/30 p-4 text-center transition hover:border-accent"
-        >
-          <Upload className="size-7" aria-hidden />
-          <span className="font-semibold">{media ? media.name : "1. Photo ou vidéo de la personne"}</span>
-          <span className="text-sm text-sourdine">JPG, PNG, WebP, MP4, MOV, WebM</span>
-        </button>
-        <input ref={entree} type="file" accept="image/*,video/*" hidden onChange={(e) => choisirMedia(e.target.files?.[0])} />
-
-        <div className="flex flex-col gap-2">
-          <span className="font-semibold">2. La voix</span>
-          <div className="flex gap-1 rounded-2xl bg-surface-2/50 p-1">
-            {onglet("texte", "Texte")}
-            {onglet("audio", "Fichier audio")}
-            {onglet("micro", "Micro")}
+    <div className="flex flex-col gap-3">
+      <div
+        className="carte flex flex-col gap-3 p-3 md:p-4"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          choisirMedia(e.dataTransfer.files[0]);
+        }}
+      >
+        {/* Onglets : d'où vient la voix */}
+        <div className="flex gap-1 overflow-x-auto border-b border-ligne pb-2">
+          {onglets.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              onClick={() => setMode(o.id)}
+              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                mode === o.id ? "bg-surface-2 text-encre" : "text-encre/70 hover:text-encre"
+              }`}
+            >
+              <o.Icone className="size-4" aria-hidden /> {o.libelle}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-4">
+          <div className="flex shrink-0 flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={() => entree.current?.click()}
+              title="Photo ou vidéo de la personne"
+              className={`relative flex size-20 items-center justify-center overflow-hidden rounded-xl border bg-surface-2/50 text-sourdine transition hover:border-accent hover:text-encre ${
+                apercu ? "border-accent" : "border-dashed border-ligne"
+              }`}
+            >
+              {video ? (
+                <video src={apercu!} muted autoPlay loop playsInline className="size-full object-cover" />
+              ) : apercu ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={apercu} alt="Personne qui va parler" className="size-full object-cover" />
+              ) : (
+                <Plus className="size-6" aria-hidden />
+              )}
+            </button>
+            <span className="text-xs text-sourdine">Personne</span>
+            <input ref={entree} type="file" accept="image/*,video/*" hidden onChange={(e) => choisirMedia(e.target.files?.[0])} />
           </div>
-          {mode === "texte" ? (
-            <>
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            {mode === "texte" ? (
               <textarea
-                className="champ min-h-24 resize-y rounded-xl"
+                className="min-h-24 flex-1 resize-y bg-transparent text-base outline-none placeholder:text-encre/45"
                 placeholder="Ce que la personne dit…"
+                aria-label="Texte dit par la personne"
                 maxLength={600}
                 value={texte}
                 onChange={(e) => setTexte(e.target.value)}
               />
-              <select className="champ rounded-xl" value={voixId} onChange={(e) => setVoixId(e.target.value)}>
-                {voix.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.nom} · {v.langue} · {v.genre}
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : mode === "audio" ? (
-            <>
-              <button type="button" className="bouton-discret" onClick={() => entreeAudio.current?.click()}>
-                <Upload className="size-4" aria-hidden /> {audio ? audio.name : "Choisir un audio (MP3, WAV, M4A, WebM)"}
+            ) : mode === "audio" ? (
+              <>
+                <button type="button" className="bouton-discret self-start" onClick={() => entreeAudio.current?.click()}>
+                  <Upload className="size-4" aria-hidden /> {audio ? audio.name : "Choisir un audio (MP3, WAV, M4A, WebM)"}
+                </button>
+                <input ref={entreeAudio} type="file" accept="audio/*" hidden onChange={(e) => choisirAudio(e.target.files?.[0] ?? null)} />
+              </>
+            ) : (
+              <button
+                type="button"
+                className={`self-start ${enregistre ? "bouton-danger" : "bouton-discret"}`}
+                onClick={() => (enregistre ? micro.current?.stop() : demarrerMicro())}
+              >
+                {enregistre ? <Square className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />}
+                {enregistre ? "Arrêter l'enregistrement" : audio ? "Recommencer l'enregistrement" : "Enregistrer au micro"}
               </button>
-              <input ref={entreeAudio} type="file" accept="audio/*" hidden onChange={(e) => choisirAudio(e.target.files?.[0] ?? null)} />
-            </>
+            )}
+            {mode !== "texte" && ecoute ? <audio controls src={ecoute} className="w-full" /> : null}
+            <input
+              className="border-t border-ligne bg-transparent pt-2 text-sm outline-none placeholder:text-encre/45"
+              placeholder="Gestes (facultatif) : ex. elle montre la casserole puis sourit. Vide : gestes naturels."
+              aria-label="Gestes"
+              maxLength={1000}
+              value={gestes}
+              onChange={(e) => setGestes(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-ligne pt-3 text-sm">
+          <span className="degrade ml-1 flex size-5 items-center justify-center rounded-md" aria-hidden>
+            <AudioLines className="size-3" />
+          </span>
+          <span className="font-medium text-encre/85">Studio Vidéo IA</span>
+          <span className="text-ligne">|</span>
+          {mode === "texte" ? (
+            <select
+              value={voixId}
+              onChange={(e) => setVoixId(e.target.value)}
+              aria-label="Voix"
+              className="max-w-64 cursor-pointer appearance-none rounded-lg bg-transparent px-2 py-1 font-medium text-encre/85 outline-none hover:bg-surface-2"
+            >
+              {voix.map((v) => (
+                <option key={v.id} value={v.id} className="bg-surface text-encre">
+                  {v.nom} · {v.langue} · {v.genre}
+                </option>
+              ))}
+            </select>
           ) : (
+            <span className="text-encre/85">
+              {dureeVoix
+                ? `${Math.floor(dureeVoix / 60) ? `${Math.floor(dureeVoix / 60)} min ` : ""}${Math.round(dureeVoix % 60)} s · ≈ ${Math.max(2, Math.round(dureeVoix * 0.9))} min de calcul`
+                : "Durée de la voix"}
+            </span>
+          )}
+          <span className="text-sourdine">·</span>
+          <span className="text-encre/85">1080P</span>
+          <span className="ml-auto flex items-center gap-3">
+            {etape ? <span className="text-xs text-sourdine">{etape}</span> : null}
             <button
               type="button"
-              className={enregistre ? "bouton-danger" : "bouton-discret"}
-              onClick={() => (enregistre ? micro.current?.stop() : demarrerMicro())}
+              disabled={!pret}
+              onClick={creer}
+              title="Créer la vidéo qui parle"
+              aria-label="Créer la vidéo qui parle"
+              className="degrade flex size-10 items-center justify-center rounded-full shadow-[0_6px_20px_-6px_var(--accent)] transition disabled:opacity-35 disabled:shadow-none"
             >
-              {enregistre ? <Square className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />}
-              {enregistre ? "Arrêter l'enregistrement" : audio ? "Recommencer l'enregistrement" : "Enregistrer au micro"}
+              {etape ? <Loader2 className="size-5 animate-spin" /> : <ArrowUp className="size-5" />}
             </button>
-          )}
-          {mode !== "texte" && ecoute ? <audio controls src={ecoute} className="w-full" /> : null}
-          {mode !== "texte" && dureeVoix ? (
-            <p className="text-sm text-sourdine">
-              La vidéo durera toute la voix : {Math.floor(dureeVoix / 60) ? `${Math.floor(dureeVoix / 60)} min ` : ""}
-              {Math.round(dureeVoix % 60)} s. Calcul sur le PC : environ {Math.max(2, Math.round(dureeVoix * 0.9))} min.
-            </p>
-          ) : mode === "texte" ? (
-            <p className="text-sm text-sourdine">La vidéo durera exactement le temps de la voix.</p>
-          ) : null}
+          </span>
         </div>
-
-        <label className="flex flex-col gap-2">
-          <span className="font-semibold">3. Gestes (facultatif)</span>
-          <textarea
-            className="champ min-h-20 resize-y rounded-xl"
-            placeholder="Ex. : elle montre la casserole de la main droite, puis sourit. Laissez vide : gestes naturels choisis par le moteur."
-            maxLength={1000}
-            value={gestes}
-            onChange={(e) => setGestes(e.target.value)}
-          />
-        </label>
-
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
-          La personne de la photo et la voix sont d&apos;accord pour cette vidéo.
-        </label>
-        {erreur ? <p className="message-erreur">{erreur}</p> : null}
-        <button type="button" disabled={!pret} onClick={creer} className="bouton degrade rounded-full py-3 text-lg disabled:opacity-40">
-          {etape ?? "Créer la vidéo qui parle →"}
-        </button>
       </div>
-
-      <div className="carte flex min-h-80 items-center justify-center overflow-hidden p-2">
-        {apercu && media?.type.startsWith("video/") ? (
-          <video src={apercu} controls muted className="max-h-[70vh] rounded-2xl" />
-        ) : apercu ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={apercu} alt="Personne qui va parler" className="max-h-[70vh] rounded-2xl object-contain" />
-        ) : (
-          <p className="text-sourdine">Aperçu de la personne</p>
-        )}
-      </div>
+      <label className="flex items-start gap-2 px-1 text-sm text-sourdine">
+        <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
+        La personne de la photo et la voix sont d&apos;accord pour cette vidéo.
+      </label>
+      {erreur ? <p className="message-erreur">{erreur}</p> : null}
+      <p className="px-1 text-xs text-sourdine">La vidéo durera toute la voix ; sans gestes écrits, le moteur fait des gestes naturels.</p>
     </div>
   );
 }
