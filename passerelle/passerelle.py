@@ -406,9 +406,15 @@ def orchestrateur():
             if "leger" in cours:
                 LEGER.dernier_travail = maintenant
             # Pic de mémoire du moteur lourd seul sur la carte (IA texte en pause) : sert à savoir ce qui tient à côté
-            if "lourd" in cours and CONTENEURS.groupe and not LEGER.groupe and maintenant - dernier_releve > 6 and not SIMULATION:
+            # Relevé pendant tout le travail, retenu à sa fin seulement (au début du calcul, le modèle n'est pas encore
+            # entièrement en mémoire : 20 Go relevés pour la photo, 47 Go à la fin, 16/12) ; faussé si un léger tourne à côté
+            if "lourd" in cours and CONTENEURS.groupe and maintenant - dernier_releve > 5 and not SIMULATION:
                 dernier_releve = maintenant
-                noter_pic(CONTENEURS.groupe, nvidia("memory.used"))
+                g = CONTENEURS.groupe
+                if LEGER.groupe:
+                    RELEVES[g] = None
+                elif g not in RELEVES or RELEVES[g] is not None:
+                    RELEVES[g] = max(RELEVES.get(g) or 0, nvidia("memory.used") or 0)
             if va_lourd and not (CONTENEURS.groupe == va_lourd and CONTENEURS.en_marche()):
                 if LEGER.groupe and "leger" not in cours and not ensemble_possible(va_lourd, {LEGER.groupe}):
                     LEGER.arreter(f"place pour {va_lourd}")
@@ -594,8 +600,8 @@ async def resultat(id_: str, requete: Request):
     corps = await requete.json()
     with VERROU, closing(connexion()) as c, c:
         t = c.execute("SELECT statut, groupe FROM travaux WHERE id=?", (id_,)).fetchone()
-        if t and corps.get("vram_go"):
-            noter_pic(t["groupe"], corps["vram_go"])
+        if t:
+            noter_pic(t["groupe"], max(float(corps.get("vram_go") or 0), RELEVES.pop(t["groupe"], None) or 0))
         if not t or t["statut"] != "IN_PROGRESS":
             return {"ok": False, "raison": "travail annulé ou expiré"}
         if "erreur_hote" in corps:
@@ -789,6 +795,7 @@ def place(groupe):
 
 
 FICHIER_PICS = os.path.join(DOSSIER_DONNEES, "vram-pics.json")
+RELEVES = {}  # groupe lourd -> plus haut relevé nvidia-smi du travail en cours (None : un léger tournait à côté)
 PICS = {}
 if os.path.isfile(FICHIER_PICS):
     try:

@@ -239,6 +239,10 @@ export async function photoDeDepart(
       consigne: avecMouvement(consigne, prec.cadrage, plan.cadrage, Number(plan.duration_s) || 5),
     };
   if (essais.some((t) => t.status === "en_cours")) return "attendre";
+  // Plan d'avant avec des paroles mais encore sans essai : sa vidéo qui parle est en train d'être posée (une par appel,
+  // après les vidéos muettes). Sans cette attente, les plans 6, 8… partaient de la photo avant les plans 1 à 5 (16/12).
+  const paroles = String((prec as { voiceover_text?: string | null }).voiceover_text ?? "").trim();
+  if (essais.length === 0 && paroles && lot && Date.now() - Date.parse(lot) < 20 * 60 * 1000) return "attendre";
   if (lot && essais[0]?.created_at === lot && ["echouee", "annulee"].includes(essais[0].status)) return "rate";
   return seule;
 }
