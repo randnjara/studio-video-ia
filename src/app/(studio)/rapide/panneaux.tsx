@@ -113,10 +113,10 @@ export function VideosRecentes({ videos }: { videos: VideoRecente[] }) {
     <section className="carte flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-xl font-bold">
-          <Film className="size-6 text-accent" aria-hidden /> Mes vidéos récentes
+          <Film className="size-6 text-accent" aria-hidden /> Projets récents
         </h2>
         <Link href="/" className="flex items-center gap-1 font-medium text-encre/85 hover:text-accent">
-          Tout voir <ChevronRight className="size-4" />
+          Voir tout <ChevronRight className="size-4" />
         </Link>
       </div>
       {videos.length === 0 ? (

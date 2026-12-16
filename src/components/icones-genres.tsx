@@ -1,15 +1,28 @@
-import { Drama, Film, Gem, GraduationCap, type LucideIcon, Megaphone, MessageSquareQuote, Music, Smartphone, Swords } from "lucide-react";
+import { CalendarHeart, Clapperboard, Film, GraduationCap, type LucideIcon, Megaphone, MessageSquareQuote, Music, Smartphone, Swords } from "lucide-react";
 import type { Genre } from "@/lib/genres";
 
-// Icônes des styles de vidéo dans l'interface (menu, cartes, titres) : même trait que le reste du menu, pas d'emoji
+// Icônes des styles de vidéo dans l'interface (modèles de projet, titres) : même trait que le menu, pas d'emoji
 export const ICONES_GENRES: Record<Genre, LucideIcon> = {
-  drame: Drama,
+  drame: Film,
   action: Swords,
   publicite: Megaphone,
-  mariage: Gem,
+  mariage: CalendarHeart,
   temoignage: MessageSquareQuote,
   clip: Music,
   vlog: Smartphone,
   explication: GraduationCap,
-  histoire: Film,
+  histoire: Clapperboard,
 };
+
+// Nom des modèles de projet (accueil)
+export const MODELES: { genre: Genre; libelle: string }[] = [
+  { genre: "drame", libelle: "Film & Série" },
+  { genre: "action", libelle: "Action & Cascades" },
+  { genre: "publicite", libelle: "Publicité" },
+  { genre: "mariage", libelle: "Événementiel" },
+  { genre: "clip", libelle: "Musique & Clip" },
+  { genre: "explication", libelle: "Formation & Tutoriel" },
+  { genre: "temoignage", libelle: "Interview & Témoignage" },
+  { genre: "vlog", libelle: "Vlog & Souvenirs" },
+  { genre: "histoire", libelle: "Histoire & Court métrage" },
+];

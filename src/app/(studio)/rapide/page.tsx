@@ -7,7 +7,8 @@ import { CreationRapide, type VoixRapide } from "./creation-rapide";
 import { lireFilm } from "@/lib/film";
 import { type VideoRecente, VideosRecentes } from "./panneaux";
 import Link from "next/link";
-import { Film, Play } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { ICONES_GENRES, MODELES } from "@/components/icones-genres";
 
 const ERREURS: Record<string, string> = {
   "projet-incomplet": "Donnez un titre au projet et choisissez un espace.",
@@ -113,23 +114,42 @@ export default async function PageRapide({
   return (
     <div className="flex flex-col gap-6">
       {!enProjet && (
-      <div className="flex flex-col items-center gap-5 text-center">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight md:text-[2.6rem]">Que souhaitez-vous créer aujourd&apos;hui ?</h1>
-          <p className="mt-2 text-lg text-encre/80">Transformez vos images et vos idées en vidéos captivantes avec l&apos;IA.</p>
-        </div>
-        <div className="flex rounded-full border border-ligne bg-surface/70 p-1">
-          <Link
-            href="/rapide"
-            className="degrade flex items-center gap-2 rounded-full px-6 py-2.5 text-lg font-semibold shadow-[0_6px_24px_-6px_var(--accent)] transition"
-          >
-            <Play className="size-5 fill-current" aria-hidden /> Créer une vidéo
-          </Link>
-          <Link href="/" className="flex items-center gap-2 rounded-full px-6 py-2.5 text-lg font-medium text-encre/80 transition hover:text-encre">
-            <Film className="size-5" aria-hidden /> Mes créations
-          </Link>
-        </div>
-      </div>
+        <>
+          {/* Bannière */}
+          <section className="relative overflow-hidden rounded-3xl border border-ligne bg-[#120c26] text-white">
+            <img src="/images/banniere-studio.jpg" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover" aria-hidden />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#120c26] via-[#120c26]/90 to-[#120c26]/10" aria-hidden />
+            <div className="relative flex max-w-xl flex-col items-start gap-4 p-7 md:p-10">
+              <span className="rounded-full border border-white/40 bg-white/10 px-3 py-1 text-sm font-semibold tracking-wide">STUDIO</span>
+              <h1 className="text-3xl leading-tight font-bold md:text-[2.6rem]">Créez vos productions à la demande</h1>
+              <p className="text-lg text-white/85">Films • Publicités • Événements • Clips • Tutoriels • et plus…</p>
+              <a href="#creation" className="degrade mt-1 flex items-center gap-2 rounded-full px-6 py-3 text-lg font-semibold shadow-[0_6px_24px_-6px_var(--accent)]">
+                Démarrer un projet <ArrowRight className="size-5" aria-hidden />
+              </a>
+            </div>
+          </section>
+          <VideosRecentes videos={toutes} />
+          {/* Modèles de projet : chacun ouvre sa page à part */}
+          <section className="flex flex-col gap-4">
+            <h2 className="text-2xl font-bold">Modèles de projet</h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-9">
+              {MODELES.map(({ genre, libelle }) => {
+                const Icone = ICONES_GENRES[genre];
+                return (
+                  <Link
+                    key={genre}
+                    href={`/creer/${genre}`}
+                    className="flex aspect-[4/3] flex-col items-center justify-center gap-3 rounded-2xl border border-ligne bg-surface-2/40 p-3 text-center text-[15px] font-semibold transition hover:border-accent hover:bg-accent/15"
+                  >
+                    <Icone className="size-9 text-accent" aria-hidden />
+                    {libelle}
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+          <h2 id="creation" className="scroll-mt-6 text-2xl font-bold">Création libre</h2>
+        </>
       )}
       {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
       {enProjet ? (
@@ -143,7 +163,6 @@ export default async function PageRapide({
           episodes={(episodes ?? []) as { id: string; title: string }[]}
         />
       )}
-      {!enProjet && <VideosRecentes videos={toutes} />}
     </div>
   );
 }
