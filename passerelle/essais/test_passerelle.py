@@ -15,7 +15,7 @@ import time
 ICI = os.path.dirname(os.path.abspath(__file__))
 PASSERELLE = os.path.dirname(ICI)
 JETON = "essai-" + "x" * 40
-PORT = 8765
+PORT = int(os.environ.get("PORT_ESSAI", "8795"))
 os.environ.update(
     GPU_LOCAL_TOKEN=JETON, PASSERELLE_PORT=str(PORT), PASSERELLE_SIMULATION="1",
     PASSERELLE_DONNEES=tempfile.mkdtemp(prefix="passerelle-essai-"), GARDER_CHAUD_S="2",
