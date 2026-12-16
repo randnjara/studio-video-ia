@@ -41,16 +41,14 @@ export function Navigation({ entrees }: { entrees: Entree[] }) {
         const titre = e.groupe && entrees[i - 1]?.groupe !== e.groupe ? e.groupe : null;
         return (
           <div key={e.href} className="contents">
-            {titre && <p className="hidden px-4 pt-2 text-xs font-semibold tracking-wide text-sourdine uppercase md:block">{titre}</p>}
+            {titre && <p className="hidden px-4 pt-3 pb-1 text-[15px] font-medium text-sourdine md:block">{titre}</p>}
             <Link
               href={e.href}
-              className={`flex shrink-0 items-center gap-3 rounded-2xl whitespace-nowrap transition ${
-                e.groupe ? "px-4 py-1.5 text-sm md:pl-6" : "px-4 py-3 text-[15px]"
-              } font-medium ${
+              className={`flex shrink-0 items-center gap-3 rounded-2xl px-4 py-3 text-[15px] font-medium whitespace-nowrap transition ${
                 actif ? "degrade font-semibold shadow-[0_6px_24px_-6px_var(--accent)]" : "text-encre/85 hover:bg-surface-2 hover:text-encre"
               }`}
             >
-              <Icone aria-hidden className={`${e.groupe ? "size-[18px]" : "size-5"} shrink-0`} strokeWidth={actif ? 2.4 : 2} />
+              <Icone aria-hidden className="size-5 shrink-0" strokeWidth={actif ? 2.4 : 2} />
               {e.libelle}
             </Link>
           </div>
