@@ -204,15 +204,27 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
 // Fiche de la photo (Qwen la regarde) : vêtements de chacun de la tête aux pieds, coiffure, et le lieu. Ajoutée à
 // chaque vidéo LTX : sans elle, une vidéo qui part d'une image cadrée à la taille réinvente le bas (short devenu
 // pantalon, essai du 15/12/2026) et le décor.
-export async function decrireApparence(imageUrl: string, env: Env = process.env): Promise<string | null> {
+export async function decrireApparence(imageUrl: string, env: Env = process.env, avecLieu = true): Promise<string | null> {
   const r = await texteLocal(
     "You describe a photo for a video model. Plain English, no lists, no other text.",
-    "Describe exactly what each person wears, from head to feet (colours, type of garment, length: shorts or long trousers, shoes, accessories), and their hair, in one short sentence per person. Then one short sentence describing the place.",
+    `Describe exactly what each person wears, from head to feet (colours, type of garment, length: shorts or long trousers, shoes, accessories), and their hair, in one short sentence per person.${avecLieu ? " Then one short sentence describing the place." : " Do not describe the place or the background."}`,
     env,
     imageUrl,
   );
   const t = r?.replace(/\s+/g, " ").trim();
   return t && t.length > 20 ? t.slice(0, 700) : null;
+}
+
+// Photo du lieu donnée à part (Création rapide) : une ou deux phrases sur le décor, pour qu'il reste le même
+export async function decrireLieu(imageUrl: string, env: Env = process.env): Promise<string | null> {
+  const r = await texteLocal(
+    "You describe a photo for a video model. Plain English, no lists, no other text.",
+    "Describe this place in two short sentences: what kind of place it is, the main furniture and objects, the colours and the light.",
+    env,
+    imageUrl,
+  );
+  const t = r?.replace(/\s+/g, " ").trim();
+  return t && t.length > 20 ? t.slice(0, 500) : null;
 }
 
 // Les vidéos de la création (actions et paroles), et si l'IA du PC les a écrites. Sans elle : les phrases réparties
