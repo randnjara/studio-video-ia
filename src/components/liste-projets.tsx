@@ -14,6 +14,7 @@ export type ProjetListe = {
   workspace_id: string;
   updated_at: string;
   deleted_at: string | null;
+  categorie?: string | null;
   scenes: { count: number }[];
 };
 
@@ -47,7 +48,7 @@ export function ListeProjets({
                 <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {liste.map((p) => (
                     <li key={p.id} className="carte flex flex-col gap-3 overflow-hidden pt-0 transition hover:border-accent">
-                      <Link href={`/projets/${p.id}`} className="-mx-5 block aspect-video shrink-0 overflow-hidden bg-surface-2" tabIndex={-1} aria-hidden>
+                      <Link href={p.categorie === "clip" ? `/projets/${p.id}/clips` : `/projets/${p.id}`} className="-mx-5 block aspect-video shrink-0 overflow-hidden bg-surface-2" tabIndex={-1} aria-hidden>
                         {apercus[p.id]?.type === "image" ? (
                           <img src={apercus[p.id].url} alt="" loading="lazy" className="size-full object-cover" />
                         ) : apercus[p.id]?.type === "video" ? (
@@ -56,7 +57,7 @@ export function ListeProjets({
                           <span className="flex size-full items-center justify-center text-4xl text-sourdine/60">🎬</span>
                         )}
                       </Link>
-                      <Link href={`/projets/${p.id}`} className="flex flex-col gap-1">
+                      <Link href={p.categorie === "clip" ? `/projets/${p.id}/clips` : `/projets/${p.id}`} className="flex flex-col gap-1">
                         <span className="flex items-start justify-between gap-2">
                           <span className="font-semibold">{p.title}</span>
                           <span className={`pastille shrink-0 ${couleurStatut(p.status)}`}>{STATUTS_PROJET[p.status]}</span>
@@ -67,18 +68,22 @@ export function ListeProjets({
                         <span className="text-xs text-sourdine">Modifié le {dateCourte(p.updated_at)}</span>
                       </Link>
                       <div className="mt-auto flex items-center gap-2 border-t border-ligne pt-3 text-sm">
-                        <Link href={`/projets/${p.id}`} className="lien">
+                        <Link href={p.categorie === "clip" ? `/projets/${p.id}/clips` : `/projets/${p.id}`} className="lien">
                           Ouvrir
                         </Link>
-                        <Link href={`/projets/${p.id}/plans`} className="lien">
-                          Plans
-                        </Link>
-                        <Link href={`/projets/${p.id}/clips`} className="lien">
-                          Clips
-                        </Link>
-                        <Link href={`/projets/${p.id}/montage`} className="lien">
-                          Montage
-                        </Link>
+                        {p.categorie !== "clip" && (
+                          <>
+                            <Link href={`/projets/${p.id}/plans`} className="lien">
+                              Plans
+                            </Link>
+                            <Link href={`/projets/${p.id}/clips`} className="lien">
+                              Clips
+                            </Link>
+                            <Link href={`/projets/${p.id}/montage`} className="lien">
+                              Montage
+                            </Link>
+                          </>
+                        )}
                         <form action={supprimerProjet.bind(null, p.id)} className="ml-auto">
                           <BoutonEnvoi
                             className="bouton-danger px-2 py-1"
