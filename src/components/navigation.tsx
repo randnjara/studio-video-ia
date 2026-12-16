@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, Clapperboard, Folder, History, House, type LucideIcon, Megaphone, Mic, Swords, UserRound, Users } from "lucide-react";
+import { AudioLines, Folder, FolderPlus, History, House, type LucideIcon, Mic, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { ICONES_GENRES } from "@/components/icones-genres";
 import type { Genre } from "@/lib/genres";
@@ -11,12 +11,10 @@ export type Entree = { href: string; libelle: string; icone: keyof typeof ICONES
 
 const ICONES = {
   accueil: House,
-  creer: Clapperboard,
+  creer: FolderPlus,
   projets: Folder,
   voix: Mic,
   lipsync: AudioLines,
-  publicite: Megaphone,
-  film: Swords,
   historique: History,
   equipe: Users,
   compte: UserRound,
