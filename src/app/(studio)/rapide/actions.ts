@@ -13,7 +13,7 @@ import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
 import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, decrireApparence, decrireLieu, planifier } from "@/lib/serie";
 import { type Reference, demanderPhotos } from "@/lib/photos";
-import { langueDuTexte } from "@/lib/langue-texte";
+import { langueParlee } from "@/lib/voix-auto";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
 
 // Création rapide : une photo + une phrase = un clip, sans passer par le script, le tableau ni ChatGPT.
@@ -121,7 +121,7 @@ async function voixPour(supabase: Supa) {
   return (qui: Parole["qui"], texte: string, nom?: string) => {
     const cle = `${qui}|${nom ?? ""}`;
     if (nom && parPersonne.has(cle)) return parPersonne.get(cle)!;
-    const langue = langueDuTexte(texte);
+    const langue = langueParlee(texte);
     const meme = liste
       .filter((v) => v.langue === langue || v.langue.startsWith(`${langue}-`))
       .sort((a, b) => Number(Boolean(b.reglages?.naturelle)) - Number(Boolean(a.reglages?.naturelle)));

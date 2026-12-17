@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
 import { createClient } from "@/lib/supabase/client";
+import { genreDecrit, langueParlee, voixAuto } from "@/lib/voix-auto";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerLipsync } from "./actions";
 
@@ -55,7 +56,6 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
   const [apercu, setApercu] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("texte");
   const [texte, setTexte] = useState("");
-  const [voixId, setVoixId] = useState(voix[0]?.id ?? "");
   const [audio, setAudio] = useState<File | null>(null);
   const [ecoute, setEcoute] = useState<string | null>(null);
   const [enregistre, setEnregistre] = useState(false);
@@ -118,6 +118,8 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
     }
   }
 
+  // Voix choisie d'office : la langue du texte dit, et l'homme ou la femme décrit dans les gestes (sinon dans le texte)
+  const voixId = voixAuto(voix, langueParlee(texte), genreDecrit(gestes) ?? genreDecrit(texte))?.id ?? "";
   const voixPrete = mode === "texte" ? Boolean(texte.trim() && voixId) : Boolean(audio);
   const pret = Boolean(media && voixPrete && !etape && !enregistre);
 
@@ -248,7 +250,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
             {mode !== "texte" && ecoute ? <audio controls src={ecoute} className="w-full" /> : null}
             <input
               className="border-t border-ligne bg-transparent pt-2 text-sm outline-none placeholder:text-encre/45"
-              placeholder="Gestes (facultatif) : ex. elle montre la casserole puis sourit. Vide : gestes naturels."
+              placeholder="Qui parle et ses gestes (facultatif) : ex. une femme montre la casserole puis sourit. La voix suit la langue du texte."
               aria-label="Gestes"
               maxLength={1000}
               value={gestes}
@@ -261,27 +263,14 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
           <img src="/images/logo-studio.png" alt="" aria-hidden className="ml-1 size-6 rounded-md" />
           <span className="font-medium text-encre/85">Studio Vidéo IA</span>
           <span className="text-ligne">|</span>
-          {mode === "texte" ? (
-            <select
-              value={voixId}
-              onChange={(e) => setVoixId(e.target.value)}
-              aria-label="Voix"
-              className="max-w-64 cursor-pointer appearance-none rounded-lg bg-transparent px-2 py-1 font-medium text-encre/85 outline-none hover:bg-surface-2"
-            >
-              {voix.map((v) => (
-                <option key={v.id} value={v.id} className="bg-surface text-encre">
-                  {v.nom} · {v.langue} · {v.genre}
-                </option>
-              ))}
-            </select>
-          ) : (
+          {mode === "texte" ? null : (
             <span className="text-encre/85">
               {dureeVoix
                 ? `${Math.floor(dureeVoix / 60) ? `${Math.floor(dureeVoix / 60)} min ` : ""}${Math.round(dureeVoix % 60)} s · ≈ ${Math.max(2, Math.round(dureeVoix * 0.9))} min de calcul`
                 : "Durée de la voix"}
             </span>
           )}
-          <span className="text-sourdine">·</span>
+          {mode === "texte" ? null : <span className="text-sourdine">·</span>}
           <span className="text-encre/85">1080P</span>
           <span className="ml-auto flex items-center gap-3">
             {etape ? <span className="text-xs text-sourdine">{etape}</span> : null}
