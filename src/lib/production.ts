@@ -882,8 +882,9 @@ export async function suivreEssais(
 ) {
   if (essais.length === 0) return 0;
   const etat = etatLu ?? (await lireEtatFile(supabase, projectId));
-  const age = (e: EssaiEnCours) => attente(etat, e.created_at);
-  const bloque = (e: EssaiEnCours) => etat.enPause || (etat.serveurArrete && e.moteur !== "qualite");
+  const age = (e: EssaiEnCours) => attente(etat, e.created_at, e.scene_id);
+  const bloque = (e: EssaiEnCours) =>
+    etat.enPause || etat.plansEnPause.includes(e.scene_id) || (etat.serveurArrete && e.moteur !== "qualite");
   const serveurDe = (e: EssaiEnCours) => serveurDuMoteur(e.moteur, etat);
   let finis = 0;
 
@@ -989,13 +990,16 @@ export async function suivreEssais(
 
 // « Arrêter le lot » : annule chez RunPod les vidéos parties et retire de la file celles qui attendaient
 // (rien n'est facturé). Les vidéos déjà terminées restent. Renvoie le nombre arrêté et ceux à arrêter au clic suivant.
-export async function arreterEssais(supabase: SupabaseClient, projectId: string) {
+export async function arreterEssais(supabase: SupabaseClient, projectId: string, sceneId?: string) {
+  let requete = supabase
+    .from("takes")
+    .select("id, scene_id, runpod_job_id, moteur, scenes!takes_scene_id_fkey!inner(project_id, status)")
+    .eq("status", "en_cours")
+    .eq("scenes.project_id", projectId);
+  // « Annuler » d'un plan : seulement ses vidéos
+  if (sceneId) requete = requete.eq("scene_id", sceneId);
   const [{ data }, etat] = await Promise.all([
-    supabase
-      .from("takes")
-      .select("id, scene_id, runpod_job_id, moteur, scenes!takes_scene_id_fkey!inner(project_id, status)")
-      .eq("status", "en_cours")
-      .eq("scenes.project_id", projectId),
+    requete,
     lireEtatFile(supabase, projectId),
   ]);
   const essais = data ?? [];

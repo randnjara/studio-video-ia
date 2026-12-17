@@ -8,6 +8,7 @@ import { type Moteur, endpointLipsync, estMoteur, moteurParDefaut } from "@/lib/
 import { lireEtatFile } from "@/lib/file-attente";
 import { requireProfile } from "@/lib/session";
 import { ControleFile } from "../controle-file";
+import { annulerPlan, mettrePlanEnPause, reprendrePlan } from "../file-actions";
 import { refaireFilm, refuserClips, regenerer, retirerValidation, supprimerClip, validerClip } from "./actions";
 import { lireFilm } from "@/lib/film";
 import { SuiviEssais } from "./suivi-essais";
@@ -188,6 +189,7 @@ export default async function PageClips({
         responsable={profile.role === "responsable"}
         sp={sp}
         arretes={arretes}
+        parPlan
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -303,6 +305,32 @@ export default async function PageClips({
                         {choisi && <span className="pastille bg-succes text-surface">✓ Validé</span>}
                       </p>
                       {tourneIci && <AnneauPlan etapes={etapes} />}
+                      {tourneIci && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {etat.enPause || etat.plansEnPause.includes(plan.id) ? (
+                            <form action={reprendrePlan.bind(null, id, plan.id)}>
+                              <BoutonEnvoi className="bouton px-3 py-1 text-sm" enCours="…">
+                                ▶ Reprendre
+                              </BoutonEnvoi>
+                            </form>
+                          ) : (
+                            <form action={mettrePlanEnPause.bind(null, id, plan.id)}>
+                              <BoutonEnvoi className="bouton-discret px-3 py-1 text-sm" enCours="…">
+                                ⏸ Pause
+                              </BoutonEnvoi>
+                            </form>
+                          )}
+                          <form action={annulerPlan.bind(null, id, plan.id)}>
+                            <BoutonEnvoi
+                              className="bouton-danger px-3 py-1 text-sm"
+                              enCours="Annulation…"
+                              confirmer="Annuler cette vidéo ? Elle s'arrête sans être facturée ; « Regénérer » la relance quand vous voulez."
+                            >
+                              ✕ Annuler
+                            </BoutonEnvoi>
+                          </form>
+                        </div>
+                      )}
                       {tourneIci && etapes.map((e) =>
                         e.status === "en_cours" && estTravail(e.runpod_job_id) ? (
                           <details key={e.id} className="mt-1 text-xs">

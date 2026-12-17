@@ -9,6 +9,9 @@ const MESSAGES: Record<string, string> = {
     "Serveur local arrêté : plus rien ne part vers le PC. Ce qui attendait reste dans la file et repartira au redémarrage.",
   "serveur-redemarre": "Serveur local redémarré : la file repart toute seule.",
   "sans-serveur": "Il n'y a pas encore de serveur local à arrêter.",
+  "pause-plan": "Pause : cette vidéo attend. Les autres plans continuent. « Reprendre » la relance.",
+  "reprise-plan": "C'est reparti pour cette vidéo.",
+  "annule-plan": "Vidéo annulée (non facturée). « Regénérer » la relance quand vous voulez.",
 };
 
 // Boutons du bandeau de génération : pause / reprise et arrêt du lot pour le projet,
@@ -24,6 +27,7 @@ export function ControleFile({
   responsable,
   sp,
   arretes = 0,
+  parPlan = false,
 }: {
   projectId: string;
   onglet: Onglet;
@@ -37,6 +41,8 @@ export function ControleFile({
   sp: Record<string, string | undefined>;
   // Vidéos arrêtées par « Arrêter le lot » et pas relancées (onglet Clips)
   arretes?: number;
+  // Onglet Clips : pause et annulation sont sur chaque vidéo ; ici, seulement les messages
+  parPlan?: boolean;
 }) {
   const chemin = `/projets/${projectId}/${onglet}`;
   const message =
@@ -51,6 +57,7 @@ export function ControleFile({
   // Après « Arrêter le lot » : les vidéos arrêtées peuvent repartir d'un clic
   const aReprendre = enCours === 0 && arretes > 0;
 
+  if (parPlan) return message ? <p className="message-ok">{message}</p> : null;
   return (
     <>
       {message && <p className="message-ok">{message}</p>}

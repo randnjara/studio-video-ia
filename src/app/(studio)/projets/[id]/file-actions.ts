@@ -3,7 +3,16 @@
 import { noterEvenementServeur } from "@/lib/travaux";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { CLE_ARRET_SERVEUR, VALEUR_PAUSE, clePause, lireArretServeur, lireEtatFile, valeurReprise } from "@/lib/file-attente";
+import {
+  CLE_ARRET_SERVEUR,
+  VALEUR_PAUSE,
+  clePause,
+  clePausePlans,
+  lireArretServeur,
+  lireEtatFile,
+  lirePausePlans,
+  valeurReprise,
+} from "@/lib/file-attente";
 import { journaliser } from "@/lib/journal";
 import { arreterPhotos } from "@/lib/photos";
 import { arreterEssais, reprendreLotArrete, serveurDuMoteur } from "@/lib/production";
@@ -64,6 +73,62 @@ export async function reprendreLot(projectId: string, onglet: Onglet) {
   if (inscrits > 0) await ecrirePause(projectId, valeurReprise());
   await journaliser(supabase, profile.id, "reprise-lot", "projet", projectId, { videos: inscrits });
   retour(projectId, onglet, erreur && inscrits === 0 ? `erreur=${erreur}` : `lances=${inscrits}`);
+}
+
+// Boutons de chaque vidéo en cours (onglet Clips) : pause / reprise et annulation d'un seul plan
+function retourPlan(projectId: string, sceneId: string, params: string): never {
+  revalidatePath(`/projets/${projectId}`, "layout");
+  redirect(`/projets/${projectId}/clips?${params}&plan=${sceneId}#plan-${sceneId}`);
+}
+
+async function ecrirePausePlans(projectId: string, changer: (plans: Record<string, string>) => void) {
+  const admin = createAdminClient();
+  const { data } = await admin.from("reglages").select("valeur").eq("cle", clePausePlans(projectId)).maybeSingle();
+  const plans = lirePausePlans(data?.valeur);
+  changer(plans);
+  await admin.from("reglages").upsert({ cle: clePausePlans(projectId), valeur: JSON.stringify(plans), updated_at: new Date().toISOString() });
+}
+
+export async function mettrePlanEnPause(projectId: string, sceneId: string) {
+  const { supabase, profile } = await requireProfile();
+  const { data: plan } = await supabase.from("scenes").select("id").eq("id", sceneId).eq("project_id", projectId).maybeSingle();
+  if (!plan) redirect("/");
+  await ecrirePausePlans(projectId, (p) => (p[sceneId] = VALEUR_PAUSE));
+  await journaliser(supabase, profile.id, "pause-plan", "projet", projectId, { plan: sceneId });
+  retourPlan(projectId, sceneId, "file=pause-plan");
+}
+
+export async function reprendrePlan(projectId: string, sceneId: string) {
+  const { supabase, profile } = await requireProfile();
+  const { data: plan } = await supabase.from("scenes").select("id").eq("id", sceneId).eq("project_id", projectId).maybeSingle();
+  if (!plan) redirect("/");
+  const etat = await lireEtatFile(supabase, projectId);
+  // Projet entier en pause (ancien bouton du haut) : les autres plans en cours gardent leur pause, celui-ci repart
+  let autres: string[] = [];
+  if (etat.enPause) {
+    const { data } = await supabase
+      .from("takes")
+      .select("scene_id, scenes!takes_scene_id_fkey!inner(project_id)")
+      .eq("status", "en_cours")
+      .eq("scenes.project_id", projectId);
+    autres = [...new Set((data ?? []).map((t) => t.scene_id as string))].filter((id) => id !== sceneId);
+  }
+  await ecrirePausePlans(projectId, (p) => {
+    for (const id of autres) p[id] = VALEUR_PAUSE;
+    p[sceneId] = valeurReprise();
+  });
+  if (etat.enPause) await ecrirePause(projectId, valeurReprise());
+  await journaliser(supabase, profile.id, "reprise-plan", "projet", projectId, { plan: sceneId });
+  retourPlan(projectId, sceneId, "file=reprise-plan");
+}
+
+// « Annuler » : la vidéo de ce plan s'arrête (non facturée) ; les autres plans continuent
+export async function annulerPlan(projectId: string, sceneId: string) {
+  const { supabase, profile } = await requireProfile();
+  const { arretes } = await arreterEssais(supabase, projectId, sceneId);
+  await ecrirePausePlans(projectId, (p) => delete p[sceneId]);
+  await journaliser(supabase, profile.id, "annulation-plan", "projet", projectId, { plan: sceneId, videos: arretes });
+  retourPlan(projectId, sceneId, "file=annule-plan");
 }
 
 // Les boutons du serveur sont aussi dans « Équipe » : on revient sur la page d'où vient le clic
