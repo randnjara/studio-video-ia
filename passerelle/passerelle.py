@@ -123,6 +123,17 @@ def montages_code(groupe):
     return args
 
 
+# DNS des conteneurs : celui de Docker a lâché le 17/12 (16:37, internet du PC revenu) et six vidéos ont échoué sans
+# joindre le stockage du studio. Serveurs publics en plus ; host.docker.internal (la passerelle) reste joignable.
+DNS_CONTENEUR = [d.strip() for d in os.environ.get("DNS_CONTENEUR", "8.8.8.8,1.1.1.1").split(",") if d.strip() and d.strip() != "aucun"]
+
+
+def options_reseau():
+    if not DNS_CONTENEUR:
+        return []
+    return [a for d in DNS_CONTENEUR for a in ("--dns", d)] + ["--add-host", "host.docker.internal:host-gateway"]
+
+
 # Variables passées à chaque conteneur (mode carte 24/48 Go, cache des modèles…), réglables dans passerelle.env
 ENV_CONTENEUR = [v for v in os.environ.get("ENV_CONTENEUR", "HF_HOME=/hf;CACHE_MODELES=/hf/hub;MODE_LOCAL=1").split(";") if v.strip()]
 
@@ -362,6 +373,7 @@ class Conteneurs:
         args = [
             "run", "-d", "--name", self.nom, "--gpus", "all", "--shm-size", "16g",
             *(["--memory", MEMOIRE_MAX[groupe], "--memory-swap", MEMOIRE_MAX[groupe]] if groupe in MEMOIRE_MAX else []),
+            *options_reseau(),
             "-v", f"{VOLUME_MODELES}:/hf",
             "-v", f"{ICI}:/hote:ro",
             *montages_code(groupe),
@@ -591,7 +603,8 @@ def prochain_travail(groupe: str):
         # L'autre place garde un moteur qui ne tient pas à côté : il sera arrêté par l'orchestrateur, on attend
         if autre.groupe and not ensemble_possible(*((groupe, {autre.groupe}) if cont is CONTENEURS else (autre.groupe, {groupe}))):
             return Response(status_code=204)
-        t = c.execute("SELECT * FROM travaux WHERE statut='IN_QUEUE' AND groupe=? ORDER BY cree_ms LIMIT 1", (groupe,)).fetchone()
+        t = c.execute("SELECT * FROM travaux WHERE statut='IN_QUEUE' AND groupe=? AND COALESCE(json_extract(entree, '$._pas_avant'), 0) <= ? "
+                      "ORDER BY cree_ms LIMIT 1", (groupe, maintenant_ms())).fetchone()
         if not t:
             return Response(status_code=204)
         c.execute("UPDATE travaux SET statut='IN_PROGRESS', debut_ms=?, essais=essais+1 WHERE id=?", (maintenant_ms(), t["id"]))
@@ -633,6 +646,18 @@ async def resultat(id_: str, requete: Request):
             return {"ok": False, "raison": "travail annulé ou expiré"}
         entree = json.loads(t["entree"])
         sortie = corps.get("output")
+        texte_erreur = corps.get("erreur_hote") or (sortie.get("error") if isinstance(sortie, dict) else None)
+        if erreur_reseau(texte_erreur) and entree.get("_reprises_reseau", 0) < REPRISES_RESEAU:
+            # Internet ou stockage du studio injoignable un moment : le travail repart seul un peu plus tard
+            n = entree.get("_reprises_reseau", 0) + 1
+            entree.update({"_reprises_reseau": n, "_pas_avant": maintenant_ms() + REPRISE_DELAI_MS * n})
+            c.execute("UPDATE travaux SET statut='IN_QUEUE', entree=?, sortie=NULL, debut_ms=NULL WHERE id=?", (json.dumps(entree), id_))
+            journal.warning(f"Travail {id_} : réseau coupé ({str(texte_erreur)[:120]}), reprise {n}/{REPRISES_RESEAU} dans {REPRISE_DELAI_MS * n // 1000} s")
+            try:
+                os.remove(fichier_video(id_))
+            except OSError:
+                pass
+            return {"ok": True, "reprise": n}
         if "erreur_hote" in corps:
             c.execute("UPDATE travaux SET statut='FAILED', erreur=?, fin_ms=? WHERE id=?",
                       (str(corps["erreur_hote"])[:2000], maintenant_ms(), id_))
@@ -795,6 +820,23 @@ def balayer_finitions():
                 os.remove(chemin)
         except OSError:
             pass
+
+
+# ------------------------------------------------- reprise après une coupure d'internet
+
+REPRISES_RESEAU = int(os.environ.get("REPRISES_RESEAU", "5"))
+REPRISE_DELAI_MS = int(float(os.environ.get("REPRISE_DELAI_S", "60")) * 1000)  # 1 min, puis 2, 3… entre deux reprises
+_RESEAU = (
+    "connectionerror", "nameresolution", "max retries exceeded", "temporary failure in name resolution", "getaddrinfo",
+    "connection reset", "connection aborted", "connection refused", "remote end closed", "connecttimeout", "readtimeout",
+    "timed out", "(502)", "(503)", "(504)", "(520)", "(521)", "(522)", "(523)", "(524)", "(530)",
+)
+
+
+def erreur_reseau(texte):
+    """Erreur due au réseau (internet, tunnel, stockage du studio injoignable), et non au calcul lui-même."""
+    t = str(texte or "").lower()
+    return bool(t) and any(m in t for m in _RESEAU)
 
 
 # ------------------------------------------------- texte (LM Studio)

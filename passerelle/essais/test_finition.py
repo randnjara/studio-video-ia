@@ -19,7 +19,7 @@ JETON = "essai-" + "x" * 40
 PORT = int(os.environ.get("PORT_ESSAI", "8796"))
 PORT_STUDIO = PORT + 1
 os.environ.update(
-    GPU_LOCAL_TOKEN=JETON, PASSERELLE_PORT=str(PORT), PASSERELLE_SIMULATION="1", GARDER_CHAUD_S="30",
+    GPU_LOCAL_TOKEN=JETON, PASSERELLE_PORT=str(PORT), PASSERELLE_SIMULATION="1", GARDER_CHAUD_S="30", REPRISE_DELAI_S="1",
     PASSERELLE_DONNEES=tempfile.mkdtemp(prefix="passerelle-finition-"), PASSERELLE_URL_INTERNE=f"http://127.0.0.1:{PORT}",
 )
 sys.path.insert(0, PASSERELLE)
@@ -101,6 +101,14 @@ try:
     s = attendre(r["id"], {"COMPLETED", "FAILED", "TIMED_OUT"})
     verifier("finition cassée : vidéo d'origine déposée", DEPOTS.get("/depot/b") == b"ECHEC-B", str(DEPOTS.get("/depot/b")))
     verifier("finition cassée : terminé avec repli", s["status"] == "COMPLETED" and "repli" in (s["output"].get("finition") or {}), str(s))
+
+    # Coupure d'internet : le travail repart seul, puis la vidéo arrive (finition comprise)
+    entree = {"video_path": "p/essais/r.mp4", "upload_url": f"http://127.0.0.1:{PORT_STUDIO}/depot/r", "contenu": "RESEAU-R"}
+    r = requests.post(f"{URL}/v2/local-ltx/run", headers=H, json={"input": entree}).json()
+    s = attendre(r["id"], {"COMPLETED", "FAILED"}, delai=40)
+    verifier("coupure réseau : reprise automatique puis vidéo livrée", s["status"] == "COMPLETED" and DEPOTS.get("/depot/r") == b"RESEAU-R+FINI"
+             and not s["output"].get("error"), str(s))
+    verifier("erreur de calcul (pas réseau) : pas de reprise", not passerelle.erreur_reseau("CUDA out of memory"))
 
     # Finition coupée (réglage actif=false) : le moteur dépose directement au studio, comme avant
     with open(passerelle.FICHIER_FINITION, "w", encoding="utf-8") as f:
