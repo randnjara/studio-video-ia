@@ -39,6 +39,6 @@ export function avancementVideo(etapes: EssaiPlan[], avancements: Record<string,
   const ici = a?.pct ?? 0;
   const pct = Math.max(0, Math.min(99, Math.round(((i + ici / 100) / n) * 100)));
   const quoi = n === 1 ? "Vidéo" : i === 0 ? "Étape 1/2 · mouvement" : "Étape 2/2 · bouche qui parle";
-  const ou = !a || a.enFile ? "en attente" : a.etape === "calcul" ? "calcul" : a.etape === "envoi" ? "dépôt" : "préparation";
+  const ou = !a || a.enFile ? "en attente" : a.etape === "calcul" ? "calcul" : a.etape === "envoi" ? "dépôt" : a.etape === "finition" ? "finition (netteté, fluidité)" : "préparation";
   return { pct, libelle: `${quoi} · ${ou}` };
 }

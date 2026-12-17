@@ -12,6 +12,7 @@ const ETAPES: Record<string, string> = {
   telechargement: "Préparation",
   calcul: "Création de la vidéo",
   envoi: "Envoi de la vidéo",
+  finition: "Finition : netteté et fluidité",
 };
 
 export type ResultatLipsync = {
