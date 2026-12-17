@@ -1,5 +1,6 @@
 "use client";
 
+import { Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Avancement, type EssaiPlan, avancementVideo } from "@/lib/video-du-plan";
 
@@ -12,7 +13,7 @@ export function annoncerAvancements(a: Record<string, Avancement>) {
   window.dispatchEvent(new CustomEvent(EVENEMENT));
 }
 
-// Anneau qui tourne avec le pourcentage de toute la vidéo du plan (mouvement puis bouche)
+// Barre d'avancement avec le pourcentage de toute la vidéo du plan (mouvement puis bouche)
 export function AnneauPlan({ etapes }: { etapes: EssaiPlan[] }) {
   const [avancements, setAvancements] = useState(derniers);
   useEffect(() => {
@@ -22,36 +23,22 @@ export function AnneauPlan({ etapes }: { etapes: EssaiPlan[] }) {
   }, []);
   const a = avancementVideo(etapes, avancements);
   if (!a) return null;
-  const r = 26;
-  const tour = 2 * Math.PI * r;
   return (
-    <div className="flex items-center gap-4 rounded-md bg-surface-2 p-4" aria-live="polite">
-      <div className="relative size-16 shrink-0">
-        <svg viewBox="0 0 64 64" className="size-16 -rotate-90">
-          <circle cx="32" cy="32" r={r} fill="none" strokeWidth="6" className="stroke-[var(--ligne)]" />
-          <circle
-            cx="32"
-            cy="32"
-            r={r}
-            fill="none"
-            strokeWidth="6"
-            strokeLinecap="round"
-            className="stroke-[var(--accent)] transition-[stroke-dashoffset] duration-700"
-            strokeDasharray={tour}
-            strokeDashoffset={tour * (1 - a.pct / 100)}
-          />
-        </svg>
-        {/* Petit arc qui tourne : on voit que ça vit, même entre deux nouvelles */}
-        <svg viewBox="0 0 64 64" className="absolute inset-0 size-16 animate-spin [animation-duration:2.5s]">
-          <circle cx="32" cy="32" r="31" fill="none" strokeWidth="2" strokeLinecap="round" className="stroke-[var(--accent)] opacity-60" strokeDasharray="20 175" />
-        </svg>
-        <span className="absolute inset-0 flex items-center justify-center text-sm font-bold">{a.pct} %</span>
-      </div>
-      <p className="text-sm">
-        <span className="font-semibold">Génération en cours</span>
-        <br />
-        <span className="text-sourdine">{a.libelle}</span>
+    <div className="rounded-xl border border-ligne bg-surface-2/60 p-4" aria-live="polite">
+      <p className="flex items-center gap-3">
+        <Settings className="size-6 shrink-0 animate-spin text-encre [animation-duration:4s]" aria-hidden />
+        <span className="text-lg font-bold">Génération en cours</span>
       </p>
+      <p className="mt-0.5 pl-9 text-sm text-accent">{a.libelle}</p>
+      <div className="mt-3 flex items-center gap-4">
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-[var(--ligne)]">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-accent to-[var(--accent-2)] shadow-[0_0_12px_var(--accent-2)] transition-[width] duration-700"
+            style={{ width: `${Math.max(2, a.pct)}%` }}
+          />
+        </div>
+        <span className="w-14 text-right text-xl font-bold">{a.pct} %</span>
+      </div>
     </div>
   );
 }
