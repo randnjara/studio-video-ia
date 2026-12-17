@@ -788,6 +788,114 @@ def sante_simple():
     return {"ok": True}
 
 
+# ------------------------------------------------- suivi de la carte (page « Carte graphique » du studio)
+
+DOSSIER_APPRENTISSAGE = os.environ.get("DOSSIER_APPRENTISSAGE", os.path.join(DOSSIER_DONNEES, "apprentissage"))
+NOMS_MOTEURS = {
+    "ltx": "LTX-2.3 — vidéo d'action avec son",
+    "worker": "Wan 2.2 / VACE — vidéo, photo, gestes",
+    "longcat": "LongCat — vidéo qui parle",
+    "lipsync": "Lip-sync",
+    "voix": "Voix",
+    "musique": "Musique",
+}
+
+
+def _derniere_ligne(chemin, taille=4000):
+    """Dernière ligne non vide d'un fichier texte (les barres de progression écrivent des \\r)."""
+    try:
+        with open(chemin, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - taille))
+            texte = f.read().decode("utf-8", errors="replace")
+        lignes = [l.strip() for l in texte.replace("\r", "\n").split("\n") if l.strip()]
+        return lignes[-1][:240] if lignes else None
+    except OSError:
+        return None
+
+
+def _nombre(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+@app.get("/carte", dependencies=[Depends(autorise)])
+def carte():
+    """Qui utilise la carte maintenant : moteurs du studio, IA texte (LM Studio), apprentissage de nuit."""
+    gpu = None
+    if not SIMULATION:
+        try:
+            r = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,"
+                                "power.draw,power.limit", "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                               timeout=15, creationflags=0x08000000 if os.name == "nt" else 0)
+            v = [x.strip() for x in r.stdout.strip().splitlines()[0].split(",")] if r.returncode == 0 else []
+            if len(v) >= 7:
+                gpu = {"nom": v[0], "utilise_go": round((_nombre(v[1]) or 0) / 1024, 1),
+                       "total_go": round((_nombre(v[2]) or 0) / 1024, 1), "activite": _nombre(v[3]),
+                       "temperature": _nombre(v[4]), "watts": _nombre(v[5]), "watts_max": _nombre(v[6])}
+        except Exception:
+            pass
+
+    # Conteneurs en marche : moteurs du studio (serveur-local-*) et apprentissage (appr-*)
+    en_marche = {}
+    if not SIMULATION:
+        try:
+            r = subprocess.run([DOCKER, "ps", "--format", "{{.Names}}|{{.Status}}"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=15, creationflags=0x08000000)
+            for ligne in r.stdout.splitlines():
+                if "|" in ligne:
+                    nom, statut = ligne.split("|", 1)
+                    en_marche[nom.strip()] = statut.strip()
+        except Exception:
+            pass
+
+    with closing(connexion()) as c:
+        lignes = c.execute("SELECT groupe, statut, COUNT(*) n, MIN(COALESCE(debut_ms, cree_ms)) depuis FROM travaux "
+                           "WHERE statut IN ('IN_QUEUE','IN_PROGRESS') GROUP BY groupe, statut").fetchall()
+    compte = {(l["groupe"], l["statut"]): (l["n"], l["depuis"]) for l in lignes}
+    moteurs = []
+    for g in GROUPES:
+        charge = f"serveur-local-{g}" in en_marche or (SIMULATION and g in (CONTENEURS.groupe, LEGER.groupe))
+        cours, depuis = compte.get((g, "IN_PROGRESS"), (0, None))
+        attente = compte.get((g, "IN_QUEUE"), (0, None))[0]
+        etat = "calcule" if cours else ("attend" if attente else ("charge" if charge else "arrete"))
+        moteurs.append({"groupe": g, "nom": NOMS_MOTEURS.get(g, g), "etat": etat, "en_cours": cours,
+                        "en_attente": attente, "depuis_ms": depuis, "pic_go": PICS.get(g)})
+
+    texte = {"modeles": [], "en_pause": os.path.isfile(FICHIER_PAUSE)}
+    try:
+        if not SIMULATION and os.path.isfile(LMS):
+            r = _lms("ps", "--json")
+            if r.returncode == 0:
+                texte["modeles"] = [m.get("identifier") or m.get("modelKey") for m in json.loads(r.stdout or "[]")
+                                    if isinstance(m, dict) and m.get("type", "llm") == "llm"]
+    except Exception:
+        pass
+
+    appr = [{"nom": n, "statut": s} for n, s in en_marche.items() if n.startswith("appr-")]
+    progression = None
+    dossier_logs = os.path.join(DOSSIER_APPRENTISSAGE, "logs")
+    if appr and os.path.isdir(dossier_logs):
+        fichiers = [os.path.join(dossier_logs, f) for f in os.listdir(dossier_logs) if f.endswith(".log")]
+        if fichiers:
+            progression = _derniere_ligne(max(fichiers, key=os.path.getmtime))
+    apprentissage = {"conteneurs": appr, "progression": progression,
+                 "derniere_nouvelle": _derniere_ligne(os.path.join(DOSSIER_APPRENTISSAGE, "orchestrateur.log"))}
+
+    alertes = []
+    studio_actif = [m["nom"] for m in moteurs if m["etat"] in ("calcule", "charge")]
+    if appr and studio_actif:
+        alertes.append(f"Apprentissage et studio en même temps sur la carte : {', '.join(studio_actif)} + {appr[0]['nom']}")
+    if appr and texte["modeles"]:
+        alertes.append(f"Apprentissage et Qwen en même temps sur la carte ({', '.join(texte['modeles'])})")
+    if gpu and gpu["total_go"] and gpu["utilise_go"] / gpu["total_go"] > 0.97:
+        alertes.append("Mémoire de la carte presque pleine")
+    return {"gpu": gpu, "moteurs": moteurs, "texte": texte, "apprentissage": apprentissage, "alertes": alertes,
+            "heure_ms": maintenant_ms()}
+
+
 # ------------------------------------------------- partage de la carte (deux places, lots)
 
 def place(groupe):

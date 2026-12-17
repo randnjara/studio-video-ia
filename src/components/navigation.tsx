@@ -5,6 +5,7 @@ import {
   CalendarHeart,
   ChevronDown,
   Clapperboard,
+  Cpu,
   Folder,
   GraduationCap,
   History,
@@ -78,6 +79,7 @@ const sections = (equipe: boolean): Section[] => [
     entrees: [
       { href: "/historique", libelle: "Historique", Icone: History },
       ...(equipe ? [{ href: "/equipe", libelle: "Collaborateurs", Icone: Users }] : []),
+      ...(equipe ? [{ href: "/carte", libelle: "Carte graphique", Icone: Cpu }] : []),
       { href: "/compte", libelle: "Préférences", Icone: Settings },
     ],
   },
