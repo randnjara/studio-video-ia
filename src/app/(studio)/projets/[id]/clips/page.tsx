@@ -1,5 +1,6 @@
 import { estTravail } from "@/lib/envoi";
 import Link from "next/link";
+import { Clapperboard, Pause, Play, RotateCcw, Scissors, Trash2, X } from "lucide-react";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { CONTROLES_CLIP, STATUTS_PLAN, couleurStatut } from "@/lib/libelles";
 import { ARRETE_A_LA_DEMANDE, signerLiens, suivreEssais } from "@/lib/production";
@@ -233,24 +234,26 @@ export default async function PageClips({
           // Lip-sync : seulement si le plan a son morceau de voix off découpé
           const aSaVoix = plan.voice_clips.some((v) => v.audio_path && v.duration_s !== null);
           return (
-            <section key={plan.id} id={`plan-${plan.id}`} className="carte flex scroll-mt-24 flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-3">
+            <section key={plan.id} id={`plan-${plan.id}`} className="carte flex scroll-mt-24 flex-col gap-4 !p-4">
+              <div className="flex flex-wrap items-center gap-4">
                 {photo && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photo} alt="" className="h-10 w-16 rounded object-cover" />
+                  <img src={photo} alt="" className="h-16 w-28 rounded-lg object-cover shadow" />
                 )}
-                <h2 className="font-bold">Plan {n}</h2>
-                <span className={`pastille ${couleurStatut(plan.status)}`}>{STATUTS_PLAN[plan.status] ?? plan.status}</span>
-                <p className="min-w-0 flex-1 truncate text-sm text-sourdine">{plan.voiceover_text}</p>
+                <h2 className="text-2xl font-bold">Plan {n}</h2>
+                <span className={`pastille !px-3 !py-1 !text-sm ${couleurStatut(plan.status)}`}>{STATUTS_PLAN[plan.status] ?? plan.status}</span>
+                <p className="min-w-0 flex-1 truncate text-sm text-sourdine" title={plan.voiceover_text ?? undefined}>
+                  {plan.voiceover_text}
+                </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <form action={regenerer.bind(null, id, plan.id)}>
                     <BoutonEnvoi
-                      className="bouton-discret px-3 py-1.5 text-sm"
+                      className="bouton-discret rounded-xl px-4 py-2 text-sm"
                       enCours="Lancement…"
                       disabled={tourne}
                       confirmer="Générer un nouveau clip ?"
                     >
-                      ↻ Regénérer{prochainMoteur === "lipsync" ? " (lip-sync)" : ""}
+                      <RotateCcw className="size-4" aria-hidden /> Régénérer{prochainMoteur === "lipsync" ? " (lip-sync)" : ""}
                     </BoutonEnvoi>
                   </form>
                   {/* Toujours visible, même quand le dernier essai était déjà en lip-sync */}
@@ -259,7 +262,7 @@ export default async function PageClips({
                       <form action={regenerer.bind(null, id, plan.id)}>
                         <input type="hidden" name="moteur" value="lipsync" />
                         <BoutonEnvoi
-                          className="bouton-discret px-3 py-1.5 text-sm"
+                          className="bouton-discret rounded-xl px-4 py-2 text-sm"
                           enCours="Lancement…"
                           disabled={tourne}
                           confirmer={`Générer ce plan en lip-sync (la bouche suit la voix off) ?`}
@@ -268,18 +271,18 @@ export default async function PageClips({
                         </BoutonEnvoi>
                       </form>
                     ) : (
-                      <Link href={`/projets/${id}/plans#voix-off`} className="bouton-discret px-3 py-1.5 text-sm">
-                        ✂ Découper la voix off
+                      <Link href={`/projets/${id}/plans#voix-off`} className="bouton-discret rounded-xl px-4 py-2 text-sm">
+                        <Scissors className="size-4" aria-hidden /> Découper la voix off
                       </Link>
                     ))}
                   {plan.status !== "refusee" && (
                     <form action={refuserClips.bind(null, id, plan.id)}>
                       <BoutonEnvoi
-                        className="bouton-danger"
+                        className="bouton-danger rounded-xl border border-alerte/60 px-4 py-2"
                         enCours="…"
                         confirmer="Aucun clip ne convient ? Le plan repart dans « Plans » pour être modifié."
                       >
-                        ✗ Refuser, à modifier
+                        <Trash2 className="size-4" aria-hidden /> Refuser, à modifier
                       </BoutonEnvoi>
                     </form>
                   )}
@@ -291,7 +294,7 @@ export default async function PageClips({
                 </p>
               )}
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="flex flex-col gap-4">
                 {videosDuPlan(plan.takes).map((etapes, k, toutes) => {
                   // Une vidéo = le mouvement puis la bouche (lip-sync), lancés ensemble : une seule carte, comme PixVerse
                   const t = essaiMontre(etapes);
@@ -299,34 +302,56 @@ export default async function PageClips({
                   const choisi = etapes.some((e) => plan.validated_take_id === e.id);
                   const tourneIci = etapes.some((e) => e.status === "en_cours");
                   return (
-                    <div key={t.id} className={`rounded-lg border p-3 ${choisi ? "border-succes bg-succes-doux" : "border-ligne"}`}>
-                      <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <div
+                      key={t.id}
+                      className={`grid gap-5 rounded-xl border p-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] ${choisi ? "border-succes bg-succes-doux" : "border-ligne bg-surface-2/40"}`}
+                    >
+                      <div className="min-w-0">
+                        {video ? (
+                          <video src={video} controls loop playsInline preload="metadata" className="aspect-video w-full rounded-xl bg-black object-contain" />
+                        ) : photo ? (
+                          <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={photo} alt="" className={`size-full object-cover ${tourneIci ? "" : "opacity-50"}`} />
+                            {tourneIci && (
+                              <span className="absolute inset-0 m-auto flex size-16 items-center justify-center rounded-full bg-black/60">
+                                <Play className="size-8 fill-white text-white" aria-hidden />
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="aspect-video w-full rounded-xl bg-surface-2" />
+                        )}
+                      </div>
+                      <div className="flex min-w-0 flex-col gap-3">
+                      <p className="flex items-center gap-3 text-xl font-bold">
+                        <Clapperboard className="size-7" aria-hidden />
                         Vidéo {toutes.length - k}
                         {choisi && <span className="pastille bg-succes text-surface">✓ Validé</span>}
                       </p>
                       {tourneIci && <AnneauPlan etapes={etapes} />}
                       {tourneIci && (
-                        <div className="mt-2 flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-3">
                           {etat.enPause || etat.plansEnPause.includes(plan.id) ? (
                             <form action={reprendrePlan.bind(null, id, plan.id)}>
-                              <BoutonEnvoi className="bouton px-3 py-1 text-sm" enCours="…">
-                                ▶ Reprendre
+                              <BoutonEnvoi className="bouton min-w-36 rounded-xl px-5 py-2.5" enCours="…">
+                                <Play className="size-5 fill-current" aria-hidden /> Reprendre
                               </BoutonEnvoi>
                             </form>
                           ) : (
                             <form action={mettrePlanEnPause.bind(null, id, plan.id)}>
-                              <BoutonEnvoi className="bouton-discret px-3 py-1 text-sm" enCours="…">
-                                ⏸ Pause
+                              <BoutonEnvoi className="bouton-discret min-w-36 rounded-xl px-5 py-2.5" enCours="…">
+                                <Pause className="size-5 fill-current" aria-hidden /> Pause
                               </BoutonEnvoi>
                             </form>
                           )}
                           <form action={annulerPlan.bind(null, id, plan.id)}>
                             <BoutonEnvoi
-                              className="bouton-danger px-3 py-1 text-sm"
+                              className="bouton-danger min-w-36 rounded-xl border border-alerte/70 px-5 py-2.5 text-base"
                               enCours="Annulation…"
                               confirmer="Annuler cette vidéo ? Elle s'arrête sans être facturée ; « Regénérer » la relance quand vous voulez."
                             >
-                              ✕ Annuler
+                              <X className="size-5" aria-hidden /> Annuler
                             </BoutonEnvoi>
                           </form>
                         </div>
@@ -354,7 +379,6 @@ export default async function PageClips({
                           La bouche n&apos;a pas pu être animée ({etapes[1].error ?? "arrêtée"}) : voici la vidéo sans lip-sync.
                         </p>
                       )}
-                      {video && <video src={video} controls loop playsInline preload="metadata" className="w-full rounded-md bg-black" />}
                       {aAmeliorer(t.controle).length > 0 && (
                         <p className="mt-2 text-xs text-sourdine">À améliorer : {aAmeliorer(t.controle).join(" · ")}</p>
                       )}
@@ -406,6 +430,7 @@ export default async function PageClips({
                             </BoutonEnvoi>
                           </form>
                         )}
+                      </div>
                       </div>
                     </div>
                   );
