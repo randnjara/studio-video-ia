@@ -17,7 +17,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { envoyerPhoto } from "@/lib/envoi-photo";
-import { langueDuTexte } from "@/lib/langue-texte";
+import { langueParlee } from "@/lib/voix-auto";
 import { promptRapide } from "@/lib/risques";
 import { HISTOIRE_MAX, SUITE_MODELE_MAX, parolesDuTexte } from "@/lib/serie";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
@@ -225,7 +225,7 @@ export function CreationRapide({
   function paroleModele() {
     if (paroles.length === 0) return undefined;
     const tout = paroles.map((x) => x.texte).join("\n");
-    const langue = langueDuTexte(tout);
+    const langue = langueParlee(tout);
     const meme = voix.filter((v) => v.langue === langue || v.langue.startsWith(`${langue}-`));
     const voixDe = (g: "homme" | "femme") => (meme.find((v) => v.genre === g) ?? meme[0] ?? voix[0])?.id ?? "";
     if (new Set(paroles.map((x) => x.qui)).size === 1) return { texte: tout, voixId: voixDe(paroles[0].qui) };
