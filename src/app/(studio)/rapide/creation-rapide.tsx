@@ -9,7 +9,6 @@ import {
   ImageIcon,
   Layers,
   Loader2,
-  Mic,
   PersonStanding,
   Plus,
   X,
@@ -518,25 +517,23 @@ export function CreationRapide({
 export type Outil = "video" | "voix" | "lipsync";
 const OUTILS = [
   { id: "video", titre: "Vidéo", Icone: Clapperboard },
-  { id: "voix", titre: "Studio d'enregistrement (voix)", Icone: Mic },
   { id: "lipsync", titre: "Doublage & Synchronisation (lip-sync)", Icone: AudioLines },
 ] as const;
 
-// Barre d'outils à gauche du formulaire : Vidéo, Voix, Lip-sync. Sur l'accueil (choisir donné), l'outil s'ouvre sur
+// Barre d'outils à gauche du formulaire : Vidéo et Lip-sync (la voix a sa page dans le menu de gauche). Sur l'accueil (choisir donné), l'outil s'ouvre sur
 // place, au même endroit ; ailleurs (pages des styles), elle mène à l'accueil avec l'outil ouvert.
 export function RailOutils({ actif, choisir }: { actif: Outil; choisir?: (o: Outil) => void }) {
   const classe = (oui: boolean) =>
     `flex size-12 items-center justify-center rounded-xl transition ${oui ? "bg-encre text-surface" : "text-encre/75 hover:bg-surface-2 hover:text-encre"}`;
   return (
-    <div className="carte hidden shrink-0 flex-col items-center justify-between gap-3 self-start min-h-64 p-2 md:flex">
+    <div className="carte hidden shrink-0 flex-col items-center gap-3 self-start p-2 md:flex">
       {OUTILS.map(({ id, titre, Icone }) =>
-        // Voix : la page « Studio d'enregistrement » (menu de gauche) ; Vidéo et Lip-sync s'ouvrent sur place
-        choisir && id !== "voix" ? (
+        choisir ? (
           <button key={id} type="button" title={titre} aria-label={titre} onClick={() => choisir(id)} className={classe(id === actif)}>
             <Icone className="size-5" />
           </button>
         ) : (
-          <Link key={id} href={id === "video" ? "/rapide#creation" : id === "voix" ? "/voix" : `/rapide?outil=${id}#creation`} title={titre} aria-label={titre} className={classe(id === actif)}>
+          <Link key={id} href={id === "video" ? "/rapide#creation" : `/rapide?outil=${id}#creation`} title={titre} aria-label={titre} className={classe(id === actif)}>
             <Icone className="size-5" />
           </Link>
         ),
