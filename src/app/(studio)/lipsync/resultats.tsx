@@ -1,10 +1,11 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { Download, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
+import { reessayerLipsync } from "./actions";
 
 const ETAPES: Record<string, string> = {
   demarrage: "Démarrage du moteur",
@@ -68,7 +69,10 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
             ) : (
               <div className="flex aspect-video items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
                 {r.etat === "echec" ? (
-                  <span className="text-alerte">Échec{r.erreur ? ` : ${r.erreur}` : ""}</span>
+                  <div className="flex flex-col items-center gap-3">
+                    <span className="text-alerte">Échec{r.erreur ? ` : ${r.erreur}` : ""}</span>
+                    <Reessayer id={r.id} />
+                  </div>
                 ) : (
                   <EnCours a={avancements[r.id]} />
                 )}
@@ -111,6 +115,34 @@ function EnCours({ a }: { a?: Avancement }) {
       </div>
       <span className="text-sourdine">{texte}</span>
       <span className="text-xs text-sourdine">Gardez cette page ouverte : la vidéo s&apos;affiche ici dès qu&apos;elle est finie.</span>
+    </div>
+  );
+}
+
+// Relance la même vidéo (même photo, même voix, mêmes gestes) sans rien réécrire
+function Reessayer({ id }: { id: string }) {
+  const router = useRouter();
+  const [enCours, demarrer] = useTransition();
+  const [erreur, setErreur] = useState("");
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <button
+        type="button"
+        className="bouton flex items-center gap-2 px-3 py-1.5"
+        disabled={enCours}
+        onClick={() =>
+          demarrer(async () => {
+            setErreur("");
+            const r = await reessayerLipsync(id).catch(() => ({ erreur: "La vidéo n'a pas pu partir." }));
+            if ("erreur" in r && r.erreur) setErreur(r.erreur);
+            else router.refresh();
+          })
+        }
+      >
+        <RotateCcw className={`size-4 ${enCours ? "animate-spin" : ""}`} aria-hidden />
+        {enCours ? "Relance…" : "Réessayer"}
+      </button>
+      {erreur ? <span className="text-xs text-alerte">{erreur}</span> : null}
     </div>
   );
 }

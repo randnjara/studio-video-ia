@@ -90,3 +90,31 @@ export async function lancerLipsync(projectId: string, p: { photo: string; geste
   revalidatePath(`/projets/${projectId}`, "layout");
   return { ok: true as const };
 }
+
+// « Réessayer » sur une vidéo lip-sync en échec : la même photo, la même voix et les mêmes gestes repartent, sans rien
+// réécrire (le plan et la voix de l'envoi sont gardés, seul un nouvel essai est demandé)
+export async function reessayerLipsync(projectId: string) {
+  const { supabase, profile } = await requireProfile();
+  const { data: dernier } = await supabase
+    .from("takes")
+    .select("status, scene_id, voice_clip_id, controle, scenes!takes_scene_id_fkey!inner(project_id)")
+    .eq("moteur", "lipsync")
+    .eq("scenes.project_id", projectId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!dernier?.voice_clip_id) return { erreur: "Cette vidéo ne peut pas être relancée." };
+  if (dernier.status === "en_cours") return { erreur: "Cette vidéo est déjà en cours." };
+  if (!(await moteursDisponibles()).includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt." };
+  const c = (dernier.controle ?? {}) as Record<string, unknown>;
+  const resolution = c.resolution === "720p" ? "720p" : "1080p";
+  const echec = await demanderParoles(supabase, profile.id, [{ sceneId: dernier.scene_id, voiceClipId: dernier.voice_clip_id }], {
+    resolution,
+  });
+  if (echec) return { erreur: echec === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+  await supabase.from("scenes").update({ status: "en_generation" }).eq("id", dernier.scene_id);
+  await marquerEnProduction(supabase, projectId);
+  await journaliser(supabase, profile.id, "lipsync", "projet", projectId, { reessai: true });
+  revalidatePath("/lipsync");
+  return { ok: true as const };
+}
