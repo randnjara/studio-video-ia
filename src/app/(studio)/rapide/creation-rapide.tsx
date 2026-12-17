@@ -530,12 +530,13 @@ export function RailOutils({ actif, choisir }: { actif: Outil; choisir?: (o: Out
   return (
     <div className="carte hidden shrink-0 flex-col items-center justify-between gap-3 self-start min-h-64 p-2 md:flex">
       {OUTILS.map(({ id, titre, Icone }) =>
-        choisir ? (
+        // Voix : la page « Studio d'enregistrement » (menu de gauche) ; Vidéo et Lip-sync s'ouvrent sur place
+        choisir && id !== "voix" ? (
           <button key={id} type="button" title={titre} aria-label={titre} onClick={() => choisir(id)} className={classe(id === actif)}>
             <Icone className="size-5" />
           </button>
         ) : (
-          <Link key={id} href={id === "video" ? "/rapide#creation" : `/rapide?outil=${id}#creation`} title={titre} aria-label={titre} className={classe(id === actif)}>
+          <Link key={id} href={id === "video" ? "/rapide#creation" : id === "voix" ? "/voix" : `/rapide?outil=${id}#creation`} title={titre} aria-label={titre} className={classe(id === actif)}>
             <Icone className="size-5" />
           </Link>
         ),
