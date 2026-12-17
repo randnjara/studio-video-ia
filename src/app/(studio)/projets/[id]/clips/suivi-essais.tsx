@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { EtatServeur } from "@/lib/surveillance";
-import { EtatServeurVue, useJournalServeur } from "../etat-serveur";
+import { useJournalServeur } from "../etat-serveur";
 import { actualiserEssais } from "./actions";
 import { annoncerAvancements } from "./anneau-plan";
 
@@ -63,35 +63,12 @@ export function SuiviEssais({ projectId, enCours, enPause }: { projectId: string
     };
   }, [projectId, enCours, router, noter]);
 
-  if (enCours === 0) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-accent-doux px-4 py-3 text-sm text-accent">
-      {enPause ? (
-        <span aria-hidden>⏸</span>
-      ) : (
-        <span className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-      )}
-      <span className="flex-1">
-        {enPause ? (
-          `En pause : ${enCours === 1 ? "1 vidéo pas encore terminée" : `${enCours} vidéos pas encore terminées`}. Celles déjà en calcul se terminent et sont rangées ici.`
-        ) : (
-          <>
-            {enCours === 1 ? "1 vidéo en cours de génération" : `${enCours} vidéos en cours de génération`} ({secondes} s). Comptez
-            1 à 4 minutes par plan. Gardez cette page ouverte (ou revenez-y dans les 20 minutes) pour que la vidéo soit rangée
-            dans le projet.
-          </>
-        )}
-      </span>
-      {permission === "default" && (
-        <button
-          type="button"
-          className="bouton-discret px-3 py-1"
-          onClick={() => Notification.requestPermission().then(setPermission)}
-        >
-          🔔 Me prévenir quand c'est prêt
-        </button>
-      )}
-      <EtatServeurVue etat={serveur} journal={journal} />
-    </div>
-  );
+  // Rien d'affiché : la page continue seulement de suivre les vidéos en calcul et de les ranger ici dès qu'elles sont
+  // finies (les vidéos et leur anneau d'avancement suffisent ; le journal du serveur reste dans « Carte graphique »)
+  void enPause;
+  void secondes;
+  void permission;
+  void serveur;
+  void journal;
+  return null;
 }
