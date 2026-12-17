@@ -517,24 +517,33 @@ export function CreationRapide({
 export type Outil = "video" | "voix" | "lipsync";
 const OUTILS = [
   { id: "video", titre: "Vidéo", Icone: Clapperboard },
-  { id: "lipsync", titre: "Doublage & Synchronisation (lip-sync)", Icone: AudioLines },
+  { id: "lipsync", titre: "Lip-sync", Icone: AudioLines },
 ] as const;
 
 // Barre d'outils à gauche du formulaire : Vidéo et Lip-sync (la voix a sa page dans le menu de gauche). Sur l'accueil (choisir donné), l'outil s'ouvre sur
 // place, au même endroit ; ailleurs (pages des styles), elle mène à l'accueil avec l'outil ouvert.
 export function RailOutils({ actif, choisir }: { actif: Outil; choisir?: (o: Outil) => void }) {
   const classe = (oui: boolean) =>
-    `flex size-12 items-center justify-center rounded-xl transition ${oui ? "bg-encre text-surface" : "text-encre/75 hover:bg-surface-2 hover:text-encre"}`;
+    `group relative flex size-12 items-center justify-center rounded-xl transition ${oui ? "bg-encre text-surface" : "text-encre/75 hover:bg-surface-2 hover:text-encre"}`;
+  // Nom de l'outil, affiché à droite du bouton pendant que la souris est dessus
+  const contenu = (titre: string, Icone: (typeof OUTILS)[number]["Icone"]) => (
+    <>
+      <Icone className="size-5" />
+      <span className="pointer-events-none absolute top-1/2 left-full z-20 ml-3 -translate-y-1/2 rounded-lg bg-encre px-2.5 py-1 text-sm font-medium whitespace-nowrap text-surface opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+        {titre}
+      </span>
+    </>
+  );
   return (
     <div className="carte hidden shrink-0 flex-col items-center gap-3 self-start p-2 md:flex">
       {OUTILS.map(({ id, titre, Icone }) =>
         choisir ? (
-          <button key={id} type="button" title={titre} aria-label={titre} onClick={() => choisir(id)} className={classe(id === actif)}>
-            <Icone className="size-5" />
+          <button key={id} type="button" aria-label={titre} onClick={() => choisir(id)} className={classe(id === actif)}>
+            {contenu(titre, Icone)}
           </button>
         ) : (
-          <Link key={id} href={id === "video" ? "/rapide#creation" : `/rapide?outil=${id}#creation`} title={titre} aria-label={titre} className={classe(id === actif)}>
-            <Icone className="size-5" />
+          <Link key={id} href={id === "video" ? "/rapide#creation" : `/rapide?outil=${id}#creation`} aria-label={titre} className={classe(id === actif)}>
+            {contenu(titre, Icone)}
           </Link>
         ),
       )}
