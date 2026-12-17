@@ -32,11 +32,12 @@ import subprocess
 import threading
 import time
 import uuid
+import hmac
 from contextlib import closing
 from logging.handlers import RotatingFileHandler
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 
@@ -76,6 +77,8 @@ GROUPES = {
     "longcat": os.environ.get("IMAGE_LONGCAT", "ghcr.io/randnjara/studio-video-ia-worker:longcat-v2"),
     # Vidéo d'action avec son (LTX-2.3, Lightricks), ajoutée à côté de Wan : image construite sur ce PC (worker-ltx/)
     "ltx": os.environ.get("IMAGE_LTX", "studio-ltx:v1"),
+    # Finition de chaque vidéo finie (SeedVR2 : netteté ; RIFE : fluidité) : image construite sur ce PC (worker-finition/)
+    "finition": os.environ.get("IMAGE_FINITION", "studio-finition:v1"),
 }
 SERVEURS = {
     "local-video": {"groupe": "worker", "mode": None},
@@ -86,12 +89,13 @@ SERVEURS = {
     "local-musique": {"groupe": "musique", "mode": None},
     "local-longcat": {"groupe": "longcat", "mode": None},
     "local-ltx": {"groupe": "ltx", "mode": None},
+    "local-finition": {"groupe": "finition", "mode": None},
 }
 # Code des serveurs pris dans ce dépôt plutôt que dans l'image : les fichiers .py du dossier (sauf test_*) sont montés
 # par-dessus /app, ce qui fait tourner tout de suite le code du dépôt (ex. MODE_LOCAL) sans republier d'image.
 # CODE_DEPOT=aucun : seulement le code de l'image.
 CODE_DEPOT = os.environ.get("CODE_DEPOT", os.path.dirname(ICI))
-DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique", "longcat": "worker-longcat", "ltx": "worker-ltx"}
+DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique", "longcat": "worker-longcat", "ltx": "worker-ltx", "finition": "worker-finition"}
 
 # Mémoire maximale d'un conteneur : LongCat a pris jusqu'à 25 Go du PC pendant son chargement, et la base du studio
 # (même Docker) ne répondait plus. Plafonné, il s'arrête au lieu de bloquer les comptes et le site.
@@ -99,7 +103,7 @@ MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g")}
 
 # Place légère : la voix et la musique (quelques Go) n'arrêtent plus le gros moteur chargé (LTX arrêté pour 37 s de
 # musique puis rechargé pendant plusieurs minutes, 16/12) : elles tournent à côté s'il reste la place, mesurée.
-GROUPES_LEGERS = {g.strip() for g in os.environ.get("GROUPES_LEGERS", "voix,musique").split(",") if g.strip()}
+GROUPES_LEGERS = {g.strip() for g in os.environ.get("GROUPES_LEGERS", "voix,musique,finition").split(",") if g.strip()}
 LOT_MAX_MS = int(float(os.environ.get("LOT_MAX_MIN", "20")) * 60_000)
 MARGE_GO = float(os.environ.get("MARGE_VRAM_GO", "2"))
 # Pic de mémoire de la carte encore jamais mesuré : on suppose le pire (lourd = toute la carte, donc pas côte à côte)
@@ -184,7 +188,8 @@ def initialiser_base():
 def en_runpod(t):
     """Une ligne de la base au format de réponse RunPod (/status, /run)."""
     sortie = json.loads(t["sortie"]) if t["sortie"] else None
-    rep = {"id": t["id"], "status": t["statut"]}
+    # Vidéo calculée, en finition (netteté, fluidité) : pour le studio, toujours en cours
+    rep = {"id": t["id"], "status": "IN_PROGRESS" if t["statut"] == "FINITION" else t["statut"]}
     if sortie is not None:
         rep["output"] = sortie
     if t["erreur"]:
@@ -210,7 +215,7 @@ def police(t, cle, defaut):
 # travail), ils sont rechargés avec les mêmes réglages. LMSTUDIO_PAUSE=0 coupe ce partage.
 LMSTUDIO_PAUSE = os.environ.get("LMSTUDIO_PAUSE", "1") != "0"
 LMS = os.environ.get("LMS", os.path.join(os.path.expanduser("~"), ".lmstudio", "bin", "lms.exe"))
-GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync,longcat,ltx").split(",") if g.strip()}
+GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync,longcat,ltx,finition").split(",") if g.strip()}
 FICHIER_PAUSE = os.path.join(DOSSIER_DONNEES, "lmstudio-en-pause.json")
 
 
@@ -401,6 +406,9 @@ def orchestrateur():
                         conteneur_de(t["groupe"]).arreter("calcul trop long")
                 (va_lourd, va_leger), cours, lourds, legers = tours(c, t_ms)
             maintenant = time.time()
+            if maintenant - DERNIER_BALAYAGE[0] > 10:
+                DERNIER_BALAYAGE[0] = maintenant
+                balayer_finitions()
             if "lourd" in cours:
                 CONTENEURS.dernier_travail = maintenant
             if "leger" in cours:
@@ -531,7 +539,12 @@ def annuler(serveur: str, id_: str):
     serveur_connu(serveur)
     with VERROU, closing(connexion()) as c, c:
         t = lire_travail(c, serveur, id_)
-        if t["statut"] in ("IN_QUEUE", "IN_PROGRESS"):
+        if t["statut"] == "FINITION":
+            c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=?", (maintenant_ms(), id_))
+            fin_id = json.loads(t["entree"]).get("_travail_finition")
+            c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=? AND statut='IN_QUEUE'", (maintenant_ms(), fin_id))
+            journal.info(f"Travail {id_} annulé pendant sa finition")
+        elif t["statut"] in ("IN_QUEUE", "IN_PROGRESS"):
             c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=?", (maintenant_ms(), id_))
             journal.info(f"Travail {id_} annulé")
             if t["statut"] == "IN_PROGRESS":
@@ -582,9 +595,19 @@ def prochain_travail(groupe: str):
         if not t:
             return Response(status_code=204)
         c.execute("UPDATE travaux SET statut='IN_PROGRESS', debut_ms=?, essais=essais+1 WHERE id=?", (maintenant_ms(), t["id"]))
+        entree = json.loads(t["entree"])
+        if veut_finition(groupe, entree):
+            # La vidéo du moteur passe par la passerelle (finition), puis part au studio à l'adresse d'origine
+            if "_depot_final" not in entree:
+                entree["_depot_final"], entree["_cle_video"] = entree["upload_url"], uuid.uuid4().hex
+                c.execute("UPDATE travaux SET entree=? WHERE id=?", (json.dumps(entree), t["id"]))
+            entree = {k: v for k, v in entree.items() if not k.startswith("_")} | {
+                "upload_url": f"{URL_INTERNE}/interne/video/{t['id']}?cle={entree['_cle_video']}"}
+        else:
+            entree = {k: v for k, v in entree.items() if not k.startswith("_")}
     cont.dernier_travail = time.time()
     journal.info(f"Travail {t['id']} confié au conteneur {groupe}")
-    return {"id": t["id"], "input": json.loads(t["entree"])}
+    return {"id": t["id"], "input": entree}
 
 
 @app.post("/interne/progression/{id_}", dependencies=[Depends(autorise)])
@@ -592,6 +615,10 @@ async def progression(id_: str, requete: Request):
     nouvelle = await requete.json()
     with VERROU, closing(connexion()) as c, c:
         c.execute("UPDATE travaux SET sortie=? WHERE id=? AND statut='IN_PROGRESS'", (json.dumps(nouvelle), id_))
+        t = c.execute("SELECT groupe, entree FROM travaux WHERE id=?", (id_,)).fetchone()
+        if t and t["groupe"] == "finition":
+            c.execute("UPDATE travaux SET sortie=? WHERE id=? AND statut='FINITION'",
+                      (json.dumps(nouvelle), json.loads(t["entree"]).get("source")))
     return {"ok": True}
 
 
@@ -599,22 +626,175 @@ async def progression(id_: str, requete: Request):
 async def resultat(id_: str, requete: Request):
     corps = await requete.json()
     with VERROU, closing(connexion()) as c, c:
-        t = c.execute("SELECT statut, groupe FROM travaux WHERE id=?", (id_,)).fetchone()
+        t = c.execute("SELECT statut, groupe, entree FROM travaux WHERE id=?", (id_,)).fetchone()
         if t:
             noter_pic(t["groupe"], max(float(corps.get("vram_go") or 0), RELEVES.pop(t["groupe"], None) or 0))
         if not t or t["statut"] != "IN_PROGRESS":
             return {"ok": False, "raison": "travail annulé ou expiré"}
+        entree = json.loads(t["entree"])
+        sortie = corps.get("output")
         if "erreur_hote" in corps:
             c.execute("UPDATE travaux SET statut='FAILED', erreur=?, fin_ms=? WHERE id=?",
                       (str(corps["erreur_hote"])[:2000], maintenant_ms(), id_))
+        elif (entree.get("_depot_final") and isinstance(sortie, dict) and sortie.get("video_path") and not sortie.get("error")
+              and os.path.isfile(fichier_video(id_))):
+            # Vidéo calculée : elle part en finition ; le studio la voit toujours « en cours »
+            fin_id = f"local-{uuid.uuid4()}"
+            r = reglages_finition()
+            c.execute(
+                "INSERT INTO travaux (id, serveur, groupe, statut, entree, police, cree_ms) VALUES (?,?,?,?,?,?,?)",
+                (fin_id, "local-finition", "finition", "IN_QUEUE", json.dumps({
+                    "source": id_, "fichier_url": f"{URL_INTERNE}/interne/video/{id_}", "upload_url": entree["_depot_final"],
+                    "hauteur": r["hauteur"], "seedvr": r["seedvr"], "rife": r["rife"]}),
+                 json.dumps({"executionTimeout": 45 * 60 * 1000, "ttl": 6 * 60 * 60 * 1000}), maintenant_ms()),
+            )
+            entree.update({"_sortie_moteur": sortie, "_travail_finition": fin_id})
+            c.execute("UPDATE travaux SET statut='FINITION', entree=?, sortie=?, fin_ms=NULL WHERE id=?",
+                      (json.dumps(entree), json.dumps({"etape": "finition", "pct": 0, "message": "Finition : netteté et fluidité"}), id_))
+            journal.info(f"Travail {id_} : vidéo calculée, finition demandée ({fin_id})")
         else:
             # Comme RunPod : un échec métier du handler ({"error": …}) reste COMPLETED, l'erreur dans output
             c.execute("UPDATE travaux SET statut='COMPLETED', sortie=?, fin_ms=? WHERE id=?",
                       (json.dumps(corps.get("output")), maintenant_ms(), id_))
     if t:
         conteneur_de(t["groupe"]).dernier_travail = time.time()
+        if t["groupe"] == "finition":
+            source = json.loads(t["entree"]).get("source")
+            sortie = corps.get("output") if isinstance(corps.get("output"), dict) else {}
+            erreur = corps.get("erreur_hote") or (None if sortie.get("ok") else sortie.get("error") or "finition sans résultat")
+            threading.Thread(target=cloturer_finition, args=(source, sortie, erreur), daemon=True).start()
     journal.info(f"Travail {id_} terminé")
     return {"ok": True}
+
+
+# ------------------------------------------------- finition des vidéos (SeedVR2 + RIFE)
+
+# Chaque vidéo finie d'un moteur (LTX, Wan, VACE, LongCat, lip-sync) passe par le serveur « finition » avant d'être
+# déposée dans le studio : le moteur dépose sa vidéo ici (adresse remplacée dans prochain_travail), la finition la reprend,
+# la rend plus nette (SeedVR2) et plus fluide (RIFE), puis la dépose à l'adresse d'origine du studio. Si la finition
+# échoue, la vidéo d'origine est déposée telle quelle. Réglages : finition.json (actif, seedvr, rife, hauteur).
+GROUPES_FINITION = {g.strip() for g in os.environ.get("GROUPES_FINITION", "worker,lipsync,longcat,ltx").split(",") if g.strip()}
+FICHIER_FINITION = os.path.join(DOSSIER_DONNEES, "finition.json")
+DOSSIER_VIDEOS = os.path.join(DOSSIER_DONNEES, "finition-videos")
+os.makedirs(DOSSIER_VIDEOS, exist_ok=True)
+DERNIER_BALAYAGE = [0.0]
+
+
+def reglages_finition():
+    r = {"actif": True, "seedvr": True, "rife": True, "hauteur": 1080}
+    try:
+        with open(FICHIER_FINITION, encoding="utf-8") as f:
+            r.update(json.load(f))
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        journal.warning(f"finition.json illisible : {e}")
+    return r
+
+
+def veut_finition(groupe, entree):
+    return (groupe in GROUPES_FINITION and entree.get("mode") != "image" and bool(entree.get("upload_url"))
+            and bool(entree.get("video_path")) and (bool(entree.get("_depot_final")) or reglages_finition()["actif"]))
+
+
+def fichier_video(id_):
+    return os.path.join(DOSSIER_VIDEOS, f"{id_}.mp4")
+
+
+@app.put("/interne/video/{id_}")
+async def recevoir_video(id_: str, requete: Request, cle: str = ""):
+    """Dépôt de la vidéo brute par le moteur (même forme que le dépôt Supabase : PUT du fichier)."""
+    with closing(connexion()) as c:
+        t = c.execute("SELECT entree FROM travaux WHERE id=?", (id_,)).fetchone()
+    attendue = json.loads(t["entree"]).get("_cle_video") if t else None
+    if not attendue or not cle or not hmac.compare_digest(cle, attendue):
+        raise HTTPException(status_code=403, detail="Dépôt refusé")
+    part = fichier_video(id_) + ".part"
+    with open(part, "wb") as f:
+        async for morceau in requete.stream():
+            f.write(morceau)
+    os.replace(part, fichier_video(id_))
+    return {"Key": f"medias/{json.loads(t['entree']).get('video_path', '')}"}
+
+
+@app.get("/interne/video/{id_}", dependencies=[Depends(autorise)])
+def donner_video(id_: str):
+    if not os.path.isfile(fichier_video(id_)):
+        raise HTTPException(status_code=404, detail="Vidéo introuvable")
+    return FileResponse(fichier_video(id_), media_type="video/mp4")
+
+
+def deposer_brut(url, chemin):
+    """Dépôt de la vidéo d'origine au studio (repli quand la finition n'a pas pu se faire)."""
+    with open(chemin, "rb") as f:
+        donnees = f.read()
+    req = urllib.request.Request(url, data=donnees, method="PUT", headers={"Content-Type": "video/mp4", "x-upsert": "true"})
+    with urllib.request.urlopen(req, timeout=300) as r:
+        return 200 <= r.status < 300
+
+
+EN_CLOTURE = set()
+
+
+def cloturer_finition(source, sortie_fin, erreur):
+    """Fin de la finition d'une vidéo : la vidéo d'origine devient terminée pour le studio (repli si besoin)."""
+    with VERROU:
+        if source in EN_CLOTURE:
+            return
+        EN_CLOTURE.add(source)
+    try:
+        _cloturer(source, sortie_fin, erreur)
+    finally:
+        with VERROU:
+            EN_CLOTURE.discard(source)
+
+
+def _cloturer(source, sortie_fin, erreur):
+    with VERROU, closing(connexion()) as c:
+        t = c.execute("SELECT entree FROM travaux WHERE id=? AND statut='FINITION'", (source,)).fetchone()
+    if not t:
+        return
+    entree = json.loads(t["entree"])
+    sortie = dict(entree.get("_sortie_moteur") or {})
+    if erreur is None:
+        sortie["finition"] = (sortie_fin or {}).get("finition") or {"repli": (sortie_fin or {}).get("repli")}
+    else:
+        journal.warning(f"Finition de {source} impossible ({str(erreur)[:200]}) : vidéo d'origine déposée")
+        try:
+            if not deposer_brut(entree["_depot_final"], fichier_video(source)):
+                raise RuntimeError("dépôt refusé")
+            sortie["finition"] = {"repli": str(erreur)[:300]}
+        except Exception as e:
+            sortie = {"error": f"Finition et dépôt de la vidéo impossibles : {str(e)[:300]}"}
+    with VERROU, closing(connexion()) as c, c:
+        n = c.execute("UPDATE travaux SET statut='COMPLETED', sortie=?, fin_ms=? WHERE id=? AND statut='FINITION'",
+                      (json.dumps(sortie), maintenant_ms(), source)).rowcount
+    if n:
+        journal.info(f"Travail {source} terminé (finition)")
+    try:
+        os.remove(fichier_video(source))
+    except OSError:
+        pass
+
+
+def balayer_finitions():
+    """Finitions coupées (délai, redémarrage, conteneur arrêté) : la vidéo d'origine est rendue quand même. Vidéos
+    brutes oubliées depuis plus d'un jour : effacées."""
+    with VERROU, closing(connexion()) as c:
+        lignes = c.execute("SELECT s.id, f.statut AS fs, f.erreur AS fe FROM travaux s LEFT JOIN travaux f "
+                           "ON f.id = json_extract(s.entree, '$._travail_finition') WHERE s.statut='FINITION'").fetchall()
+    for l in lignes:
+        if l["fs"] is None or l["fs"] in ("FAILED", "TIMED_OUT", "CANCELLED"):
+            threading.Thread(target=cloturer_finition, args=(l["id"], None, l["fe"] or l["fs"] or "finition perdue"),
+                             daemon=True).start()
+    limite = time.time() - 24 * 3600
+    for nom in os.listdir(DOSSIER_VIDEOS):
+        chemin = os.path.join(DOSSIER_VIDEOS, nom)
+        try:
+            if os.path.getmtime(chemin) < limite:
+                os.remove(chemin)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------- texte (LM Studio)
@@ -798,6 +978,7 @@ NOMS_MOTEURS = {
     "lipsync": "Lip-sync",
     "voix": "Voix",
     "musique": "Musique",
+    "finition": "Finition — netteté (SeedVR2) et fluidité (RIFE)",
 }
 
 
