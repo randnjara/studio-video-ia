@@ -116,5 +116,6 @@ export async function reessayerLipsync(projectId: string) {
   await marquerEnProduction(supabase, projectId);
   await journaliser(supabase, profile.id, "lipsync", "projet", projectId, { reessai: true });
   revalidatePath("/lipsync");
+  revalidatePath("/rapide");
   return { ok: true as const };
 }

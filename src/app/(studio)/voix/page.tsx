@@ -1,14 +1,7 @@
-import { requireProfile } from "@/lib/session";
-import { CHAMPS_VOIX, type Voix } from "@/lib/voix";
-import { AjoutModele } from "./ajout-modele";
-import { AjoutPersonne } from "./ajout-personne";
-import { Catalogue } from "./catalogue";
+import { ContenuVoix } from "./contenu";
 
 // Les voix de l'équipe : celles fournies par défaut, et celles qu'on ajoute au fur et à mesure
-export default async function PageVoix() {
-  const { supabase, profile } = await requireProfile();
-  const { data, error } = await supabase.from("voix").select(CHAMPS_VOIX).order("par_defaut", { ascending: false }).order("nom");
-
+export default function PageVoix() {
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -19,19 +12,7 @@ export default async function PageVoix() {
           commercial.
         </p>
       </div>
-
-      {error ? (
-        <p className="message-erreur">
-          La base n&apos;est pas encore prête pour les voix : appliquez la migration <code>0014_voix.sql</code> dans Supabase (SQL
-          Editor).
-        </p>
-      ) : (
-        <>
-          <Catalogue voix={(data ?? []) as Voix[]} moi={profile.id} responsable={profile.role === "responsable"} />
-          <AjoutPersonne />
-          <AjoutModele />
-        </>
-      )}
+      <ContenuVoix />
     </div>
   );
 }

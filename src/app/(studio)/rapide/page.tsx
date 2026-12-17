@@ -2,7 +2,10 @@ import { NouveauProjet } from "@/components/nouveau-projet";
 import type { EspaceListe } from "@/components/liste-projets";
 import { endpointLipsync } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
-import { CreationRapide, type VoixRapide } from "./creation-rapide";
+import { ContenuLipsync } from "../lipsync/contenu";
+import { ContenuVoix } from "../voix/contenu";
+import type { VoixRapide } from "./creation-rapide";
+import { EspaceCreation } from "./espace-creation";
 
 const ERREURS: Record<string, string> = {
   "projet-incomplet": "Donnez un titre au projet et choisissez un espace.",
@@ -14,9 +17,9 @@ const ERREURS: Record<string, string> = {
 export default async function PageRapide({
   searchParams,
 }: {
-  searchParams: Promise<{ mode?: string; erreur?: string }>;
+  searchParams: Promise<{ mode?: string; erreur?: string; outil?: string }>;
 }) {
-  const { mode, erreur } = await searchParams;
+  const { mode, erreur, outil } = await searchParams;
   const { supabase, profile } = await requireProfile();
   // Paroles (lip-sync) : les voix du studio, et si le serveur lip-sync existe
   const [{ data: voix }, lipsync] = await Promise.all([
@@ -60,7 +63,6 @@ export default async function PageRapide({
               style={{ left: "2.8%", top: "73%", width: "20.8%", height: "18.5%" }}
             />
           </section>
-          <h2 id="creation" className="scroll-mt-6 text-2xl font-bold">Création libre</h2>
         </>
       )}
       {erreur && ERREURS[erreur] && <p className="message-erreur">{ERREURS[erreur]}</p>}
@@ -69,10 +71,13 @@ export default async function PageRapide({
           <NouveauProjet espaces={espaces} />
         </div>
       ) : (
-        <CreationRapide
+        <EspaceCreation
+          depart={outil === "voix" || outil === "lipsync" ? outil : "video"}
           voix={liste.map(({ reglages: _, ...v }) => v) as VoixRapide[]}
           lipsync={Boolean(lipsync)}
           episodes={(episodes ?? []) as { id: string; title: string }[]}
+          panneauVoix={<ContenuVoix />}
+          panneauLipsync={<ContenuLipsync />}
         />
       )}
     </div>

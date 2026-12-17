@@ -144,11 +144,13 @@ export function CreationRapide({
   lipsync,
   episodes = [],
   specialite,
+  choisirOutil,
 }: {
   voix: VoixRapide[];
   lipsync: boolean;
   episodes?: { id: string; title: string }[];
   specialite?: Specialite;
+  choisirOutil?: (o: Outil) => void;
 }) {
   const router = useRouter();
   const entree = useRef<HTMLInputElement>(null);
@@ -346,28 +348,10 @@ export function CreationRapide({
       <span className="text-xs text-sourdine">{libelle}</span>
     </div>
   );
-  const outils = [
-    { href: "/rapide", titre: "Vidéo", Icone: Clapperboard, actif: true },
-    { href: "/voix", titre: "Voix", Icone: Mic, actif: false },
-    { href: "/lipsync", titre: "Lip-sync", Icone: AudioLines, actif: false },
-  ];
-
   return (
     <div className="flex flex-col gap-4">
       <div className="flex gap-3">
-        <div className="carte hidden shrink-0 flex-col items-center justify-between gap-3 p-2 md:flex">
-          {outils.map(({ href, titre, Icone, actif }) => (
-            <Link
-              key={titre}
-              href={href}
-              title={titre}
-              aria-label={titre}
-              className={`flex size-12 items-center justify-center rounded-xl transition ${actif ? "bg-encre text-surface" : "text-encre/75 hover:bg-surface-2 hover:text-encre"}`}
-            >
-              <Icone className="size-5" />
-            </Link>
-          ))}
-        </div>
+        <RailOutils actif="video" choisir={choisirOutil} />
         <div
           className="carte flex min-w-0 flex-1 flex-col gap-3 p-3 md:p-4"
           onDragOver={(e) => e.preventDefault()}
@@ -526,6 +510,35 @@ export function CreationRapide({
             />
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+export type Outil = "video" | "voix" | "lipsync";
+const OUTILS = [
+  { id: "video", titre: "Vidéo", Icone: Clapperboard },
+  { id: "voix", titre: "Studio d'enregistrement (voix)", Icone: Mic },
+  { id: "lipsync", titre: "Doublage & Synchronisation (lip-sync)", Icone: AudioLines },
+] as const;
+
+// Barre d'outils à gauche du formulaire : Vidéo, Voix, Lip-sync. Sur l'accueil (choisir donné), l'outil s'ouvre sur
+// place, au même endroit ; ailleurs (pages des styles), elle mène à l'accueil avec l'outil ouvert.
+export function RailOutils({ actif, choisir }: { actif: Outil; choisir?: (o: Outil) => void }) {
+  const classe = (oui: boolean) =>
+    `flex size-12 items-center justify-center rounded-xl transition ${oui ? "bg-encre text-surface" : "text-encre/75 hover:bg-surface-2 hover:text-encre"}`;
+  return (
+    <div className="carte hidden shrink-0 flex-col items-center justify-between gap-3 self-start min-h-64 p-2 md:flex">
+      {OUTILS.map(({ id, titre, Icone }) =>
+        choisir ? (
+          <button key={id} type="button" title={titre} aria-label={titre} onClick={() => choisir(id)} className={classe(id === actif)}>
+            <Icone className="size-5" />
+          </button>
+        ) : (
+          <Link key={id} href={id === "video" ? "/rapide#creation" : `/rapide?outil=${id}#creation`} title={titre} aria-label={titre} className={classe(id === actif)}>
+            <Icone className="size-5" />
+          </Link>
+        ),
       )}
     </div>
   );
