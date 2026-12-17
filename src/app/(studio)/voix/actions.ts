@@ -11,6 +11,7 @@ const texte = (v: unknown, max = 120) => String(v ?? "").trim().slice(0, max);
 
 function retour() {
   revalidatePath("/voix");
+  revalidatePath("/rapide");
   revalidatePath("/projets", "layout");
 }
 

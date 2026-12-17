@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  AudioLines,
   CalendarHeart,
   ChevronDown,
   Clapperboard,
@@ -13,7 +12,6 @@ import {
   ListOrdered,
   type LucideIcon,
   Megaphone,
-  Mic,
   Music,
   Plus,
   Settings,
@@ -71,8 +69,6 @@ const sections = (equipe: boolean): Section[] => [
     titre: "Outils de production",
     entrees: [
       { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
-      { href: "/voix", libelle: "Studio d'enregistrement", Icone: Mic },
-      { href: "/lipsync", libelle: "Doublage & Synchronisation", Icone: AudioLines },
     ],
   },
   {
