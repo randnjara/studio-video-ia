@@ -10,6 +10,7 @@ import {
   History,
   House,
   ListOrdered,
+  Mic,
   type LucideIcon,
   Megaphone,
   Music,
@@ -69,6 +70,7 @@ const sections = (equipe: boolean): Section[] => [
     titre: "Outils de production",
     entrees: [
       { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
+      { href: "/voix", libelle: "Studio d'enregistrement", Icone: Mic },
     ],
   },
   {
