@@ -8,6 +8,18 @@ import { CLE_ENDPOINT, CLE_ENDPOINT_LIPSYNC, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VA
 // - Arrêt du serveur (toute l'équipe) : nos serveurs RunPod n'ont plus le droit d'allumer de machine,
 //   donc plus rien n'est facturé. Le service tout prêt « Qualité max » n'est pas concerné.
 export const clePause = (projectId: string) => `pause:${projectId}`;
+// Pause d'un plan (bouton « Pause » de sa vidéo) : { [sceneId]: "pause" | "reprise:<date>" } pour tout le projet
+export const clePausePlans = (projectId: string) => `pause-plans:${projectId}`;
+
+export function lirePausePlans(valeur: string | null | undefined): Record<string, string> {
+  if (!valeur) return {};
+  try {
+    const v = JSON.parse(valeur);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
 export const CLE_ARRET_SERVEUR = "runpod_arret";
 
 // Valeur de la pause : « pause », ou « reprise:<date> » une fois reprise
@@ -34,6 +46,9 @@ export function lireArretServeur(valeur: string | null | undefined): ArretServeu
 
 export type EtatFile = {
   enPause: boolean;
+  // Plans mis en pause un à un, et dernière reprise de chacun (ms)
+  plansEnPause: string[];
+  reprisePlans: Record<string, number>;
   serveurArrete: boolean;
   // Raison de l'arrêt automatique, quand le studio a coupé le serveur lui-même
   arretAuto: string | null;
@@ -53,15 +68,22 @@ export async function lireEtatFile(supabase: SupabaseClient, projectId: string):
   const { data } = await supabase
     .from("reglages")
     .select("cle, valeur")
-    .in("cle", [CLE_ENDPOINT, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VOIX, CLE_ENDPOINT_VACE, CLE_ENDPOINT_LIPSYNC, clePause(projectId), CLE_ARRET_SERVEUR]);
+    .in("cle", [CLE_ENDPOINT, CLE_ENDPOINT_PHOTO, CLE_ENDPOINT_VOIX, CLE_ENDPOINT_VACE, CLE_ENDPOINT_LIPSYNC, clePause(projectId), clePausePlans(projectId), CLE_ARRET_SERVEUR]);
   // Serveurs : en mode local (GPU_LOCAL_URL), ceux de la passerelle du PC
   const lire = (cle: string) => serveurDeReglage(cle, data?.find((r) => r.cle === cle)?.valeur);
   const pause = lire(clePause(projectId));
+  const plans = lirePausePlans(data?.find((r) => r.cle === clePausePlans(projectId))?.valeur);
   const arret = lireArretServeur(lire(CLE_ARRET_SERVEUR));
   const date = (t: string | null | undefined) => (t ? new Date(t).getTime() || 0 : 0);
   const serveurVideo = (!modeLocal() && process.env.RUNPOD_ENDPOINT_ID) || lire(CLE_ENDPOINT);
   return {
     enPause: pause === VALEUR_PAUSE,
+    plansEnPause: Object.keys(plans).filter((id) => plans[id] === VALEUR_PAUSE),
+    reprisePlans: Object.fromEntries(
+      Object.entries(plans)
+        .filter(([, v]) => v.startsWith("reprise:"))
+        .map(([id, v]) => [id, date(v.slice("reprise:".length))]),
+    ),
     serveurArrete: Boolean(arret?.arrete),
     arretAuto: arret?.arrete ? (arret.auto ?? null) : null,
     reprise: Math.max(
@@ -77,5 +99,5 @@ export async function lireEtatFile(supabase: SupabaseClient, projectId: string):
 }
 
 // Temps d'attente d'une ligne de la file, sans compter les pauses
-export const attente = (etat: EtatFile, createdAt: string) =>
-  Date.now() - Math.max(new Date(createdAt).getTime(), etat.reprise);
+export const attente = (etat: EtatFile, createdAt: string, sceneId?: string) =>
+  Date.now() - Math.max(new Date(createdAt).getTime(), etat.reprise, (sceneId && etat.reprisePlans?.[sceneId]) || 0);
