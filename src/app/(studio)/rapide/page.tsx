@@ -49,7 +49,7 @@ export default async function PageRapide({
       {!enProjet && (
         <>
           {/* Bannière */}
-          <section className="relative overflow-hidden rounded-3xl bg-[#120c26]">
+          <section className="relative overflow-hidden rounded-3xl bg-[#090837]">
             {/* Bannière fournie (texte compris) ; le bouton dessiné dessus est rendu cliquable */}
             <img
               src="/images/banniere-accueil.jpg"
