@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { promptLtx } from "@/lib/prompt-ltx";
 import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
@@ -101,10 +102,6 @@ const PAROLE = `The person speaks, the mouth clearly articulates every syllable 
 // par le texte (elle parle pendant tout le plan, calé sur la réplique audio ; pas mot à mot comme le lip-sync)
 const PAROLE_TEXTE =
   `The person is talking the whole time, mouth clearly opening and closing as if saying the words, natural jaw movement, expressive face. ${VISAGE_PARLE} ${CORPS_PARLE}`;
-
-// LTX : la caméra suit sans tourner autour, les personnes restent entières et reconnaissables, même lieu
-const CADRE_LTX =
-  "Camera: steady medium-wide shot that follows the action smoothly, no spinning, no aerial view, no sudden zoom. Both people stay fully in frame with their faces clearly recognizable, same place and lighting from start to end. One single continuous shot: no cut, no jump to another place or moment.";
 
 // LTX : drone, vue du dessus, caméra qui tourne à 360° = image retournée, floue, visages et vêtements qui changent
 // (essai du 15/12/2026). Ces phrases de caméra sont retirées ; l'action demandée (coups, chutes, sons) reste entière.
@@ -784,13 +781,17 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       if (son && !lienSon?.data?.signedUrl) throw new Error("Morceau de voix off introuvable dans le stockage.");
       const jobId = await lancerGeneration({
         moteur: essai.moteur,
-        prompt: (essai.moteur === "ltx-720" ? `${CADRE_LTX} ` : "") + consigneVideo(
-          essai.moteur === "ltx-720" ? cameraCalmeLtx(depart.consigne, Math.min(6, dureeBrute)) : depart.consigne,
-          fiches(String(plan.image_description ?? "")),
-          essai.moteur === "lipsync",
-          // LTX avec voix : la personne crie pendant l'action, pas la gestuelle d'une conversation
-          essai.moteur === "ltx-720" ? false : parleAlImage(morceau, plan.voiceover_text),
-        ) + (essai.moteur === "ltx-720" && parle ? ` ${CRIS_ACTION}` : ""),
+        prompt:
+          essai.moteur === "ltx-720"
+            ? // L'action seule (voir prompt-ltx.ts) ; avec voix, la personne crie pendant l'action
+              promptLtx(cameraCalmeLtx(depart.consigne, Math.min(6, dureeBrute)), fiches(String(plan.image_description ?? ""))) +
+              (parle ? ` ${CRIS_ACTION}` : "")
+            : consigneVideo(
+                depart.consigne,
+                fiches(String(plan.image_description ?? "")),
+                essai.moteur === "lipsync",
+                parleAlImage(morceau, plan.voiceover_text),
+              ),
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",
         duree,

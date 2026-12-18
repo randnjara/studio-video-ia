@@ -418,6 +418,8 @@ def orchestrateur():
                         conteneur_de(t["groupe"]).arreter("calcul trop long")
                 (va_lourd, va_leger), cours, lourds, legers = tours(c, t_ms)
             maintenant = time.time()
+            if "lourd" not in cours and va_lourd in GROUPES_GOURMANDS and texte_prioritaire():
+                va_lourd = None  # l'IA texte finit d'abord ; la vidéo part juste après
             if maintenant - DERNIER_BALAYAGE[0] > 10:
                 DERNIER_BALAYAGE[0] = maintenant
                 balayer_finitions()
@@ -598,7 +600,7 @@ def prochain_travail(groupe: str):
     autre = LEGER if cont is CONTENEURS else CONTENEURS
     with VERROU, closing(connexion()) as c, c:
         (va_lourd, va_leger), _, _, _ = tours(c, maintenant_ms())
-        if groupe not in (va_lourd, va_leger) or cont.groupe != groupe:
+        if groupe not in (va_lourd, va_leger) or cont.groupe != groupe or (groupe in GROUPES_GOURMANDS and texte_prioritaire()):
             return Response(status_code=204)
         # L'autre place garde un moteur qui ne tient pas à côté : il sera arrêté par l'orchestrateur, on attend
         if autre.groupe and not ensemble_possible(*((groupe, {autre.groupe}) if cont is CONTENEURS else (autre.groupe, {groupe}))):
@@ -847,17 +849,56 @@ def erreur_reseau(texte):
 LMSTUDIO_URL = os.environ.get("LMSTUDIO_URL", "http://127.0.0.1:1234").rstrip("/")
 
 
+# IA texte et vidéos se partagent la carte : une réponse en cours n'est plus coupée (le modèle était déchargé en pleine
+# phrase pour la vidéo suivante), et une demande qui attend passe avant la vidéo suivante, jamais pendant une vidéo.
+TEXTES_EN_COURS = {}  # demande -> heure de début
+TEXTE_ATTENDU = [0.0]  # une demande attend la carte jusqu'à cette heure
+TEXTE_MAX_S = 300
+TEXTE_ATTENTE_S = float(os.environ.get("TEXTE_ATTENTE_S", "80"))  # le tunnel Cloudflare coupe à 100 s
+
+
+def texte_prioritaire():
+    t = time.time()
+    return TEXTE_ATTENDU[0] > t or any(t - d < TEXTE_MAX_S for d in list(TEXTES_EN_COURS.values()))
+
+
+def carte_occupee():
+    with VERROU, closing(connexion()) as c:
+        lignes = c.execute("SELECT groupe FROM travaux WHERE statut='IN_PROGRESS'").fetchall()
+    return any(l["groupe"] in GROUPES_GOURMANDS for l in lignes)
+
+
 @app.post("/texte", dependencies=[Depends(autorise)])
 async def texte(requete: Request):
+    import asyncio
+
+    corps = await requete.json()
+    if corps.get("attendre"):
+        fin = time.time() + TEXTE_ATTENTE_S
+        while await asyncio.to_thread(carte_occupee) and time.time() < fin:
+            TEXTE_ATTENDU[0] = time.time() + 20  # gardé entre deux demandes du studio
+            await asyncio.sleep(1)
+    cle = object()
+    TEXTES_EN_COURS[cle] = time.time()
+    try:
+        return await ecrire_texte(corps)
+    finally:
+        TEXTES_EN_COURS.pop(cle, None)
+        if corps.get("attendre"):
+            TEXTE_ATTENDU[0] = time.time() + 15  # la photo décrite, le studio demande tout de suite les textes des vidéos
+
+
+async def ecrire_texte(corps):
     import re
     import urllib.request
 
-    corps = await requete.json()
     if os.path.isfile(FICHIER_PAUSE) or CONTENEURS.groupe in GROUPES_GOURMANDS:
         # Carte gardée par un conteneur au repos (gardé chaud après une vidéo) : on le libère pour Qwen, sinon une
         # nouvelle création partait sans son texte (toute l'histoire dans une seule vidéo, 15/12/2026)
         with VERROU, closing(connexion()) as c:
-            occupe = c.execute("SELECT 1 FROM travaux WHERE statut IN ('IN_QUEUE','IN_PROGRESS') LIMIT 1").fetchone()
+            statuts = ("IN_PROGRESS",) if corps.get("attendre") else ("IN_QUEUE", "IN_PROGRESS")
+            occupe = any(l["groupe"] in GROUPES_GOURMANDS for l in c.execute(
+                f"SELECT groupe FROM travaux WHERE statut IN ({','.join('?' * len(statuts))})", statuts).fetchall())
         if occupe:
             raise HTTPException(status_code=503, detail="IA texte en pause (vidéo en cours)")
         import asyncio
@@ -909,7 +950,9 @@ async def texte(requete: Request):
                                  if image else str(corps.get("demande") or "")[:limite] + "\n/no_think")}],
                 "temperature": float(corps.get("temperature") or 0.7),
                 "max_tokens": jetons,
-                # Réflexion coupée quand le modèle le permet (sinon ignoré)
+                # Réflexion coupée : elle prenait plus de 2 min et le studio n'attendait plus la réponse (18/12/2026 :
+                # seul « reasoning_effort » est écouté par LM Studio avec qwen3.8, les autres façons sont ignorées)
+                "reasoning_effort": "none",
                 "chat_template_kwargs": {"enable_thinking": False},
             }).encode()
             req = urllib.request.Request(f"{LMSTUDIO_URL}/v1/chat/completions", data=donnees,

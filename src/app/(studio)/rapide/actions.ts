@@ -307,15 +307,21 @@ export async function lancerSerieRapide(
   // Le texte de chaque vidéo, avant de lancer les vidéos (pendant une vidéo, l'IA texte du PC est en pause)
   // Méthode du genre (drame, publicité, mariage…) : accroche, rythme, jeu, caméra, image de fin
   const genre = GENRES[genreChoisi(p.genre, histoire)];
+  const ltx = moteur === "ltx-720";
+  // LTX : la photo est décrite avant, pour que l'IA nomme les bonnes personnes dans l'action (rien n'est ajouté derrière)
+  const lienPhoto = ltx ? (await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60)).data?.signedUrl : undefined;
+  const vue = lienPhoto ? await decrireApparence(lienPhoto, process.env, !photoLieu).catch(() => null) : null;
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
-    methode: `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
+    // Le minutage demandé par METHODE_PRO (« 0-2s: … ») fait sauter LTX d'une pose à l'autre
+    methode: ltx ? `${PAROLE_PRO}\n${genre.methode}` : `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
     mouvement: genre.mouvement,
-    ltx: moteur === "ltx-720",
+    ltx,
+    ...(vue ? { photo: vue } : {}),
   });
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
-  // Toutes les vidéos (LTX, Wan…) : la fiche des vêtements et du lieu vus sur la photo va dans chacune. Les
+  // Toutes les vidéos sauf LTX (Wan, lip-sync…) : la fiche des vêtements et du lieu vus sur la photo va dans chacune. Les
   // vêtements du début restent jusqu'à la fin, sauf si le texte demande une autre tenue ou une nouvelle scène.
-  {
+  if (!ltx) {
     const { data: lien } = await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60);
     const habits = lien?.signedUrl ? await decrireApparence(lien.signedUrl, process.env, !photoLieu).catch(() => null) : null;
     // Lieu donné en photo : c'est lui qui est décrit (le fond de la photo des personnes ne compte plus)
@@ -394,7 +400,7 @@ export async function lancerSerieRapide(
   // Action avec paroles (crier en se battant…) et LTX présent : LTX fait l'action et son son, la voix du studio y est
   // mêlée (LongCat ne sait faire que parler debout). Ces clips partent avec leur voix, depuis poserParolesRapide.
   const actionParlee = new Set(
-    moteur === "ltx-720" ? ordre.filter((_, i) => parties[i]?.paroles.length && mouvementFort(parties[i].action)).map((pl) => pl.id) : [],
+    moteur === "ltx-720" ? ordre.filter((_, i) => parties[i]?.paroles.length && mouvementFort(`${parties[i].action} ${genre.mouvement ?? ""}`)).map((pl) => pl.id) : [],
   );
   const parlants = new Set(
     unePasse ? ordre.filter((pl, i) => parties[i]?.paroles.length && !actionParlee.has(pl.id)).map((pl) => pl.id) : [],
