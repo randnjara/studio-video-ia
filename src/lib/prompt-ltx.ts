@@ -14,9 +14,9 @@ const MISE_EN_PAGE = /\*\*|^#+\s*|\bPrompt(?: professionnel)?\s*[:–-]\s*/gim;
 // vêtements changent de vidéo en vidéo (film du 18/12/2026). Le choix de caméra de l'écran est remplacé par un plan large fixe.
 const COMBAT = /\b(?:kicks?|punch(?:es)?|hooks?|uppercuts?|fists?|fight(?:s|ers?|ing)?)\b/i;
 export const estCombat = (texte: string) => COMBAT.test(texte);
-// Gestes trop lents dans les combats : le serveur génère plus long et joue plus vite (24 → 30 images/s). Pas au-delà de
+// Gestes trop lents dans les combats : le serveur génère plus long et joue plus vite (24 → 36 images/s). Pas au-delà de
 // 5,5 s : LTX perd visages et décor quand il génère plus de 6 à 7 s.
-export const vitesseLtx = (prompt: string, duree: number) => (estCombat(prompt) && duree <= 5.5 ? 1.25 : 1);
+export const vitesseLtx = (prompt: string, duree: number) => (estCombat(prompt) && duree <= 5.5 ? 1.5 : 1);
 
 // Le sang écrit avant ou pendant le coup apparaît avant lui : sa phrase passe après toute l'action, avant la caméra
 const SANG = /\b(?:blood\w*|bleed\w*)\b/i;
