@@ -188,6 +188,7 @@ type LignePlan = {
   cadrage?: string | null;
   duration_s?: number | string | null;
   plan_continu?: number | null;
+  image_path?: string | null;
 };
 export async function photoDeDepart(
   supabase: SupabaseClient,
@@ -243,6 +244,34 @@ export async function photoDeDepart(
   if (essais.length === 0 && paroles && lot && Date.now() - Date.parse(lot) < 20 * 60 * 1000) return "attendre";
   if (lot && essais[0]?.created_at === lot && ["echouee", "annulee"].includes(essais[0].status)) return "rate";
   return seule;
+}
+
+// LTX : la photo où les personnes ont leur vraie apparence (visage, vêtements, chaussures), rappelée à chaque clip
+// enchaîné. C'est la photo d'origine ; après une nouvelle scène demandée par le texte (autre lieu, autres vêtements),
+// c'est l'image de cette scène. Rien quand le plan a sa propre photo, différente de celle du plan d'avant.
+async function photoDesPersonnes(supabase: SupabaseClient, plan: LignePlan): Promise<string | undefined> {
+  const { data } = await supabase
+    .from("scenes")
+    .select("id, intention, image_path, position")
+    .eq("project_id", plan.project_id)
+    .lte("position", plan.position)
+    .order("position", { ascending: false });
+  const suite = data ?? [];
+  if (suite.length < 2 || suite[1].image_path !== plan.image_path) return undefined;
+  for (const s of suite) {
+    if (s.image_path !== plan.image_path) break;
+    if (s.intention !== NOUVELLE_SCENE) continue;
+    const { data: photo } = await supabase
+      .from("photos")
+      .select("image_path")
+      .eq("scene_id", s.id)
+      .eq("status", "terminee")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (photo?.image_path) return photo.image_path;
+  }
+  return plan.image_path ?? undefined;
 }
 
 // Lien d'envoi de la dernière image d'un clip, rangée à côté de sa vidéo (seulement pour notre serveur)
@@ -772,9 +801,11 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       // Vidéo modèle du projet découpée en clips qui s'enchaînent (création rapide) : le clip n° k en recopie la k-ième part
       const poseDebut = modele && !modele.duPlan && plan.plan_continu != null ? (Number(plan.position) - 1) * duree : 0;
       // Clip enchaîné : la photo d'origine du plan, pour que les couleurs ne dérivent pas de clip en clip
+      const personnes = essai.moteur === "ltx-720" ? await photoDesPersonnes(supabase, plan) : undefined;
+      const ancre = personnes ?? plan.image_path;
       const ancreUrl =
-        notreServeur && depart.chemin !== plan.image_path
-          ? ((await supabase.storage.from(BUCKET).createSignedUrl(plan.image_path, LIEN_TRAVAIL_S)).data?.signedUrl ?? undefined)
+        notreServeur && depart.chemin !== ancre
+          ? ((await supabase.storage.from(BUCKET).createSignedUrl(ancre, LIEN_TRAVAIL_S)).data?.signedUrl ?? undefined)
           : undefined;
       const referenceUrls = (liensVisages ?? []).map((l) => l.signedUrl).filter((u): u is string => Boolean(u));
       if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
@@ -801,6 +832,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         uploadUrl: envoi?.data?.signedUrl ?? "",
         dernierePhoto,
         ancreUrl,
+        garderPersonnes: Boolean(personnes && ancreUrl),
         referenceUrls,
         audioUrl: lienSon?.data?.signedUrl,
         sourceVideoUrl: lienSource?.data?.signedUrl,

@@ -223,7 +223,22 @@ def generer(entree):
     signaler("demarrage", None, f"LTX-2.3 : {n} images {largeur}x{hauteur}", forcer=True)
     with tempfile.TemporaryDirectory() as dossier:
         depart = os.path.join(dossier, "depart.jpg")
-        ImageOps.fit(telecharger_image(entree["image_url"]), (largeur, hauteur), Image.LANCZOS).save(depart, quality=95)
+        photo = ImageOps.fit(telecharger_image(entree["image_url"]), (largeur, hauteur), Image.LANCZOS)
+        rappel = []
+        if entree.get("ancre_url") and entree.get("garder_personnes"):
+            try:
+                from identite import caler_couleurs
+
+                origine = ImageOps.fit(telecharger_image(entree["ancre_url"]), (largeur, hauteur), Image.LANCZOS)
+                photo = caler_couleurs(photo, origine)
+                ancre = os.path.join(dossier, "origine.jpg")
+                origine.save(ancre, quality=97)
+                # Image posée juste avant le plan : LTX la regarde tout du long sans l'afficher
+                rappel = ["--image", ancre, str(int(entree.get("rappel_image", -1))), "1.0", "guide"]
+                print("Photo d'origine rappelée (mêmes personnes)", flush=True)
+            except Exception as e:
+                print(f"Photo d'origine non rappelée : {e}", flush=True)
+        photo.save(depart, quality=95)
         sortie = os.path.join(dossier, "clip.mp4")
         commande = [
             "python3", "-m", "ltx_pipelines.distilled",
@@ -231,7 +246,7 @@ def generer(entree):
             "--gemma-root", GEMMA,
             "--spatial-upsampler-path", AGRANDISSEUR,
             "--quantization", "fp8-cast",
-            "--image", depart, "0", "1.0",
+            "--image", depart, "0", "1.0", *rappel,
             "--height", str(hauteur), "--width", str(largeur),
             "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
             "--seed", str(int(entree.get("seed", 0)) % 2**31),
