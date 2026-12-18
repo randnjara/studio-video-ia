@@ -23,3 +23,19 @@ const t = parolesDuTexte("Ilay vehivavy miteny hoe « Tsy ho resinao aho ! » di
 vrai(t.paroles.length === 2 && t.paroles[0].qui === "femme" && t.paroles[1].qui === "homme", "qui parle repéré");
 vrai(!t.reste.includes("resinao"), "paroles retirées de l'action");
 console.log("serie : OK");
+
+// Détails gardés d'une vidéo à l'autre : une phrase, n'importe quel sujet, placée avant la caméra
+{
+  const { ajouterDetails, phraseDetails } = await import("../src/lib/serie.ts");
+  const attendu = (ok: boolean, quoi: string) => { if (!ok) throw new Error(quoi); };
+  attendu(phraseDetails("NONE") === null && phraseDetails("") === null && phraseDetails(null) === null, "rien à dire : rien");
+  attendu(phraseDetails('"The dog wears a red collar." Extra.') === "The dog wears a red collar.", "une seule phrase");
+  attendu(phraseDetails("The car is blue with two white stripes") === "The car is blue with two white stripes.", "point final");
+  attendu(phraseDetails("x ".repeat(200)) === null, "trop long : rien");
+  attendu(phraseDetails("The seated man has no footwear visible.") === null, "une absence n'est pas écrite");
+  attendu(phraseDetails("The man wears black shoes and holds his fists up.") === null, "une pose n'est pas écrite");
+  attendu(phraseDetails("The man on the right is barefoot.") !== null, "pieds nus gardé");
+  attendu(ajouterDetails("The dog runs. The camera stays wide.", "The dog wears a red collar.") === "The dog runs. The dog wears a red collar. The camera stays wide.", "avant la caméra");
+  attendu(ajouterDetails("The dog runs.", "The dog wears a red collar.") === "The dog runs. The dog wears a red collar.", "sans caméra");
+  console.log("détails gardés : OK");
+}

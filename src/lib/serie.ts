@@ -34,20 +34,22 @@ export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?
 const ECRITURE_LTX = [
   "HOW TO WRITE each \"action\" (these rules win over any other rule above):",
   "- 50 to 90 words of plain English in the present tense, events in chronological order. SHORT sentences, one event per sentence, each one starting with the full name of who does it. Never \"he\", \"his opponent\" or \"who\" when two people are visible. Never timecodes, lists or markdown.",
-  "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, with its colours and pattern, e.g. \"the man on the right, in black shorts with orange stripes\", in full at least twice in every clip and the same in every clip.",
+  "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, with its colours and pattern (pattern to follow: \"the <man|woman|girl…> on the <left|right>, in <colour> <garment>\"; no side when the person is alone), in full at least twice in every clip and the same in every clip.",
+  "- The story can be about anything: people, children, animals, a product, a vehicle, food, a landscape. An animal or a thing is named by what it is and its colour. Take everything from THIS photo and THIS story; the examples in these rules are only examples, never copy their words, people, place or moves when the story does not have them.",
   "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo).",
-  "- Then ONE exchange only: one attack (two at most) and its visible result. Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a third strike turns everything into a blur.",
+  "- Not a fight: ONE main action per clip (two small ones at most), continuous from the first to the last sentence, with its natural result: which hand or part moves, what it touches, what changes. Nothing aggressive, nothing the story does not ask for.",
+  "- FIGHTS: then ONE exchange only: one attack (two at most) and its visible result. Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a third strike turns everything into a blur.",
   "- FIGHTS, the most important rule: in EVERY clip one strike LANDS on the body or the face and its effect is seen (\"the fist lands on the jaw\", \"the head whips back\", \"the man stumbles two steps back\"). When a strike is blocked or dodged, the counter-attack comes in the same clip and LANDS. A fight where everything is blocked or dodged looks like two people posing. The attacker changes from clip to clip. Only if the user's text says that nobody is hit, or that a given strike is blocked and nothing follows, do you obey the text instead.",
   "- FIGHTS: each clip is filmed over ten seconds and played fast, so the bodies move from the first to the last sentence: attack, contact, reaction, step. Never a pose: never \"holds\", \"maintains\", \"remains\", \"stays in position\", \"faces\", \"gripping each other\", \"reset their stances\", \"muscles tense\".",
   "- FIGHTS, first clip: if the photo already shows a kick or a punch in the air, do not write it again: the first sentence finishes it (it passes, the leg comes down), and the other one strikes back at once.",
   "- Fights are FAST: \"at full speed\", \"instantly\", \"snaps\", \"whips back\". Never slow, never slow motion.",
-  "- Order inside the strike: the fist or foot moves, it lands, THEN the body reacts. Never describe the reaction or the wound before the contact.",
+  "- FIGHTS, order inside the strike: the fist or foot moves, it lands, THEN the body reacts. Never describe the reaction or the wound before the contact.",
   "- Blood, only in a fight and only if the user's text does not refuse it: never in the sentence of the strike, never \"spray\" or \"splatter\" (the model would show it before the hit). One short separate sentence after the reaction, naming the exact place: \"After the hit, a little blood appears under the nose of the man on the left, on his upper lip.\" A strike that is blocked or dodged leaves no blood.",
-  "- More moves in the user's text than the clips can hold: keep the strongest ones in order and leave out the others. When you choose the number of clips, give each exchange its own clip.",
-  "- Both people stay on their own side and stay standing, unless the user's text makes one fall; a fall is the only event of its clip.",
+  "- More moves in the user's text than the clips can hold: keep the most important ones in order and leave out the others. When you choose the number of clips, give each exchange or main action its own clip.",
+  "- FIGHTS: both people stay on their own side and stay standing, unless the user's text makes one fall; a fall is the only event of its clip.",
   "- The last move leads into the next clip: the next clip starts from that exact position and goes on.",
-  "- One short detail of the surroundings reacting (water splashing around the legs, dust, cloth).",
-  "- Last sentence, the camera, always calm and wide: e.g. \"The camera stays wide and still, showing both full bodies.\"",
+  "- One short detail of the surroundings reacting (whatever THIS place really has: cloth, hair, leaves, dust, steam, water, light).",
+  "- Last sentence, the camera, always calm. A fight or big movements: \"The camera stays wide and still, showing both full bodies.\" Anything else: \"The camera stays still.\", keeping the framing of the photo, unless the user's text asks for a camera move",
   "- Say only what IS seen. Never write what must not happen (no \"no zoom\", \"no cut\", \"same face\", \"not blurry\"), no quality words (cinematic, realistic, 4K), no copy of the user's instructions about quality or rules.",
 ].join("\n");
 
@@ -241,6 +243,37 @@ export async function decrireApparence(imageUrl: string, env: Env = process.env,
   );
   const t = r?.replace(/\s+/g, " ").trim();
   return t && t.length > 20 ? t.slice(0, 700) : null;
+}
+
+// LTX : ce qui se perd d'un clip à l'autre (chaussures, bijoux, objet tenu, marque d'un produit, collier d'un animal…), en
+// une phrase courte tirée de la photo, quel que soit le sujet. Le reste est tenu par la photo rappelée (photoDesPersonnes).
+export const DETAILS_MAX = 260;
+export async function decrireDetails(imageUrl: string, env: Env = process.env): Promise<string | null> {
+  const r = await texteLocal(
+    "You look at a photo and list the small details a video model tends to lose. Plain English, one sentence, no other text.",
+    "In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals, and any object held; for anything else its colour and distinctive marks. Name each subject by its side (\"the woman on the left\") when there are several. Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), no place, no face, no skin. If there is nothing to say, answer NONE.",
+    env,
+    imageUrl,
+  );
+  return phraseDetails(r);
+}
+
+// Réponse de l'IA ramenée à une phrase utilisable, ou rien
+export function phraseDetails(r: string | null | undefined): string | null {
+  const t = r?.replace(/[*"]/g, "").replace(/\s+/g, " ").trim() ?? "";
+  if (t.length < 12 || /^none\b/i.test(t)) return null;
+  const phrase = (t.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? t).trim();
+  if (phrase.length > DETAILS_MAX) return null;
+  // Une absence (« no footwear visible ») ferait enlever les chaussures ; une pose figerait le mouvement : mieux vaut rien
+  if (/\b(?:no|not|nothing|none|without|visible|hidden|fists?|raised|seated|sits?|sitting|stands?|standing)\b/i.test(phrase)) return null;
+  return /[.!?]$/.test(phrase) ? phrase : `${phrase}.`;
+}
+
+// La phrase des détails se place avant celle de la caméra, qui reste la dernière
+export function ajouterDetails(action: string, details: string): string {
+  const phrases = action.trim().split(/(?<=[.!?])\s+/);
+  const camera = phrases.length > 1 && /\bcamera\b/i.test(phrases[phrases.length - 1]) ? phrases.pop() : undefined;
+  return [...phrases, details, camera].filter(Boolean).join(" ");
 }
 
 // Photo du lieu donnée à part (Création rapide) : une ou deux phrases sur le décor, pour qu'il reste le même

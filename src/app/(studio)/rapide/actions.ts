@@ -11,7 +11,7 @@ import { lireEtatFile } from "@/lib/file-attente";
 import { mouvementFort, promptRapide } from "@/lib/risques";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, decrireApparence, decrireLieu, planifier } from "@/lib/serie";
+import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, SUITE_MODELE_MAX, type Longueur, type Parole, ajouterDetails, decrireApparence, decrireDetails, decrireLieu, planifier } from "@/lib/serie";
 import { type Reference, demanderPhotos } from "@/lib/photos";
 import { langueParlee } from "@/lib/voix-auto";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
@@ -311,6 +311,7 @@ export async function lancerSerieRapide(
   // LTX : la photo est décrite avant, pour que l'IA nomme les bonnes personnes dans l'action (rien n'est ajouté derrière)
   const lienPhoto = ltx ? (await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60)).data?.signedUrl : undefined;
   const vue = lienPhoto ? await decrireApparence(lienPhoto, process.env, !photoLieu).catch(() => null) : null;
+  const details = lienPhoto && !photoProduit ? await decrireDetails(lienPhoto).catch(() => null) : null;
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
     // Le minutage demandé par METHODE_PRO (« 0-2s: … ») fait sauter LTX d'une pose à l'autre
     // « almost no waiting, fast combinations » remplissait chaque vidéo de coups : pas pour LTX
@@ -335,6 +336,13 @@ export async function lancerSerieRapide(
         if (fin < 0 || i < fin) x.action = `${x.action} Look, identical in every frame: ${fiche} The same number of people in every frame: nobody is duplicated, split in two or merged with another person.`;
       });
     }
+  }
+  // LTX : les petits détails de la photo dans chaque vidéo, jusqu'à une nouvelle scène ou une autre tenue demandée
+  if (details) {
+    const fin = parties.findIndex((x) => x.lieu || x.tenue);
+    parties.forEach((x, i) => {
+      if (fin < 0 || i < fin) x.action = ajouterDetails(x.action, details);
+    });
   }
   const avecParoles = parties.some((x) => x.paroles.length > 0);
   if (avecParoles && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };

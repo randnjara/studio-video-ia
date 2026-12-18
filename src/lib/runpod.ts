@@ -332,6 +332,7 @@ export async function lancerGeneration(p: {
   dernierePhoto?: { chemin: string; uploadUrl: string };
   // Clip enchaîné (départ = dernière image du clip d'avant) : photo d'origine du plan, sur laquelle les couleurs sont calées
   ancreUrl?: string;
+  garderPersonnes?: boolean; // LTX : ancreUrl montre les mêmes personnes, rappelée pendant tout le clip
   // « Visage fidèle » : photos des personnages cités, regardées pendant tout le clip
   referenceUrls?: string[];
   // Lip-sync : le morceau de voix off (WAV 16 kHz mono) qui guide la bouche ; « duree » est alors sa durée exacte
@@ -413,6 +414,7 @@ export async function lancerGeneration(p: {
           upload_url: p.uploadUrl,
           ...(p.dernierePhoto ? { last_frame_path: p.dernierePhoto.chemin, last_frame_upload_url: p.dernierePhoto.uploadUrl } : {}),
           ...(p.ancreUrl && p.moteur !== "fidele-480" ? { ancre_url: p.ancreUrl } : {}),
+          ...(p.moteur === "ltx-720" && p.ancreUrl && p.garderPersonnes ? { garder_personnes: true } : {}),
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
           ...(p.moteur === "ltx-720" && vitesseLtx(p.prompt, p.duree, Boolean(p.audioUrl)) > 1
             ? { vitesse: vitesseLtx(p.prompt, p.duree, Boolean(p.audioUrl)) }
