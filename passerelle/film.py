@@ -1,6 +1,6 @@
 """Film fini : les vidéos d'une création mises bout à bout en UN fichier, avec leurs voix, sur ce PC (gratuit).
 
-Chaque morceau est ramené au même format (taille du film, 25 images/s, son stéréo 48 kHz ; silence pour une vidéo
+Chaque morceau est ramené au même format (taille du film, autant d'images/s que la vidéo la plus fluide, son stéréo 48 kHz ; silence pour une vidéo
 muette), puis tout est enchaîné sans coupure ni décalage, le son mis au niveau des plateformes (-16 LUFS). Une
 musique de fond facultative passe sous les voix et baisse d'elle-même quand quelqu'un parle.
 
@@ -15,7 +15,8 @@ import sys
 import tempfile
 import urllib.request
 
-IMAGES_S = 25
+IMAGES_S = 25  # au moins ; les vidéos finies (48 ou 60 images/s) gardent leur fluidité
+IMAGES_S_MAX = 60
 TAUX = 48000
 
 
@@ -38,7 +39,17 @@ def decrire(fichier):
     return duree, bool(re.search(r"Stream #\S+.*Audio:", sortie))
 
 
-def commande(morceaux, sortie, largeur, hauteur, musique=None):
+def cadence(fichiers):
+    """Images/s du film : celles de la vidéo la plus fluide (ramené à 25, un combat à 60 images/s saccadait)."""
+    lues = [IMAGES_S]
+    for f in fichiers:
+        sortie = subprocess.run([ffmpeg(), "-hide_banner", "-i", f], capture_output=True, text=True, errors="replace").stderr
+        m = re.search(r"Video:.*?([\d.]+) fps", sortie)
+        lues.append(float(m[1]) if m else IMAGES_S)
+    return min(IMAGES_S_MAX, round(max(lues)))
+
+
+def commande(morceaux, sortie, largeur, hauteur, musique=None, images_s=IMAGES_S):
     """La commande ffmpeg du film. morceaux : [(fichier, durée, avec_son)]."""
     args = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y"]
     for fichier, _, _ in morceaux:
@@ -49,7 +60,7 @@ def commande(morceaux, sortie, largeur, hauteur, musique=None):
     for i, (_, duree, son) in enumerate(morceaux):
         filtres.append(
             f"[{i}:v]scale={largeur}:{hauteur}:force_original_aspect_ratio=decrease,"
-            f"pad={largeur}:{hauteur}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={IMAGES_S},format=yuv420p,"
+            f"pad={largeur}:{hauteur}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={images_s},format=yuv420p,"
             f"trim=duration={duree:.3f},setpts=PTS-STARTPTS[v{i}]"
         )
         source = f"[{i}:a]aresample={TAUX}," if son else f"anullsrc=r={TAUX}:cl=stereo,"
@@ -72,7 +83,7 @@ def commande(morceaux, sortie, largeur, hauteur, musique=None):
         filtres.append("[melange]loudnorm=I=-16:TP=-1.5:LRA=11[a]")
     else:
         filtres.append("[voix]loudnorm=I=-16:TP=-1.5:LRA=11[a]")
-    args += ["-filter_complex", ";".join(filtres), "-map", "[v]", "-map", "[a]",
+    args += ["-filter_complex", ";".join(filtres), "-map", "[v]", "-map", "[a]", "-r", str(images_s),
              "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
              "-c:a", "aac", "-b:a", "192k", "-ar", str(TAUX), "-movflags", "+faststart", sortie]
     return args, total
@@ -83,7 +94,7 @@ def assembler(fichiers, sortie, largeur=1280, hauteur=720, musique=None):
     morceaux = [(f, *decrire(f)) for f in fichiers]
     if callable(musique):
         musique = musique(sum(d for _, d, _ in morceaux), os.path.dirname(sortie))
-    args, total = commande(morceaux, sortie, largeur, hauteur, musique)
+    args, total = commande(morceaux, sortie, largeur, hauteur, musique, cadence(fichiers))
     r = subprocess.run(args, capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg : {r.stderr.strip()[-400:]}")

@@ -37,6 +37,9 @@ const ECRITURE_LTX = [
   "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, with its colours and pattern, e.g. \"the man on the right, in black shorts with orange stripes\", in full at least twice in every clip and the same in every clip.",
   "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo).",
   "- Then ONE exchange only: one attack (two at most) and its visible result. Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a third strike turns everything into a blur.",
+  "- FIGHTS, the most important rule: in EVERY clip one strike LANDS on the body or the face and its effect is seen (\"the fist lands on the jaw\", \"the head whips back\", \"the man stumbles two steps back\"). When a strike is blocked or dodged, the counter-attack comes in the same clip and LANDS. A fight where everything is blocked or dodged looks like two people posing. The attacker changes from clip to clip. Only if the user's text says that nobody is hit, or that a given strike is blocked and nothing follows, do you obey the text instead.",
+  "- FIGHTS: each clip is filmed over ten seconds and played fast, so the bodies move from the first to the last sentence: attack, contact, reaction, step. Never a pose: never \"holds\", \"maintains\", \"remains\", \"stays in position\", \"faces\", \"gripping each other\", \"reset their stances\", \"muscles tense\".",
+  "- FIGHTS, first clip: if the photo already shows a kick or a punch in the air, do not write it again: the first sentence finishes it (it passes, the leg comes down), and the other one strikes back at once.",
   "- Fights are FAST: \"at full speed\", \"instantly\", \"snaps\", \"whips back\". Never slow, never slow motion.",
   "- Order inside the strike: the fist or foot moves, it lands, THEN the body reacts. Never describe the reaction or the wound before the contact.",
   "- Blood, only in a fight and only if the user's text does not refuse it: never in the sentence of the strike, never \"spray\" or \"splatter\" (the model would show it before the hit). One short separate sentence after the reaction, naming the exact place: \"After the hit, a little blood appears under the nose of the man on the left, on his upper lip.\" A strike that is blocked or dodged leaves no blood.",
@@ -50,7 +53,7 @@ const ECRITURE_LTX = [
 
 // Le malgache est mal compris par l'IA texte : les mots d'action courants, traduits d'avance
 const LEXIQUE_MALGACHE =
-  "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = walk, mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other.";
+  "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, fasika = sand, vato = stone, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = walk, mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other.";
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
 // qui : homme ou femme (pour la voix) ; nom : la personne qui parle, toujours le même d'une vidéo à l'autre (une voix
@@ -102,7 +105,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Malagasy places, translate exactly: riandrano = waterfall, ranomasina = sea, renirano / ony = river, farihy = lake, ala = forest, tendrombohitra = mountain, tanimbary = rice field, tanàna = town or village, tsena = market, trano = house, lalana = road, fasika / morontsiraka = beach.",
     "- The story may be written in Malagasy or French: translate the actions faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), an advert stays bright and appealing, a sad scene stays sad.",
     "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
-    "- Moderate, readable pace: clear movements that a camera can follow, no frantic flurries. Camera steady or moving slowly (slow pan, gentle sideways tracking); never orbit, swing or spin around the people.",
+    mise.ltx ? "- Clear movements that the eye can follow; calm scenes keep a natural pace. Never orbit, swing or spin around the people." : "- Moderate, readable pace: clear movements that a camera can follow, no frantic flurries. Camera steady or moving slowly (slow pan, gentle sideways tracking); never orbit, swing or spin around the people.",
     "- Keep the SAME FRAMING as the first frame in every clip (whole bodies visible from head to feet when they are in the first frame). Never zoom in, never push in, never a close-up, never let the people walk closer to the camera (otherwise their clothes and bodies get reinvented).",
     "- Faces stay visible: nobody turns their back for long, lies face down or hides behind the other one; a fall ends with the person getting up or sitting, face visible.",
     "- No text, no subtitles, no scene numbers inside the actions.",
@@ -200,8 +203,9 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
   const jeton = env.GPU_LOCAL_TOKEN;
   if (!url || !jeton) return null;
   // Carte prise par une vidéo : la passerelle garde la demande 80 s (elle passe avant la vidéo suivante), puis répond
-  // 503 ; on redemande une fois (une vidéo dure 3 à 5 min). Le tunnel Cloudflare coupe toute réponse au-delà de 100 s.
-  for (let essai = 0; essai < 2; essai++) {
+  // 503 ; on redemande, 9 min au plus (un combat x3 prend 6 à 8 min, puis le texte passe avant la suite) : sans le texte de
+  // Qwen, l'histoire serait juste coupée en phrases. Le tunnel Cloudflare coupe toute réponse au-delà de 100 s.
+  for (let essai = 0; essai < 7; essai++) {
     try {
       const r = await fetch(`${url}/texte`, {
         method: "POST",
@@ -211,7 +215,12 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
         signal: AbortSignal.timeout(590_000),
       });
       if (r.ok) return ((await r.json()) as { texte?: string }).texte ?? null;
-      const occupe = r.status === 503 && (await r.text()).includes("en pause");
+      const motif = await r.text();
+      // Qwen retiré de la carte ou en train d'y revenir à cet instant (« HTTP Error 400 » ou « 500 », 18/12/2026) : on
+      // redemande après quelques secondes
+      const instant = /IA texte indisponible : HTTP Error (?:400|500)/.test(motif);
+      if (instant) await new Promise((ok) => setTimeout(ok, 8000));
+      const occupe = instant || (r.status === 503 && motif.includes("en pause"));
       if (!occupe) return null;
     } catch {
       return null;
@@ -258,6 +267,68 @@ export function coupsDe(action: string): number {
   return sortes.size + rafales;
 }
 
+// Seconde lecture : Qwen compare chaque vidéo à l'histoire (qui fait quoi à qui, gauche / droite, homme / femme, ordre)
+// et ne rend que les vidéos à corriger. Une vidéo fausse coûte jusqu'à 17 min de carte.
+const RELECTURE = [
+  "You check the prompts of a video against the user's story, before filming. The story may be in Malagasy, French or English. The story is always right.",
+  LEXIQUE_MALGACHE,
+  "Answer with ONLY one JSON object with these keys, in this order:",
+  "1. \"story\": every move of the story, translated literally, one string each: \"WHO (left/right, man/woman/child) - does WHAT - to WHOM - lands, blocked or dodged - who falls or steps back\". In Malagasy the verb comes first and the one who acts comes after it: \"Mandaka ny lehilahy ankavanana\" = the man on the RIGHT kicks.",
+  "2. \"clips\": the moves written in the clips, in the same form, read literally and without looking at the story.",
+  "3. \"compare\": for each move of the story, one string: \"same\" or exactly what differs (who acts, side, man/woman, lands or blocked, who falls).",
+  "4. \"fix\": one item per wrong clip, {\"clip\": number, \"action\": \"the whole corrected prompt\"}; [] if every clip is right. Every difference found in \"compare\" that makes a clip wrong must be fixed here. In \"action\", change only what is wrong and keep every other word, the length and the style, in English. When the one who acts changes, the one who is hit and reacts changes too; a blocked or dodged strike hurts nobody.",
+  "A clip is wrong ONLY if it contradicts the story: the wrong person acts, is hit or falls; left and right swapped; man and woman or adult and child swapped; a different move (a kick instead of a punch); a hit that the story says is blocked or dodged, or the reverse; events in the wrong order; a garment that contradicts the photo.",
+  "NOT wrong: extra details of movement, setting, reaction or camera; a story spread over several clips; small moves left out because a clip is short; wording and style. Never correct those.",
+].join("\n");
+
+// Corrections de la relecture → les vidéos. Une correction douteuse (numéro inconnu, texte tronqué ou gonflé, plus de
+// coups qu'avant) est ignorée : la vidéo garde son premier texte. Paroles, lieux et tenues ne changent jamais.
+export function appliquerRelecture(plans: PlanCree[], reponse: string): { plans: PlanCree[]; corrigees: number[] } {
+  const corrigees: number[] = [];
+  const sortie = [...plans];
+  try {
+    const lu = JSON.parse(reponse.slice(reponse.indexOf("{"), reponse.lastIndexOf("}") + 1)) as { fix?: unknown };
+    const liste = lu.fix;
+    for (const x of Array.isArray(liste) ? (liste as { clip?: unknown; action?: unknown }[]) : []) {
+      const i = Number(x?.clip) - 1;
+      const avant = plans[i];
+      const action = typeof x?.action === "string" ? x.action.replace(/\s+/g, " ").trim() : "";
+      if (!avant || !action || action === avant.action) continue;
+      if (action.length < avant.action.length * 0.5 || action.length > avant.action.length * 1.6 + 100) continue;
+      if (coupsDe(action) > Math.max(COUPS_MAX, coupsDe(avant.action))) continue;
+      sortie[i] = { ...avant, action };
+      if (!corrigees.includes(i + 1)) corrigees.push(i + 1);
+    }
+  } catch {
+    return { plans, corrigees: [] };
+  }
+  return { plans: sortie, corrigees };
+}
+
+export async function relire(histoire: string, plans: PlanCree[], suiteDe: string[] = [], env: Env = process.env, photo?: string) {
+  const reponse = await texteLocal(
+    RELECTURE,
+    [
+      photo ? `The photo (first frame of the first clip): ${photo}` : "",
+      suiteDe.length ? `Previous episode, already filmed:\n${suiteDe.map((p, i) => `${i + 1}. ${p}`).join("\n")}` : "",
+      `Story:\n${histoire}`,
+      `Clips to check:\n${plans.map((p, i) => `${i + 1}. ${p.action}`).join("\n")}`,
+    ].filter(Boolean).join("\n\n"),
+    env,
+  );
+  return reponse ? appliquerRelecture(plans, reponse) : { plans, corrigees: [] as number[] };
+}
+
+// Combat pour LTX : une vidéo où rien ne touche, ou qui tient la pose, sort figée (film du 18/12/2026 : 5 coups, tous
+// bloqués ou esquivés, personne de touché)
+const TOUCHE = /\b(?:lands?|hits?|slams?|connects?|crash(?:es)?|smash(?:es)?|drives? into|strikes? the (?:man|woman|jaw|face|chest|ribs|stomach|head|thigh|body|side))\b/i;
+const REACTION = /\b(?:whips?|snaps? (?:back|to)|stumbles?|staggers?|bends?|doubles? over|falls?|drops?|reels?|recoils?|knocked|thrown|folds?|collapses?|jerks?|lurch(?:es)?|buckles?)\b/i;
+const POSE = /\b(?:holds? (?:his|her|their|the) (?:\w+ )?(?:position|stance|pose|ground)s?|maintains?|remains? standing|muscles tense|resets? their|gripping each other)\b/i;
+export function combatMou(action: string): boolean {
+  if (coupsDe(action) === 0) return false;
+  return !TOUCHE.test(action) || !REACTION.test(action) || POSE.test(action);
+}
+
 export async function planifier(
   histoire: string,
   n: Longueur,
@@ -269,19 +340,26 @@ export async function planifier(
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe, mise);
   const reponse = await texteLocal(systeme, demande + histoire, env);
   let parIA = reponse ? partiesDeReponse(reponse, n) : null;
-  // LTX : l'IA met souvent trop de coups dans une vidéo malgré la consigne ; on lui rend sa copie une fois
-  const trop = mise.ltx && parIA ? parIA.map((p, i) => ({ i, coups: coupsDe(p.action) })).filter((x) => x.coups > COUPS_MAX) : [];
-  if (parIA && trop.length) {
-    const corrigee = await texteLocal(
-      systeme,
-      `${demande}${histoire}\n\nYour previous answer:\n${reponse}\n\nToo many strikes in clip${trop.length > 1 ? "s" : ""} ${trop.map((x) => x.i + 1).join(", ")}. ` +
-        `Rewrite the whole JSON array${n === "auto" ? " (you may add clips)" : ` with exactly ${n} clips`}: at most ${COUPS_MAX} strikes per clip, short sentences, keep the lines, scenes and outfits unchanged.`,
-      env,
-    );
-    const mieux = corrigee ? partiesDeReponse(corrigee, n) : null;
-    const total = (l: PlanCree[]) => l.reduce((t, p) => t + Math.max(0, coupsDe(p.action) - COUPS_MAX), 0);
-    if (mieux?.length && total(mieux) < total(parIA)) parIA = mieux;
+  // LTX : l'IA met souvent trop de coups dans une vidéo, ou un combat où personne n'est touché ; on lui rend sa copie une fois
+  if (mise.ltx && parIA) {
+    const numeros = (garde: (p: PlanCree) => boolean) => parIA!.flatMap((p, i) => (garde(p) ? [i + 1] : [])).join(", ");
+    const trop = numeros((p) => coupsDe(p.action) > COUPS_MAX);
+    const mous = numeros((p) => combatMou(p.action));
+    if (trop || mous) {
+      const corrigee = await texteLocal(
+        systeme,
+        `${demande}${histoire}\n\nYour previous answer:\n${reponse}\n\n` +
+          (trop ? `Too many strikes in clip ${trop}: at most ${COUPS_MAX} per clip. ` : "") +
+          (mous ? `Nobody is hit, or the people hold a pose, in clip ${mous}: in each of them one strike lands (a block or a dodge is followed at once by a counter that lands), with the reaction of the body that is hit, unless the user's text forbids it. ` : "") +
+          `Rewrite the whole JSON array${n === "auto" ? " (you may add clips)" : ` with exactly ${n} clips`}: short sentences, keep the lines, scenes and outfits unchanged.`,
+        env,
+      );
+      const mieux = corrigee ? partiesDeReponse(corrigee, n) : null;
+      const defauts = (l: PlanCree[]) => l.reduce((t, p) => t + Math.max(0, coupsDe(p.action) - COUPS_MAX) + (combatMou(p.action) ? 1 : 0), 0) / l.length;
+      if (mieux?.length && defauts(mieux) < defauts(parIA)) parIA = mieux;
+    }
   }
+  if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo)).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
   if (mise.ltx && parIA) return { plans: parIA, parIA: true };
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
