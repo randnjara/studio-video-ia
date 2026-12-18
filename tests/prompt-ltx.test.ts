@@ -1,6 +1,6 @@
 // Prompt court de LTX : l'action seule, sans les règles du studio. Lancer : npm run test:lipsync
 import { GENRES } from "../src/lib/genres.ts";
-import { promptLtx } from "../src/lib/prompt-ltx.ts";
+import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
 import { TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
@@ -24,4 +24,7 @@ vrai(promptLtx("She runs, handheld tracking camera following the action").includ
 vrai(coupsDe("He throws a kick. The kick lands on the chest.") === 1, "un coup");
 vrai(coupsDe("A double kick, a straight punch, then a hook and an uppercut.") > 2, "trop de coups");
 vrai(promptLtx("He falls. The camera stays wide and still., handheld tracking camera following the action") === "He falls. The camera stays wide and still.", "caméra fixe écrite : pas de suivi en plus");
+const sang = promptLtx("Blood appears under his nose. The man punches. The head whips back. The camera stays wide.");
+vrai(sang === "The man punches. The head whips back. Blood appears under his nose. The camera stays wide.", `sang après le coup : ${sang}`);
+vrai(vitesseLtx("The man punches.", 5) === 1.25 && vitesseLtx("She walks.", 5) === 1 && vitesseLtx("The man punches.", 6) === 1, "vitesse : combats courts seulement");
 console.log("prompt-ltx : OK");
