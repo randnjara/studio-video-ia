@@ -102,8 +102,8 @@ def derniere_image(chemin):
 
 
 def accelerer(chemin, vitesse, dossier):
-    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite : x1,25 fait passer de
-    24 à 30 images/s, toutes les images gardées. Un échec rend le clip tel quel."""
+    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite : x1,5 fait passer de
+    24 à 36 images/s, toutes les images gardées. Un échec rend le clip tel quel."""
     sortie = os.path.join(dossier, "rapide.mp4")
     try:
         import imageio_ffmpeg

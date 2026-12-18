@@ -26,5 +26,5 @@ vrai(coupsDe("A double kick, a straight punch, then a hook and an uppercut.") > 
 vrai(promptLtx("He falls. The camera stays wide and still., handheld tracking camera following the action") === "He falls. The camera stays wide and still.", "caméra fixe écrite : pas de suivi en plus");
 const sang = promptLtx("Blood appears under his nose. The man punches. The head whips back. The camera stays wide.");
 vrai(sang === "The man punches. The head whips back. Blood appears under his nose. The camera stays wide.", `sang après le coup : ${sang}`);
-vrai(vitesseLtx("The man punches.", 5) === 1.25 && vitesseLtx("She walks.", 5) === 1 && vitesseLtx("The man punches.", 6) === 1, "vitesse : combats courts seulement");
+vrai(vitesseLtx("The man punches.", 5) === 1.5 && vitesseLtx("She walks.", 5) === 1 && vitesseLtx("The man punches.", 6) === 1, "vitesse : combats courts seulement");
 console.log("prompt-ltx : OK");
