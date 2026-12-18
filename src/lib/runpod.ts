@@ -1,3 +1,4 @@
+import { vitesseLtx } from "@/lib/prompt-ltx";
 import { mouvementFort } from "@/lib/risques";
 import "server-only";
 import { cache } from "react";
@@ -413,6 +414,7 @@ export async function lancerGeneration(p: {
           ...(p.dernierePhoto ? { last_frame_path: p.dernierePhoto.chemin, last_frame_upload_url: p.dernierePhoto.uploadUrl } : {}),
           ...(p.ancreUrl && p.moteur !== "fidele-480" ? { ancre_url: p.ancreUrl } : {}),
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
+          ...(p.moteur === "ltx-720" && vitesseLtx(p.prompt, p.duree) > 1 ? { vitesse: vitesseLtx(p.prompt, p.duree) } : {}),
           // LTX : voix du studio (paroles du plan) mêlée au son du clip
           ...(p.moteur === "ltx-720" && p.audioUrl ? { voix_url: p.audioUrl } : {}),
           ...(p.moteur === "fidele-480" && p.poseUrl ? { pose_url: p.poseUrl, ...(p.poseDebut ? { pose_debut: p.poseDebut } : {}) } : {}),

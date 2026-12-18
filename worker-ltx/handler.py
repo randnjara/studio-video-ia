@@ -101,6 +101,26 @@ def derniere_image(chemin):
     return max(reversed(fin), key=nettete)
 
 
+def accelerer(chemin, vitesse, dossier):
+    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite : x1,25 fait passer de
+    24 à 30 images/s, toutes les images gardées. Un échec rend le clip tel quel."""
+    sortie = os.path.join(dossier, "rapide.mp4")
+    try:
+        import imageio_ffmpeg
+
+        r = subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", chemin,
+             "-vf", f"setpts=PTS/{vitesse}", "-af", f"atempo={vitesse}", "-r", f"{IMAGES_PAR_SECONDE * vitesse:g}",
+             "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
+            capture_output=True, text=True, timeout=300)
+        if r.returncode == 0 and os.path.getsize(sortie) > 0:
+            return sortie
+        print(f"Clip non accéléré : {r.stderr[-300:]}", flush=True)
+    except Exception as e:
+        print(f"Clip non accéléré : {e}", flush=True)
+    return chemin
+
+
 def meler_voix(chemin, voix_wav, dossier):
     """Voix du studio (paroles du plan) mêlée au son du clip LTX : la voix devant, l'action et le décor un peu plus bas.
     La vidéo n'est pas réencodée. Un échec rend le clip tel quel (avec son seul son)."""
@@ -166,7 +186,8 @@ def generer(entree):
     debut = time.time()
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["1080p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
-    n = nombre_images(entree.get("duration", 5))
+    vitesse = max(1.0, min(1.5, float(entree.get("vitesse") or 1)))
+    n = nombre_images(float(entree.get("duration") or 5) * vitesse)
     signaler("demarrage", None, f"LTX-2.3 : {n} images {largeur}x{hauteur}", forcer=True)
     with tempfile.TemporaryDirectory() as dossier:
         depart = os.path.join(dossier, "depart.jpg")
@@ -201,6 +222,8 @@ def generer(entree):
             if "OutOfMemory" in fin or "out of memory" in fin:
                 return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
             return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
+        if vitesse > 1:
+            sortie = accelerer(sortie, vitesse, dossier)
         if entree.get("voix_url"):
             try:
                 signaler("calcul", 99, "voix mêlée au son de l'action", forcer=True)

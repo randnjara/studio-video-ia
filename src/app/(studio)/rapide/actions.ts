@@ -314,7 +314,7 @@ export async function lancerSerieRapide(
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
     // Le minutage demandé par METHODE_PRO (« 0-2s: … ») fait sauter LTX d'une pose à l'autre
     // « almost no waiting, fast combinations » remplissait chaque vidéo de coups : pas pour LTX
-    methode: ltx ? `${PAROLE_PRO}\n${genre.methode.split("\n").filter((l) => !l.startsWith("- Intensity:")).join("\n")}` : `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
+    methode: ltx ? `${PAROLE_PRO}\n${genre.methode.split("\n").filter((l) => !/^- (?:Intensity:|Injuries)/.test(l)).join("\n")}` : `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
     mouvement: genre.mouvement,
     ltx,
     ...(vue ? { photo: vue } : {}),
