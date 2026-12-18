@@ -50,3 +50,21 @@ console.log("serie : OK");
   if (r.plans[0].action !== bon) throw new Error("correction vague refusée");
   console.log("phrases vagues : OK");
 }
+
+// Combat : un coup touche dans chaque vidéo, aucune vidéo refaite deux fois (plan 1 du 18/12/2026 au soir : personne ne se battait)
+{
+  const { reparerCombat, repetees, sansCoup } = await import("../src/lib/serie.ts");
+  const p = (action: string, plus = {}) => ({ action, paroles: [], ...plus });
+  const sans = p("The man on the left retracts his kicking leg from mid-air. The man on the right staggers backward two steps.");
+  const a = p("The man on the right throws a straight punch with his left hand. The fist lands on the jaw of the man on the left. His head whips back and he stumbles into the water.");
+  const b = p("The man on the left swings a low kick at full speed. The foot lands on the ribs of the man on the right, who bends forward and steps aside.");
+  const fin = p("The man on the right kneels in the water, breathing hard.");
+  vrai(sansCoup([sans, a, b, fin]).join() === "0", "vidéo sans coup repérée, la dernière permise");
+  const r = reparerCombat([sans, a, b, a, fin], "auto");
+  vrai(r.length === 3 && r[0].action.startsWith("The man on the left retracts") && r[0].action.includes("lands on the jaw"), "réunie à la suivante, répétition retirée");
+  vrai(repetees([a, b, a]).join() === "2" && reparerCombat([a, b, a], 3).length === 3, "nombre imposé : rien n'est retiré");
+  const calme = [p("The woman opens the pot and smiles."), p("The woman tastes the soup with a spoon.")];
+  vrai(reparerCombat(calme, "auto").length === 2 && sansCoup(calme).length === 0, "histoire calme : inchangée");
+  vrai(sansCoup([p(sans.action, { paroles: [{ qui: "homme", texte: "Avia!" }] }), a, b]).length === 0, "vidéo avec paroles gardée");
+  console.log("combat à chaque vidéo : OK");
+}
