@@ -171,6 +171,41 @@ def conteneur_en_marche(groupe):
         return False
 
 
+# Après une coupure (courant, Docker, internet), tout reprend seul : le travail coupé retourne dans la file, à sa place.
+# Une limite quand même, pour un travail qui ferait tomber son conteneur à chaque fois.
+ESSAIS_MAX = int(os.environ.get("ESSAIS_MAX", "6"))
+
+
+def remettre_en_file(c, t, raison):
+    """Travail coupé en plein calcul : il repart du début de sa vidéo ; les vidéos déjà finies sont gardées."""
+    if t["essais"] < ESSAIS_MAX:
+        c.execute("UPDATE travaux SET statut='IN_QUEUE', debut_ms=NULL, sortie=NULL WHERE id=?", (t["id"],))
+        journal.info(f"Travail {t['id']} remis en file ({raison}, essai {t['essais']}/{ESSAIS_MAX})")
+    else:
+        c.execute("UPDATE travaux SET statut='FAILED', erreur=?, fin_ms=? WHERE id=?",
+                  (f"Coupé {ESSAIS_MAX} fois de suite sur le serveur local", maintenant_ms(), t["id"]))
+
+
+def conteneur_perdu(groupe):
+    """Docker répond et dit que le conteneur ne tourne plus (Docker qui ne répond pas : on ne conclut rien)."""
+    if SIMULATION:
+        return False
+    try:
+        r = subprocess.run([DOCKER, "inspect", "-f", "{{.State.Running}}", f"serveur-local-{groupe}"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000, timeout=20)
+    except Exception:
+        return False
+    return r.stdout.strip() == "false" if r.returncode == 0 else "no such" in r.stderr.lower()
+
+
+def reprendre_perdus(c):
+    """Conteneur tombé pendant un calcul, passerelle toujours là (Docker relancé, mémoire pleine) : le travail restait
+    « en cours » jusqu'à sa limite de temps, sans personne pour le calculer."""
+    for t in c.execute("SELECT id, essais, groupe FROM travaux WHERE statut='IN_PROGRESS'").fetchall():
+        if conteneur_perdu(t["groupe"]):
+            remettre_en_file(c, t, "conteneur arrêté")
+
+
 def initialiser_base():
     with closing(connexion()) as c, c:
         c.execute(
@@ -180,20 +215,15 @@ def initialiser_base():
                 cree_ms INTEGER NOT NULL, debut_ms INTEGER, fin_ms INTEGER, essais INTEGER NOT NULL DEFAULT 0)"""
         )
         c.execute("CREATE INDEX IF NOT EXISTS travaux_statut ON travaux(statut, cree_ms)")
-        # Travaux coupés par un redémarrage du PC : remis en file une fois, ensuite marqués échoués
+        # Travaux coupés par un redémarrage du PC : remis en file
         for t in c.execute("SELECT id, essais, groupe FROM travaux WHERE statut='IN_PROGRESS'").fetchall():
             # Passerelle seule relancée : le conteneur calcule toujours ce travail, il le rendra
             if conteneur_en_marche(t["groupe"]):
                 journal.info(f"Travail {t['id']} toujours en calcul dans le conteneur {t['groupe']}")
                 continue
-            if t["essais"] < 2:
-                c.execute("UPDATE travaux SET statut='IN_QUEUE', debut_ms=NULL, sortie=NULL WHERE id=?", (t["id"],))
-                journal.info(f"Travail {t['id']} remis en file après un redémarrage")
-            else:
-                c.execute(
-                    "UPDATE travaux SET statut='FAILED', erreur=?, fin_ms=? WHERE id=?",
-                    ("Coupé deux fois par un redémarrage du serveur local", maintenant_ms(), t["id"]),
-                )
+            remettre_en_file(c, t, "redémarrage")
+        # Le temps PC éteint ne compte pas dans l'attente maximale (ttl) : une nuit sans courant ne vide pas la file
+        c.execute("UPDATE travaux SET entree=json_set(entree, '$._file_depuis', ?) WHERE statut='IN_QUEUE'", (maintenant_ms(),))
 
 
 def en_runpod(t):
@@ -406,8 +436,9 @@ def orchestrateur():
         try:
             with VERROU, closing(connexion()) as c, c:
                 t_ms = maintenant_ms()
+                reprendre_perdus(c)
                 for t in c.execute("SELECT * FROM travaux WHERE statut IN ('IN_QUEUE','IN_PROGRESS')").fetchall():
-                    if t["statut"] == "IN_QUEUE" and t_ms - t["cree_ms"] > police(t, "ttl", TTL_DEFAUT_MS):
+                    if t["statut"] == "IN_QUEUE" and t_ms - max(t["cree_ms"], json.loads(t["entree"]).get("_file_depuis") or 0) > police(t, "ttl", TTL_DEFAUT_MS):
                         c.execute("UPDATE travaux SET statut='TIMED_OUT', erreur=?, fin_ms=? WHERE id=?",
                                   ("Resté trop longtemps dans la file (ttl)", t_ms, t["id"]))
                         journal.info(f"Travail {t['id']} abandonné (ttl)")
@@ -609,8 +640,13 @@ def prochain_travail(groupe: str):
                       "ORDER BY cree_ms LIMIT 1", (groupe, maintenant_ms())).fetchone()
         if not t:
             return Response(status_code=204)
-        c.execute("UPDATE travaux SET statut='IN_PROGRESS', debut_ms=?, essais=essais+1 WHERE id=?", (maintenant_ms(), t["id"]))
         entree = json.loads(t["entree"])
+        if liens_expires(entree):
+            # Longue coupure : calculer pour un dépôt refusé ne sert à rien ; le studio renvoie le travail, liens neufs
+            c.execute("UPDATE travaux SET statut='FAILED', erreur=?, fin_ms=? WHERE id=?", (LIENS_EXPIRES, maintenant_ms(), t["id"]))
+            journal.info(f"Travail {t['id']} : liens expirés, le studio le renverra")
+            return Response(status_code=204)
+        c.execute("UPDATE travaux SET statut='IN_PROGRESS', debut_ms=?, essais=essais+1 WHERE id=?", (maintenant_ms(), t["id"]))
         if veut_finition(groupe, entree):
             # La vidéo du moteur passe par la passerelle (finition), puis part au studio à l'adresse d'origine
             if "_depot_final" not in entree:
@@ -620,6 +656,8 @@ def prochain_travail(groupe: str):
                 "upload_url": f"{URL_INTERNE}/interne/video/{t['id']}?cle={entree['_cle_video']}"}
         else:
             entree = {k: v for k, v in entree.items() if not k.startswith("_")}
+    if stockage_local_pret():
+        entree = par_stockage_local(entree, STOCKAGE_LOCAL)
     cont.dernier_travail = time.time()
     journal.info(f"Travail {t['id']} confié au conteneur {groupe}")
     return {"id": t["id"], "input": entree}
@@ -652,9 +690,9 @@ async def resultat(id_: str, requete: Request):
         if erreur_reseau(texte_erreur) and entree.get("_reprises_reseau", 0) < REPRISES_RESEAU:
             # Internet ou stockage du studio injoignable un moment : le travail repart seul un peu plus tard
             n = entree.get("_reprises_reseau", 0) + 1
-            entree.update({"_reprises_reseau": n, "_pas_avant": maintenant_ms() + REPRISE_DELAI_MS * n})
-            c.execute("UPDATE travaux SET statut='IN_QUEUE', entree=?, sortie=NULL, debut_ms=NULL WHERE id=?", (json.dumps(entree), id_))
-            journal.warning(f"Travail {id_} : réseau coupé ({str(texte_erreur)[:120]}), reprise {n}/{REPRISES_RESEAU} dans {REPRISE_DELAI_MS * n // 1000} s")
+            entree.update({"_reprises_reseau": n, "_pas_avant": maintenant_ms() + REPRISE_DELAI_MS * min(n, 5)})
+            c.execute("UPDATE travaux SET statut='IN_QUEUE', entree=?, sortie=NULL, debut_ms=NULL, essais=MAX(essais-1, 0) WHERE id=?", (json.dumps(entree), id_))
+            journal.warning(f"Travail {id_} : réseau coupé ({str(texte_erreur)[:120]}), reprise {n}/{REPRISES_RESEAU} dans {REPRISE_DELAI_MS * min(n, 5) // 1000} s")
             try:
                 os.remove(fichier_video(id_))
             except OSError:
@@ -740,6 +778,9 @@ async def recevoir_video(id_: str, requete: Request, cle: str = ""):
     with open(part, "wb") as f:
         async for morceau in requete.stream():
             f.write(morceau)
+        # Vraiment sur le disque avant de la déclarer reçue : une coupure de courant laissait des fichiers troués
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(part, fichier_video(id_))
     return {"Key": f"medias/{json.loads(t['entree']).get('video_path', '')}"}
 
@@ -755,6 +796,8 @@ def deposer_brut(url, chemin):
     """Dépôt de la vidéo d'origine au studio (repli quand la finition n'a pas pu se faire)."""
     with open(chemin, "rb") as f:
         donnees = f.read()
+    if stockage_local_pret():
+        url = par_stockage_local(url, STOCKAGE_LOCAL_PC)
     req = urllib.request.Request(url, data=donnees, method="PUT", headers={"Content-Type": "video/mp4", "x-upsert": "true"})
     with urllib.request.urlopen(req, timeout=300) as r:
         return 200 <= r.status < 300
@@ -792,7 +835,13 @@ def _cloturer(source, sortie_fin, erreur):
                 raise RuntimeError("dépôt refusé")
             sortie["finition"] = {"repli": str(erreur)[:300]}
         except Exception as e:
-            sortie = {"error": f"Finition et dépôt de la vidéo impossibles : {str(e)[:300]}"}
+            if liens_expires(entree, marge_s=0):
+                sortie = {"error": LIENS_EXPIRES}
+            elif erreur_reseau(f"{type(e).__name__} {e}") and os.path.isfile(fichier_video(source)):
+                journal.warning(f"Dépôt de {source} : réseau coupé, nouvel essai bientôt")
+                return  # la vidéo calculée est gardée ; balayer_finitions réessaie
+            else:
+                sortie = {"error": f"Finition et dépôt de la vidéo impossibles : {str(e)[:300]}"}
     with VERROU, closing(connexion()) as c, c:
         n = c.execute("UPDATE travaux SET statut='COMPLETED', sortie=?, fin_ms=? WHERE id=? AND statut='FINITION'",
                       (json.dumps(sortie), maintenant_ms(), source)).rowcount
@@ -815,7 +864,10 @@ def balayer_finitions():
             threading.Thread(target=cloturer_finition, args=(l["id"], None, l["fe"] or l["fs"] or "finition perdue"),
                              daemon=True).start()
     limite = time.time() - 24 * 3600
+    gardees = {f"{l['id']}.mp4" for l in lignes}
     for nom in os.listdir(DOSSIER_VIDEOS):
+        if nom in gardees:
+            continue  # pas encore rendue au studio, même après plus d'un jour PC éteint
         chemin = os.path.join(DOSSIER_VIDEOS, nom)
         try:
             if os.path.getmtime(chemin) < limite:
@@ -826,13 +878,65 @@ def balayer_finitions():
 
 # ------------------------------------------------- reprise après une coupure d'internet
 
-REPRISES_RESEAU = int(os.environ.get("REPRISES_RESEAU", "5"))
-REPRISE_DELAI_MS = int(float(os.environ.get("REPRISE_DELAI_S", "60")) * 1000)  # 1 min, puis 2, 3… entre deux reprises
+REPRISES_RESEAU = int(os.environ.get("REPRISES_RESEAU", "30"))
+REPRISE_DELAI_MS = int(float(os.environ.get("REPRISE_DELAI_S", "60")) * 1000)  # 1 min, puis 2… jusqu'à 5 entre deux reprises
 _RESEAU = (
     "connectionerror", "nameresolution", "max retries exceeded", "temporary failure in name resolution", "getaddrinfo",
-    "connection reset", "connection aborted", "connection refused", "remote end closed", "connecttimeout", "readtimeout",
+    "urlerror", "connection reset", "connection aborted", "connection refused", "remote end closed", "connecttimeout", "readtimeout",
     "timed out", "(502)", "(503)", "(504)", "(520)", "(521)", "(522)", "(523)", "(524)", "(530)",
 )
+
+
+# Le stockage du studio tourne sur ce PC : les moteurs le joignent directement, sans passer par internet et le tunnel.
+# Une coupure d'internet n'arrête donc plus une vidéo commencée. S'il ne répond pas, l'adresse publique sert.
+STOCKAGE_PUBLIC = os.environ.get("STOCKAGE_PUBLIC", "https://supabase.ampandrana-ai.app").rstrip("/")
+STOCKAGE_LOCAL = os.environ.get("STOCKAGE_LOCAL", "http://host.docker.internal:8100").rstrip("/")  # vu des conteneurs
+STOCKAGE_LOCAL_PC = os.environ.get("STOCKAGE_LOCAL_PC", "http://127.0.0.1:8100").rstrip("/")  # vu de la passerelle
+LIENS_EXPIRES = "Liens expirés après une coupure : à renvoyer"  # texte reconnu par le studio (src/lib/reprise.ts)
+
+
+def stockage_local_pret():
+    if SIMULATION:
+        return False
+    try:
+        with urllib.request.urlopen(f"{STOCKAGE_LOCAL_PC}/storage/v1/status", timeout=3) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def par_stockage_local(valeur, base):
+    """Les liens du stockage (aussi dans les listes et les répliques) passent à l'adresse locale ; le reste est inchangé."""
+    if isinstance(valeur, str):
+        return base + valeur[len(STOCKAGE_PUBLIC):] if valeur.startswith(STOCKAGE_PUBLIC + "/") else valeur
+    if isinstance(valeur, list):
+        return [par_stockage_local(v, base) for v in valeur]
+    if isinstance(valeur, dict):
+        return {k: par_stockage_local(v, base) for k, v in valeur.items()}
+    return valeur
+
+
+def fin_du_lien(url):
+    """Heure de fin d'un lien signé du stockage (secondes), None si ce n'en est pas un."""
+    import base64
+    from urllib.parse import parse_qs, urlparse
+
+    try:
+        corps = parse_qs(urlparse(url).query)["token"][0].split(".")[1]
+        return float(json.loads(base64.urlsafe_b64decode(corps + "=" * (-len(corps) % 4)))["exp"])
+    except Exception:
+        return None
+
+
+def liens_expires(entree, marge_s=20 * 60):
+    """Un lien à lire est mort, ou le lien de dépôt le sera avant la fin du calcul."""
+    for cle, v in entree.items():
+        depot = "upload" in cle or cle == "_depot_final"
+        for url in v if isinstance(v, list) else [v]:
+            fin = fin_du_lien(url) if isinstance(url, str) else None
+            if fin is not None and fin < time.time() + (marge_s if depot else 60 if marge_s else 0) and (depot or marge_s):
+                return True
+    return False
 
 
 def erreur_reseau(texte):
@@ -1023,28 +1127,65 @@ FILMS = {}
 
 @app.post("/film", dependencies=[Depends(autorise)])
 async def film(requete: Request):
-    import film as assemblage
-
     corps = await requete.json()
     cle = str(corps.get("cle") or uuid.uuid4())
     if FILMS.get(cle) == "en_cours":
         return {"ok": True, "etat": "en_cours"}
     FILMS[cle] = "en_cours"
+    # Gardé sur le disque jusqu'à la fin : un film coupé par une panne est refait au démarrage (reprendre_films)
+    with open(fichier_film(cle), "w", encoding="utf-8") as f:
+        json.dump(corps, f)
+    assembler_film(cle, corps)
+    return {"ok": True, "etat": "lance"}
 
-    def faire():
+
+DOSSIER_FILMS = os.path.join(DOSSIER_DONNEES, "films-en-cours")
+os.makedirs(DOSSIER_FILMS, exist_ok=True)
+
+
+def fichier_film(cle):
+    return os.path.join(DOSSIER_FILMS, "".join(x if x.isalnum() or x in "-_" else "_" for x in cle)[:120] + ".json")
+
+
+def reprendre_films():
+    for nom in os.listdir(DOSSIER_FILMS):
+        chemin = os.path.join(DOSSIER_FILMS, nom)
+        try:
+            with open(chemin, encoding="utf-8") as f:
+                corps = json.load(f)
+            cle = str(corps["cle"])
+        except Exception:
+            os.remove(chemin)
+            continue
+        journal.info(f"Film {cle} repris après une coupure")
+        FILMS[cle] = "en_cours"
+        assembler_film(cle, corps)
+
+
+def assembler_film(cle, corps):
+    import film as assemblage
+
+    def faire(reprise=0):
         debut = time.time()
         try:
             consigne = str(corps.get("musique") or "").strip()
             sur_mesure = (lambda d, dossier: musique_du_film(consigne, d, dossier)) if consigne else None
-            duree = assemblage.film_depuis_liens(corps, sur_mesure)
+            duree = assemblage.film_depuis_liens(par_stockage_local(corps, STOCKAGE_LOCAL_PC) if stockage_local_pret() else corps, sur_mesure)
             FILMS[cle] = "fini"
             journal.info(f"Film {cle} assemblé : {len(corps.get('videos') or [])} vidéo(s), {duree:.1f} s, en {time.time() - debut:.0f} s")
         except Exception as e:
+            if erreur_reseau(f"{type(e).__name__} {e}") and reprise < REPRISES_RESEAU:
+                journal.warning(f"Film {cle} : réseau coupé, nouvel essai")
+                time.sleep(REPRISE_DELAI_MS * min(reprise + 1, 5) / 1000)
+                return faire(reprise + 1)
             FILMS[cle] = f"erreur : {e}"
             journal.warning(f"Film {cle} non assemblé : {e}")
+        try:
+            os.remove(fichier_film(cle))
+        except OSError:
+            pass
 
     threading.Thread(target=faire, daemon=True).start()
-    return {"ok": True, "etat": "lance"}
 
 
 @app.get("/sante")
@@ -1279,6 +1420,7 @@ if __name__ == "__main__":
     CONTENEURS.reprendre()
     LEGER.reprendre()
     threading.Thread(target=orchestrateur, daemon=True).start()
+    reprendre_films()
     if STUDIO_URL.lower() != "aucun":
         threading.Thread(target=pilote_file, daemon=True).start()
     journal.info(f"Passerelle prête sur le port {PORT} (données : {DOSSIER_DONNEES})")

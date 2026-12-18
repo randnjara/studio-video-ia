@@ -1,14 +1,16 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLE_ARRET_SERVEUR, lireArretServeur } from "@/lib/file-attente";
-import { serveurDeReglage } from "@/lib/gpu-local";
+import { modeLocal, serveurDeReglage } from "@/lib/gpu-local";
+import { LIEN_TRAVAIL_S } from "@/lib/reprise";
 import { CLE_ENDPOINT_VOIX, PRIX_VOIX_ESTIME_USD, annulerJob, lancerVoixRunPod, lireStatut } from "@/lib/runpod";
 import { mettreAJourServeurVoix } from "@/lib/runpod-admin";
 import { CHAMPS_VOIX, type Voix, pourServeur } from "@/lib/voix";
 
 const BUCKET = "medias";
-// Une voix qui n'a pas répondu après 20 min est considérée comme perdue
-const ATTENTE_MAX_MS = 20 * 60 * 1000;
+// Une voix qui n'a pas répondu après 20 min est considérée comme perdue ; sur le PC, un jour (il peut être éteint : la
+// passerelle garde le travail et le reprend au démarrage)
+const ATTENTE_MAX_MS = (modeLocal() ? 24 * 60 : 20) * 60 * 1000;
 
 export type Creation = {
   id: string;
@@ -94,7 +96,7 @@ export async function lancerCreation(
     const [{ data: envoi, error: errEnvoi }, { data: liens }] = await Promise.all([
       supabase.storage.from(BUCKET).createSignedUploadUrl(audioPath, { upsert: true }),
       liensALire.length
-        ? supabase.storage.from(BUCKET).createSignedUrls(liensALire, 60 * 60)
+        ? supabase.storage.from(BUCKET).createSignedUrls(liensALire, LIEN_TRAVAIL_S)
         : Promise.resolve({ data: [] as { path: string | null; signedUrl: string }[] }),
       mettreAJourServeurVoix(supabase, serveur).catch(() => undefined),
     ]);
