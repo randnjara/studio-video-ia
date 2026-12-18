@@ -33,9 +33,12 @@ export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?
 // elles ne partent plus dans le prompt de la vidéo.
 const ECRITURE_LTX = [
   "HOW TO WRITE each \"action\" (these rules win over any other rule above):",
-  "- 60 to 100 words, ONE flowing paragraph of plain English in the present tense, literal, events in chronological order. Never timecodes, never lists, never markdown.",
-  "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo), naming each person by position and one garment, e.g. \"the man on the left, in black trousers\". Use the same names in every clip.",
-  "- Then only 2 or 3 linked moves that fit in the clip's seconds, each one caused by the one before: which arm or leg moves, where it lands, how the other person's body reacts (steps back, head turns, guard drops). Never a whole fight in one clip: spread it over the clips.",
+  "- 50 to 90 words of plain English in the present tense, events in chronological order. SHORT sentences, one event per sentence, each one starting with the full name of who does it. Never \"he\", \"his opponent\" or \"who\" when two people are visible. Never timecodes, lists or markdown.",
+  "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, with its colours and pattern, e.g. \"the man on the right, in black shorts with orange stripes\", in full at least twice in every clip and the same in every clip.",
+  "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo).",
+  "- Then ONE exchange only: one attack (two at most) and its visible result. Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a third strike turns everything into a blur.",
+  "- More moves in the user's text than the clips can hold: keep the strongest ones in order and leave out the others. When you choose the number of clips, give each exchange its own clip.",
+  "- Both people stay on their own side and stay standing, unless the user's text makes one fall; a fall is the only event of its clip.",
   "- The last move leads into the next clip: the next clip starts from that exact position and goes on.",
   "- One short detail of the surroundings reacting (water splashing around the legs, dust, cloth).",
   "- Last sentence, the camera, always calm and wide: e.g. \"The camera stays wide and still, showing both full bodies.\"",
@@ -242,6 +245,16 @@ export async function decrireLieu(imageUrl: string, env: Env = process.env): Pro
 
 // Les vidéos de la création (actions et paroles), et si l'IA du PC les a écrites. Sans elle : les phrases réparties
 // dans l'ordre, et les paroles entre guillemets posées sur les vidéos dans l'ordre aussi.
+// Coups portés dans une action : au-delà de deux en 5 s, LTX les mélange (film du 18/12/2026 : 4 à 6 par vidéo)
+const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|headbutts?|slaps?|blows?)\b/gi;
+export const COUPS_MAX = 2;
+export function coupsDe(action: string): number {
+  // Sortes de coups différentes : « throws a kick. The kick lands » n'en fait qu'un ; « two punches » en fait deux
+  const sortes = new Set((action.match(COUPS) ?? []).map((c) => c.toLowerCase().replace(/(?:es|s|ing)$/, "")));
+  const rafales = action.match(/\b(?:two|double|three|several|rapid)\s+(?:\w+[\s-]+){0,2}(?:kicks?|punch(?:es)?|hooks|blows|strikes)\b/gi)?.length ?? 0;
+  return sortes.size + rafales;
+}
+
 export async function planifier(
   histoire: string,
   n: Longueur,
@@ -252,7 +265,20 @@ export async function planifier(
 ): Promise<{ plans: PlanCree[]; parIA: boolean }> {
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe, mise);
   const reponse = await texteLocal(systeme, demande + histoire, env);
-  const parIA = reponse ? partiesDeReponse(reponse, n) : null;
+  let parIA = reponse ? partiesDeReponse(reponse, n) : null;
+  // LTX : l'IA met souvent trop de coups dans une vidéo malgré la consigne ; on lui rend sa copie une fois
+  const trop = mise.ltx && parIA ? parIA.map((p, i) => ({ i, coups: coupsDe(p.action) })).filter((x) => x.coups > COUPS_MAX) : [];
+  if (parIA && trop.length) {
+    const corrigee = await texteLocal(
+      systeme,
+      `${demande}${histoire}\n\nYour previous answer:\n${reponse}\n\nToo many strikes in clip${trop.length > 1 ? "s" : ""} ${trop.map((x) => x.i + 1).join(", ")}. ` +
+        `Rewrite the whole JSON array${n === "auto" ? " (you may add clips)" : ` with exactly ${n} clips`}: at most ${COUPS_MAX} strikes per clip, short sentences, keep the lines, scenes and outfits unchanged.`,
+      env,
+    );
+    const mieux = corrigee ? partiesDeReponse(corrigee, n) : null;
+    const total = (l: PlanCree[]) => l.reduce((t, p) => t + Math.max(0, coupsDe(p.action) - COUPS_MAX), 0);
+    if (mieux?.length && total(mieux) < total(parIA)) parIA = mieux;
+  }
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
   if (mise.ltx && parIA) return { plans: parIA, parIA: true };
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
