@@ -102,15 +102,17 @@ def derniere_image(chemin):
 
 
 def accelerer(chemin, vitesse, dossier):
-    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite : x1,5 fait passer de
-    24 à 36 images/s, toutes les images gardées. Un échec rend le clip tel quel."""
+    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite, à 60 images/s
+    au plus (x1,5 : 36 images/s, toutes les images gardées). Un échec rend le clip tel quel."""
     sortie = os.path.join(dossier, "rapide.mp4")
+    # Au-delà de x2, atempo saute des morceaux de son : deux passages
+    son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
     try:
         import imageio_ffmpeg
 
         r = subprocess.run(
             [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", chemin,
-             "-vf", f"setpts=PTS/{vitesse}", "-af", f"atempo={vitesse}", "-r", f"{IMAGES_PAR_SECONDE * vitesse:g}",
+             "-vf", f"setpts=PTS/{vitesse}", "-af", son, "-r", f"{min(60, IMAGES_PAR_SECONDE * vitesse):g}",
              "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
             capture_output=True, text=True, timeout=300)
         if r.returncode == 0 and os.path.getsize(sortie) > 0:
@@ -186,7 +188,7 @@ def generer(entree):
     debut = time.time()
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["1080p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
-    vitesse = max(1.0, min(1.5, float(entree.get("vitesse") or 1)))
+    vitesse = max(1.0, min(3.0, float(entree.get("vitesse") or 1)))
     n = nombre_images(float(entree.get("duration") or 5) * vitesse)
     signaler("demarrage", None, f"LTX-2.3 : {n} images {largeur}x{hauteur}", forcer=True)
     with tempfile.TemporaryDirectory() as dossier:
