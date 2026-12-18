@@ -320,6 +320,9 @@ export async function lancerSerieRapide(
     ltx,
     ...(vue ? { photo: vue } : {}),
   });
+  // LTX sans le texte de Qwen : le prompt serait coupé en phrases, des vidéos entières sans aucun geste (18/12/2026 : 12
+  // vidéos, la première figée). Rien n'est lancé ; le texte écrit reste à l'écran pour réessayer.
+  if (ltx && !parIA) return { erreur: "L'IA qui écrit les vidéos n'a pas répondu : aucune vidéo n'a été lancée. Réessayez dans une ou deux minutes." };
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
   // Toutes les vidéos sauf LTX (Wan, lip-sync…) : la fiche des vêtements et du lieu vus sur la photo va dans chacune. Les
   // vêtements du début restent jusqu'à la fin, sauf si le texte demande une autre tenue ou une nouvelle scène.

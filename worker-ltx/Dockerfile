@@ -6,7 +6,7 @@
 FROM ghcr.io/randnjara/studio-video-ia-worker:v13
 COPY --from=ltx . /opt/LTX-2
 RUN pip install --no-cache-dir --break-system-packages -e /opt/LTX-2/packages/ltx-core -e /opt/LTX-2/packages/ltx-pipelines
-COPY handler.py progression.py son_combat.py identite.py /app/
+COPY handler.py progression.py son_combat.py identite.py mouvement.py /app/
 WORKDIR /app
 ENTRYPOINT []
 CMD ["python3", "-u", "handler.py"]

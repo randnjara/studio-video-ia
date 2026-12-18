@@ -34,8 +34,9 @@ export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?
 const ECRITURE_LTX = [
   "HOW TO WRITE each \"action\" (these rules win over any other rule above):",
   "- 50 to 90 words of plain English in the present tense, events in chronological order. SHORT sentences, one event per sentence, each one starting with the full name of who does it. Never \"he\", \"his opponent\" or \"who\" when two people are visible. Never timecodes, lists or markdown.",
-  "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, with its colours and pattern (pattern to follow: \"the <man|woman|girl…> on the <left|right>, in <colour> <garment>\"; no side when the person is alone), in full at least twice in every clip and the same in every clip.",
+  "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, with its colours and pattern (pattern to follow: \"the <man|woman|girl…> on the <left|right>, in <colour> <garment>\"; no side when the person is alone). When the user's text itself describes the clothes or their colour, the user's words win over the description of the photo. Write the name in full at least twice in every clip and the same in every clip.",
   "- The story can be about anything: people, children, animals, a product, a vehicle, food, a landscape. An animal or a thing is named by what it is and its colour. Take everything from THIS photo and THIS story; the examples in these rules are only examples, never copy their words, people, place or moves when the story does not have them.",
+  "- The user's text may be a long brief with headings, numbered steps and rules: film ONLY its events, in their order. Rules, descriptions and quality demands are never written as an action. When the text leaves a choice (\"blocks or dodges\"), choose ONE. A vague line (\"they continue exchanging punches\") becomes precise moves.",
   "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo).",
   "- Not a fight: ONE main action per clip (two small ones at most), continuous from the first to the last sentence, with its natural result: which hand or part moves, what it touches, what changes. Nothing aggressive, nothing the story does not ask for.",
   "- FIGHTS: then ONE exchange only: one attack (two at most) and its visible result. Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a third strike turns everything into a blur.",
@@ -222,7 +223,10 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
       // redemande après quelques secondes
       const instant = /IA texte indisponible : HTTP Error (?:400|500)/.test(motif);
       if (instant) await new Promise((ok) => setTimeout(ok, 8000));
-      const occupe = instant || (r.status === 503 && motif.includes("en pause"));
+      // Coupure du tunnel (502, 504, 52x) : la passerelle garde le texte en préparation, la même demande le retrouve
+      const coupure = [502, 504, 520, 521, 522, 523, 524, 530].includes(r.status) && !motif.includes("photo illisible");
+      if (coupure) await new Promise((ok) => setTimeout(ok, 5000));
+      const occupe = instant || coupure || (r.status === 503 && motif.includes("en pause"));
       if (!occupe) return null;
     } catch {
       return null;
@@ -249,13 +253,13 @@ export async function decrireApparence(imageUrl: string, env: Env = process.env,
 // une phrase courte tirée de la photo, quel que soit le sujet. Le reste est tenu par la photo rappelée (photoDesPersonnes).
 export const DETAILS_MAX = 260;
 export async function decrireDetails(imageUrl: string, env: Env = process.env): Promise<string | null> {
-  const r = await texteLocal(
+  const demander = () => texteLocal(
     "You look at a photo and list the small details a video model tends to lose. Plain English, one sentence, no other text.",
     "In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals, and any object held; for anything else its colour and distinctive marks. Name each subject by its side (\"the woman on the left\") when there are several. Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), no place, no face, no skin. If there is nothing to say, answer NONE.",
     env,
     imageUrl,
   );
-  return phraseDetails(r);
+  return phraseDetails(await demander()) ?? phraseDetails(await demander());
 }
 
 // Réponse de l'IA ramenée à une phrase utilisable, ou rien
@@ -316,6 +320,7 @@ const RELECTURE = [
 
 // Corrections de la relecture → les vidéos. Une correction douteuse (numéro inconnu, texte tronqué ou gonflé, plus de
 // coups qu'avant) est ignorée : la vidéo garde son premier texte. Paroles, lieux et tenues ne changent jamais.
+const VAGUE = /\b(?:blocks or dodges|dodges or blocks|continues? (?:exchanging|fighting|to fight|to exchange)|keep (?:exchanging|fighting)|alternating between)\b/i;
 export function appliquerRelecture(plans: PlanCree[], reponse: string): { plans: PlanCree[]; corrigees: number[] } {
   const corrigees: number[] = [];
   const sortie = [...plans];
@@ -329,6 +334,9 @@ export function appliquerRelecture(plans: PlanCree[], reponse: string): { plans:
       if (!avant || !action || action === avant.action) continue;
       if (action.length < avant.action.length * 0.5 || action.length > avant.action.length * 1.6 + 100) continue;
       if (coupsDe(action) > Math.max(COUPS_MAX, coupsDe(avant.action))) continue;
+      // Une phrase vague de l'histoire recopiée à la place d'un geste précis : plus personne n'est touché
+      if (combatMou(action) && !combatMou(avant.action) && !/\b(?:blocks?|dodges?|ducks?|catches|avoids?)\b/i.test(action)) continue;
+      if (VAGUE.test(action) && !VAGUE.test(avant.action)) continue;
       sortie[i] = { ...avant, action };
       if (!corrigees.includes(i + 1)) corrigees.push(i + 1);
     }
@@ -359,7 +367,7 @@ const REACTION = /\b(?:whips?|snaps? (?:back|to)|stumbles?|staggers?|bends?|doub
 const POSE = /\b(?:holds? (?:his|her|their|the) (?:\w+ )?(?:position|stance|pose|ground)s?|maintains?|remains? standing|muscles tense|resets? their|gripping each other)\b/i;
 export function combatMou(action: string): boolean {
   if (coupsDe(action) === 0) return false;
-  return !TOUCHE.test(action) || !REACTION.test(action) || POSE.test(action);
+  return !TOUCHE.test(action) || !REACTION.test(action) || POSE.test(action) || VAGUE.test(action);
 }
 
 export async function planifier(
