@@ -43,7 +43,7 @@ const ECRITURE_LTX = [
   "- FIGHTS, the most important rule: in EVERY clip one strike LANDS on the body or the face and its effect is seen (\"the fist lands on the jaw\", \"the head whips back\", \"the man stumbles two steps back\"). When a strike is blocked or dodged, the counter-attack comes in the same clip and LANDS. A fight where everything is blocked or dodged looks like two people posing. The attacker changes from clip to clip. Only if the user's text says that nobody is hit, or that a given strike is blocked and nothing follows, do you obey the text instead.",
   "- FIGHTS: a step of the story with no strike that lands (a leg coming down, a step back, a guard, a block, a dodge, a recovery) is NEVER a clip of its own: it is the first sentence of the clip where the next strike lands. This is true for the very first clip too. Only the last clip may show the end of the fight without a strike.",
   "- FIGHTS: except in the last clip, the last event keeps the fight alive: the two fighters are turned to each other, eyes on each other, one of them already moving in for the next strike. They never stop, never walk away, never turn to the camera.",
-  "- Every clip is different: never the same strike by the same person on the same place as in an earlier clip. When you choose the number of clips, stop when the story is told: 4 to 6 clips for a fight, unless the text holds more distinct strikes.",
+  "- Every clip is different: never the same strike by the same person on the same place as in an earlier clip. When you choose the number of clips, stop when the story is told: 4 to 6 clips for a fight, unless the text holds more distinct strikes. The last clip ALWAYS shows the ending the text gives (who wins, who falls or kneels, how it stops): leave out a middle strike rather than the ending. When the text gives no ending, do not invent a winner: the last clip is one more exchange with a strike that lands, and both stay on their feet.",
   "- FIGHTS: each clip is filmed over ten seconds and played fast, so the bodies move from the first to the last sentence: attack, contact, reaction, step. Never a pose: never \"holds\", \"maintains\", \"remains\", \"stays in position\", \"faces\", \"gripping each other\", \"reset their stances\", \"muscles tense\".",
   "- FIGHTS, first clip: if the photo already shows a kick or a punch in the air, do not write it again: the first sentence finishes it (it passes, the leg comes down), and the other one strikes back at once.",
   "- Fights are FAST: \"at full speed\", \"instantly\", \"snaps\", \"whips back\". Never slow, never slow motion.",
@@ -252,13 +252,13 @@ export async function decrireApparence(imageUrl: string, env: Env = process.env,
   return t && t.length > 20 ? t.slice(0, 700) : null;
 }
 
-// LTX : ce qui se perd d'un clip à l'autre (chaussures, bijoux, objet tenu, marque d'un produit, collier d'un animal…), en
+// LTX : ce qui se perd d'un clip à l'autre (chaussures, bijoux, marque d'un produit, collier d'un animal…), en
 // une phrase courte tirée de la photo, quel que soit le sujet. Le reste est tenu par la photo rappelée (photoDesPersonnes).
 export const DETAILS_MAX = 260;
 export async function decrireDetails(imageUrl: string, env: Env = process.env): Promise<string | null> {
   const demander = () => texteLocal(
     "You look at a photo and list the small details a video model tends to lose. Plain English, one sentence, no other text.",
-    "In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals, and any object held; for anything else its colour and distinctive marks. Name each subject by its side (\"the woman on the left\") when there are several. Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), no place, no face, no skin. If there is nothing to say, answer NONE.",
+    "In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals; for anything else its colour and distinctive marks. Name each subject by its side (\"the woman on the left\") when there are several. Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), nothing held in the hands, no injury, no place, no face, no skin. If there is nothing to say, answer NONE.",
     env,
     imageUrl,
   );
@@ -271,8 +271,9 @@ export function phraseDetails(r: string | null | undefined): string | null {
   if (t.length < 12 || /^none\b/i.test(t)) return null;
   const phrase = (t.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? t).trim();
   if (phrase.length > DETAILS_MAX) return null;
-  // Une absence (« no footwear visible ») ferait enlever les chaussures ; une pose figerait le mouvement : mieux vaut rien
-  if (/\b(?:no|not|nothing|none|without|visible|hidden|fists?|raised|seated|sits?|sitting|stands?|standing)\b/i.test(phrase)) return null;
+  // Une absence (« no footwear visible ») ferait enlever les chaussures ; une pose figerait le mouvement ;
+  // un objet tenu ou une blessure sont souvent inventés (« holds a small brown object ») et reviendraient partout : mieux vaut rien
+  if (/\b(?:no|not|nothing|none|without|visible|hidden|fists?|raised|seated|sits?|sitting|stands?|standing|holds?|holding|carr(?:y|ies|ying)|objects?|something|cuts?|wounds?|blood|bruises?)\b/i.test(phrase)) return null;
   return /[.!?]$/.test(phrase) ? phrase : `${phrase}.`;
 }
 
