@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { LIEN_TRAVAIL_S, aRenvoyer, pcInjoignable } from "@/lib/reprise";
 import { promptLtx } from "@/lib/prompt-ltx";
 import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { avecMouvement } from "@/lib/categories";
@@ -21,7 +22,7 @@ export async function signerLiens(supabase: SupabaseClient, chemins: (string | n
   const uniques = [...new Set(chemins.filter((c): c is string => Boolean(c)))];
   const liens = new Map<string, string>();
   if (uniques.length === 0) return liens;
-  const { data } = await supabase.storage.from(BUCKET).createSignedUrls(uniques, 60 * 60);
+  const { data } = await supabase.storage.from(BUCKET).createSignedUrls(uniques, LIEN_TRAVAIL_S);
   for (const s of data ?? []) if (s.path && s.signedUrl) liens.set(s.path, s.signedUrl);
   return liens;
 }
@@ -311,7 +312,7 @@ export async function lancerPlan(
     const depart = await photoDeDepart(supabase, plan.id, plan.image_path, plan);
     const { data: signee, error: errSigne } = await supabase.storage
       .from(BUCKET)
-      .createSignedUrl(typeof depart === "string" ? plan.image_path : depart.chemin, 60 * 60);
+      .createSignedUrl(typeof depart === "string" ? plan.image_path : depart.chemin, LIEN_TRAVAIL_S);
     if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
 
     // La vidéo sera rangée à côté des photos du projet ; notre serveur l'y dépose lui-même
@@ -372,7 +373,7 @@ const ENVOI_MAX_MS = 3 * 60 * 1000;
 // En prise unique, les clips partent un par un (chacun attend la dernière image du précédent) : 40 clips peuvent
 // attendre leur tour plus de 2 h, l'attente permise est donc longue
 // Sur le PC du studio (plus lent, rien n'est facturé), un lot de lip-sync de 56 plans dure toute une nuit : 24 h
-const ATTENTE_MAX_MS = (modeLocal() ? 24 : 6) * 60 * 60 * 1000;
+const ATTENTE_MAX_MS = (modeLocal() ? 7 * 24 : 6) * 60 * 60 * 1000;
 // Annulations chez RunPod par clic sur « Arrêter le lot » (limite d'appels de Cloudflare) : au-delà, recliquer
 export const ANNULATIONS_PAR_APPEL = 30;
 
@@ -440,7 +441,7 @@ async function videoModele(supabase: SupabaseClient, projectId: string, sceneId:
   const noms = new Set((fichiers ?? []).map((f) => f.name));
   const nom = noms.has(`${sceneId}.mp4`) ? `${sceneId}.mp4` : noms.has("projet.mp4") ? "projet.mp4" : null;
   if (!nom) return undefined;
-  const { data } = await supabase.storage.from(BUCKET).createSignedUrl(`${projectId}/mouvements/${nom}`, 3 * 60 * 60);
+  const { data } = await supabase.storage.from(BUCKET).createSignedUrl(`${projectId}/mouvements/${nom}`, LIEN_TRAVAIL_S);
   return data?.signedUrl ? { url: data.signedUrl, duPlan: nom !== "projet.mp4" } : undefined;
 }
 
@@ -757,13 +758,13 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
             })()
           : [];
       const [{ data: signee, error: errSigne }, envoi, dernierePhoto, { data: liensVisages }, lienSon, lienSource, lienDepart] = await Promise.all([
-        supabase.storage.from(BUCKET).createSignedUrl(depart.chemin, 60 * 60),
+        supabase.storage.from(BUCKET).createSignedUrl(depart.chemin, LIEN_TRAVAIL_S),
         notreServeur ? supabase.storage.from(BUCKET).createSignedUploadUrl(videoPath, { upsert: true }) : Promise.resolve(null),
         notreServeur ? lienDernierePhoto(supabase, projectId, essai.id) : Promise.resolve(undefined),
-        visages.length ? supabase.storage.from(BUCKET).createSignedUrls(visages, 60 * 60) : Promise.resolve({ data: [] }),
-        son?.audio_path ? supabase.storage.from(BUCKET).createSignedUrl(son.audio_path, 3 * 60 * 60) : Promise.resolve(null),
-        source ? supabase.storage.from(BUCKET).createSignedUrl(source.chemin, 3 * 60 * 60) : Promise.resolve(null),
-        departLipsync ? supabase.storage.from(BUCKET).createSignedUrl(departLipsync.chemin, 3 * 60 * 60) : Promise.resolve(null),
+        visages.length ? supabase.storage.from(BUCKET).createSignedUrls(visages, LIEN_TRAVAIL_S) : Promise.resolve({ data: [] }),
+        son?.audio_path ? supabase.storage.from(BUCKET).createSignedUrl(son.audio_path, LIEN_TRAVAIL_S) : Promise.resolve(null),
+        source ? supabase.storage.from(BUCKET).createSignedUrl(source.chemin, LIEN_TRAVAIL_S) : Promise.resolve(null),
+        departLipsync ? supabase.storage.from(BUCKET).createSignedUrl(departLipsync.chemin, LIEN_TRAVAIL_S) : Promise.resolve(null),
       ]);
       if (source && !lienSource?.data?.signedUrl) throw new Error("Clip Visage fidèle introuvable dans le stockage.");
       const modele = essai.moteur === "fidele-480" ? await videoModele(supabase, projectId, plan.id) : undefined;
@@ -773,7 +774,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       // Clip enchaîné : la photo d'origine du plan, pour que les couleurs ne dérivent pas de clip en clip
       const ancreUrl =
         notreServeur && depart.chemin !== plan.image_path
-          ? ((await supabase.storage.from(BUCKET).createSignedUrl(plan.image_path, 60 * 60)).data?.signedUrl ?? undefined)
+          ? ((await supabase.storage.from(BUCKET).createSignedUrl(plan.image_path, LIEN_TRAVAIL_S)).data?.signedUrl ?? undefined)
           : undefined;
       const referenceUrls = (liensVisages ?? []).map((l) => l.signedUrl).filter((u): u is string => Boolean(u));
       if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
@@ -832,7 +833,13 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       // Lot arrêté pendant l'envoi : la vidéo ne doit pas tourner (et être facturée) sans personne pour la suivre
       if (gardee?.length === 0) await annulerJob(essai.moteur, jobId, serveur);
     } catch (e) {
-      await echecEssai(supabase, essai, (e instanceof Error ? e.message : String(e)).slice(0, 500));
+      const erreur = e instanceof Error ? e.message : String(e);
+      // PC éteint ou en train de redémarrer : l'essai reste dans la file et repart dès que le PC répond
+      if (modeLocal() && pcInjoignable(erreur)) {
+        await supabase.from("takes").update({ runpod_job_id: null }).eq("id", essai.id).eq("status", "en_cours").like("runpod_job_id", `${ENVOI}%`);
+        return;
+      }
+      await echecEssai(supabase, essai, erreur.slice(0, 500));
     }
   }
 }
@@ -897,6 +904,11 @@ export async function suivreEssais(
   );
   for (const e of perdus) {
     if (estEnvoi(e.runpod_job_id) && (await retrouverEnvoi(supabase, projectId, e))) continue;
+    // Coupure pendant l'envoi : il retourne dans la file au lieu de passer en échec
+    if (modeLocal() && e.runpod_job_id && age(e) <= ATTENTE_MAX_MS) {
+      await supabase.from("takes").update({ runpod_job_id: null }).eq("id", e.id).eq("runpod_job_id", e.runpod_job_id).eq("status", "en_cours");
+      continue;
+    }
     await echecEssai(supabase, e, e.runpod_job_id ? "Le lancement a été interrompu. Relancez ce plan." : "Vidéo jamais envoyée (page fermée). Relancez ce plan.");
     finis++;
   }
@@ -938,6 +950,11 @@ export async function suivreEssais(
       if (statut.etat === "echouee") {
         // Annulé par la pause ou l'arrêt du serveur : il repartira à la reprise
         if (statut.annulee && bloque(essai)) {
+          await remettreEnFile(essai);
+          return 0;
+        }
+        // Longue coupure : le même essai est renvoyé avec des liens neufs
+        if (aRenvoyer(statut.erreur)) {
           await remettreEnFile(essai);
           return 0;
         }

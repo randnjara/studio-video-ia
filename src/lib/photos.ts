@@ -1,4 +1,6 @@
+import { LIEN_TRAVAIL_S, aRenvoyer, pcInjoignable } from "@/lib/reprise";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { modeLocal } from "@/lib/gpu-local";
 import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { GENRES } from "@/lib/libelles";
 import { cleNom } from "@/lib/noms";
@@ -184,7 +186,7 @@ const ENVOIS_PAR_APPEL = 4;
 const SUIVIS_PAR_APPEL = 6;
 // Numéro provisoire pendant l'envoi : une seule requête peut prendre une photo en attente
 const ENVOI_MAX_MS = 3 * 60 * 1000;
-const ATTENTE_MAX_MS = 60 * 60 * 1000;
+const ATTENTE_MAX_MS = (modeLocal() ? 7 * 24 : 1) * 60 * 60 * 1000;
 
 // Inscrit les photos des plans dans la file, en un seul appel. Renvoie le nombre inscrit et ceux sans référence.
 export async function demanderPhotos(
@@ -291,7 +293,7 @@ async function envoyerPhotos(
         supabase.storage.from(BUCKET).createSignedUploadUrl(imagePath, { upsert: true }),
         supabase.storage.from(BUCKET).createSignedUrls(
           choisies.map((r) => r.image_path),
-          60 * 60,
+          LIEN_TRAVAIL_S,
         ),
       ]);
       if (errEnvoi || !envoi) throw new Error(errEnvoi?.message ?? "lien d'envoi");
@@ -330,7 +332,13 @@ async function envoyerPhotos(
       // Lot arrêté pendant l'envoi : la photo ne doit pas être calculée (et facturée) pour rien
       if (gardee?.length === 0) await annulerJob("photo", jobId, serveur);
     } catch (e) {
-      await echec(supabase, photo.id, (e instanceof Error ? e.message : String(e)).slice(0, 500));
+      const erreur = e instanceof Error ? e.message : String(e);
+      // PC éteint ou en train de redémarrer : la photo reste dans la file
+      if (modeLocal() && pcInjoignable(erreur)) {
+        await supabase.from("photos").update({ runpod_job_id: null }).eq("id", photo.id).eq("status", "en_cours").like("runpod_job_id", `${ENVOI}%`);
+        return;
+      }
+      await echec(supabase, photo.id, erreur.slice(0, 500));
     }
   }
 }
@@ -358,7 +366,11 @@ export async function suivrePhotos(
   await Promise.all(
     photos
       .filter((p) => estEnvoi(p.runpod_job_id) && depuisEnvoi(p.runpod_job_id, age(p)) > ENVOI_MAX_MS)
-      .map((p) => echec(supabase, p.id, "Le lancement a été interrompu. Relancez cette photo.")),
+      .map((p) =>
+        modeLocal()
+          ? supabase.from("photos").update({ runpod_job_id: null }).eq("id", p.id).eq("runpod_job_id", p.runpod_job_id!).eq("status", "en_cours")
+          : echec(supabase, p.id, "Le lancement a été interrompu. Relancez cette photo."),
+      ),
   );
   if (!bloque)
     await Promise.all(
@@ -389,8 +401,8 @@ export async function suivrePhotos(
         }
         return;
       }
-      // Annulée par la pause ou l'arrêt du serveur : elle repartira à la reprise
-      if (statut.etat === "echouee" && statut.annulee && bloque) {
+      // Annulée par la pause ou l'arrêt du serveur, ou liens morts pendant une coupure : elle repartira
+      if (statut.etat === "echouee" && ((statut.annulee && bloque) || aRenvoyer(statut.erreur))) {
         await remettreEnFile(p);
         return;
       }
