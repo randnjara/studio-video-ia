@@ -39,3 +39,14 @@ console.log("serie : OK");
   attendu(ajouterDetails("The dog runs.", "The dog wears a red collar.") === "The dog runs. The dog wears a red collar.", "sans caméra");
   console.log("détails gardés : OK");
 }
+
+// Phrase vague d'un long prompt : jamais filmée telle quelle, et la relecture ne la remet pas
+{
+  const { appliquerRelecture, combatMou } = await import("../src/lib/serie.ts");
+  const bon = "The man on the left throws a punch. His fist lands on the jaw of the man on the right. The head of the man on the right whips back.";
+  const vague = "The man on the left throws a punch that lands on the jaw. The head whips back. Both fighters continue exchanging individual punches.";
+  if (combatMou(bon) || !combatMou(vague)) throw new Error("phrase vague repérée");
+  const r = appliquerRelecture([{ action: bon, paroles: [] }], JSON.stringify({ fix: [{ clip: 1, action: vague }] }));
+  if (r.plans[0].action !== bon) throw new Error("correction vague refusée");
+  console.log("phrases vagues : OK");
+}

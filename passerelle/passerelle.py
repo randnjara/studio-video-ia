@@ -32,6 +32,7 @@ import subprocess
 import threading
 import time
 import uuid
+import hashlib
 import hmac
 from contextlib import closing
 from logging.handlers import RotatingFileHandler
@@ -260,12 +261,15 @@ GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES",
 FICHIER_PAUSE = os.path.join(DOSSIER_DONNEES, "lmstudio-en-pause.json")
 
 
-def _lms(*args, attendre=True):
-    cmd = [LMS, *args]
-    if not attendre:
-        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          creationflags=0x08000000, timeout=120)
+# Un seul chargement ou déchargement de Qwen à la fois : le 18/12/2026, deux demandes l'ont chargé et déchargé en même
+# temps ; il a mis 5 min à revenir et 12 vidéos sont parties sans leur texte (la première figée)
+VERROU_LMS = threading.RLock()
+CHARGEMENT_MAX_S = 600
+
+
+def _lms(*args):
+    return subprocess.run([LMS, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          creationflags=0x08000000, timeout=CHARGEMENT_MAX_S if args[0] == "load" else 120)
 
 
 # Mémoire de texte minimale de l'IA texte : la création rapide envoie une longue consigne (méthode) et Qwen réfléchit
@@ -274,17 +278,30 @@ CONTEXTE_MIN = int(os.environ.get("CONTEXTE_MIN", "65536"))
 
 
 def contexte_suffisant(modele):
-    """Recharge le modèle de texte avec CONTEXTE_MIN jetons s'il a été chargé avec moins (une fois, ≈ 1 min)."""
-    if SIMULATION or not os.path.isfile(LMS):
-        return
+    """Modèle de texte chargé avec CONTEXTE_MIN jetons au moins. Retiré de la carte, il est chargé ici : laissé à LM Studio,
+    il reviendrait à la demande avec 8 192 jetons et refuserait la consigne."""
+    with VERROU_LMS:
+        # Un moteur vidéo vient de prendre la carte : charger Qwen à côté prenait 4 min et gênait les deux (18/12/2026)
+        if CONTENEURS.groupe in GROUPES_GOURMANDS:
+            raise CartePrise()
+        if not SIMULATION and os.path.isfile(LMS):
+            _contexte_suffisant(modele)
+
+
+class CartePrise(Exception):
+    pass
+
+
+def _contexte_suffisant(modele):
     try:
         with urllib.request.urlopen(f"{LMSTUDIO_URL}/api/v0/models/{urllib.parse.quote(modele)}", timeout=10) as r:
             infos = json.load(r)
         charge = int(infos.get("loaded_context_length") or 0)
-        if not charge or charge >= CONTEXTE_MIN:
+        if charge >= CONTEXTE_MIN or (not charge and infos.get("state") == "loaded"):
             return
         journal.info(f"LM Studio : {modele} chargé avec {charge} jetons, rechargé avec {CONTEXTE_MIN}")
-        _lms("unload", modele)
+        if charge:
+            _lms("unload", modele)
         r = _lms("load", modele, "--identifier", modele, "--gpu", "max", "-c", str(CONTEXTE_MIN), "-y")
         if r.returncode != 0:
             journal.warning(f"LM Studio non rechargé : {r.stderr.strip()[:200]}")
@@ -296,6 +313,11 @@ def lmstudio_pause(groupe):
     """Décharge les modèles de LM Studio avant un conteneur gourmand ; ils sont notés pour être rechargés ensuite."""
     if not LMSTUDIO_PAUSE or SIMULATION or groupe not in GROUPES_GOURMANDS or not os.path.isfile(LMS):
         return
+    with VERROU_LMS:  # un chargement en cours finit d'abord, sinon Qwen arriverait sur la carte avec la vidéo
+        _lmstudio_pause(groupe)
+
+
+def _lmstudio_pause(groupe):
     try:
         r = _lms("ps", "--json")
         charges = json.loads(r.stdout or "[]") if r.returncode == 0 else []
@@ -329,6 +351,22 @@ def lmstudio_reprise():
         with open(FICHIER_PAUSE, encoding="utf-8") as f:
             modeles = json.load(f)
         os.remove(FICHIER_PAUSE)
+    except Exception as e:
+        journal.warning(f"LM Studio non repris : {e}")
+        return
+    pris = threading.Event()
+    threading.Thread(target=_recharger, args=(modeles, pris), daemon=True).start()
+    pris.wait(5)  # le chargement a le verrou : la demande de texte qui suit l'attend au lieu d'en lancer un autre
+
+
+def _recharger(modeles, pris):
+    with VERROU_LMS:
+        pris.set()
+        _recharger_un_par_un(modeles)
+
+
+def _recharger_un_par_un(modeles):
+    try:
         for m in modeles:
             args = ["load", m["modelKey"], "--identifier", m["identifier"], "--gpu", "max", "-y"]
             if m.get("contextLength") or "embed" not in m["modelKey"]:
@@ -338,7 +376,9 @@ def lmstudio_reprise():
                 args += ["--parallel", str(m["parallel"])]
             if m.get("ttlMs"):
                 args += ["--ttl", str(int(m["ttlMs"]) // 1000)]
-            _lms(*args, attendre=False)
+            r = _lms(*args)
+            if r.returncode != 0:
+                journal.warning(f"LM Studio : {m['identifier']} non rechargé : {r.stderr.strip()[:200]}")
         journal.info(f"LM Studio repris : {', '.join(m['identifier'] for m in modeles)} rechargé(s)")
     except Exception as e:
         journal.warning(f"LM Studio non repris : {e}")
@@ -392,8 +432,9 @@ class Conteneurs:
         if self.groupe == groupe and self.en_marche():
             return
         self.arreter(f"changement vers {groupe}")
-        lmstudio_pause(groupe)
-        self.groupe = groupe
+        with VERROU_LMS:  # Qwen parti ET carte marquée prise, d'un seul tenant (voir contexte_suffisant)
+            lmstudio_pause(groupe)
+            self.groupe = groupe
         self.dernier_travail = time.time()
         if SIMULATION:
             journal.info(f"[simulation] conteneur {groupe} considéré comme lancé")
@@ -981,11 +1022,49 @@ async def texte(requete: Request):
     import asyncio
 
     corps = await requete.json()
-    if corps.get("attendre"):
-        fin = time.time() + TEXTE_ATTENTE_S
-        while await asyncio.to_thread(carte_occupee) and time.time() < fin:
+    if not corps.get("attendre"):
+        return await texte_compte(corps)
+    # Studio : le tunnel coupe une réponse au-delà de 100 s. Le texte est préparé à part ; tant qu'il n'est pas prêt, le
+    # studio reçoit « en pause » et redemande la même chose : il retrouve alors ce travail au lieu d'en relancer un.
+    cle = hashlib.sha256(json.dumps(corps, sort_keys=True).encode()).hexdigest()
+    for k in [k for k, s in TEXTES_SUIVIS.items() if time.time() - s["vu"] > 600 and s["tache"].done()]:
+        TEXTES_SUIVIS.pop(k)
+    suivi = TEXTES_SUIVIS.get(cle)
+    if not suivi:
+        suivi = TEXTES_SUIVIS[cle] = {"vu": time.time()}
+        suivi["tache"] = asyncio.create_task(texte_suivi(corps, suivi))
+    suivi["vu"] = time.time()
+    await asyncio.wait({suivi["tache"]}, timeout=TEXTE_ATTENTE_S)
+    suivi["vu"] = time.time()
+    if not suivi["tache"].done():
+        raise HTTPException(status_code=503, detail="IA texte en pause (texte en préparation)")
+    TEXTES_SUIVIS.pop(cle, None)
+    return suivi["tache"].result()
+
+
+TEXTES_SUIVIS = {}  # empreinte de la demande -> {"tache", "vu" : dernière fois que le studio l'a demandée}
+
+
+async def texte_suivi(corps, suivi):
+    """Attend la carte tant que le studio redemande ce texte (il passe avant la vidéo suivante), puis l'écrit."""
+    import asyncio
+
+    while True:
+        while await asyncio.to_thread(carte_occupee):
+            if time.time() - suivi["vu"] > TEXTE_ATTENTE_S + 30:
+                raise HTTPException(status_code=503, detail="IA texte en pause (demande abandonnée)")
             TEXTE_ATTENDU[0] = time.time() + 20  # gardé entre deux demandes du studio
             await asyncio.sleep(1)
+        try:
+            return await texte_compte(corps)
+        except HTTPException as e:
+            # Une vidéo a pris la carte juste avant : on attend sa fin, tant que le studio redemande
+            if "en pause" not in str(e.detail) or time.time() - suivi["vu"] > TEXTE_ATTENTE_S + 30:
+                raise
+            await asyncio.sleep(2)
+
+
+async def texte_compte(corps):
     cle = object()
     TEXTES_EN_COURS[cle] = time.time()
     try:
@@ -1085,6 +1164,8 @@ async def ecrire_texte(corps):
         import asyncio
 
         sortie = await asyncio.to_thread(demander)
+    except CartePrise:
+        raise HTTPException(status_code=503, detail="IA texte en pause (vidéo en cours)")
     except Exception as e:
         journal.warning(f"Texte non écrit par LM Studio : {e}")
         raise HTTPException(status_code=503, detail=f"IA texte indisponible : {e}")

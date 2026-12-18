@@ -211,6 +211,20 @@ def meler_voix(chemin, voix_wav, dossier):
     return sortie
 
 
+# Clip figé : refait une fois avec une autre graine, avant la finition et avant les plans qui partent de lui
+ESSAIS = 2
+
+
+def clip_fige(video, combat):
+    try:
+        from mouvement import fige
+
+        return fige(video, combat)
+    except Exception as e:
+        print(f"Mouvement non mesuré : {e}", flush=True)
+        return False
+
+
 def generer(entree):
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -239,38 +253,48 @@ def generer(entree):
             except Exception as e:
                 print(f"Photo d'origine non rappelée : {e}", flush=True)
         photo.save(depart, quality=95)
-        sortie = os.path.join(dossier, "clip.mp4")
-        commande = [
-            "python3", "-m", "ltx_pipelines.distilled",
-            "--distilled-checkpoint-path", MODELE,
-            "--gemma-root", GEMMA,
-            "--spatial-upsampler-path", AGRANDISSEUR,
-            "--quantization", "fp8-cast",
-            "--image", depart, "0", "1.0", *rappel,
-            "--height", str(hauteur), "--width", str(largeur),
-            "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
-            "--seed", str(int(entree.get("seed", 0)) % 2**31),
-            "--prompt", str(entree["prompt"])[:4000],
-            "--output-path", sortie,
-        ] + lora_args()
-        journal = []
-        with subprocess.Popen(commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
-            for ligne in p.stdout:
-                ligne = ligne.rstrip()
-                if "it/s" in ligne or "s/it" in ligne:
-                    continue
-                print(ligne, flush=True)
-                journal = (journal + [ligne])[-30:]
-                for repere, pct, message in ETAPES:
-                    if repere in ligne:
-                        signaler("calcul", pct, message, forcer=True)
-        if p.returncode != 0 or not os.path.isfile(sortie):
-            fin = " | ".join(l for l in journal if l.strip())[-400:]
-            if "OutOfMemory" in fin or "out of memory" in fin:
-                return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
-            return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
-        if vitesse > 1:
-            sortie = accelerer(sortie, vitesse, dossier)
+        for essai in range(ESSAIS):
+            sortie = os.path.join(dossier, f"clip{essai}.mp4")
+            commande = [
+                "python3", "-m", "ltx_pipelines.distilled",
+                "--distilled-checkpoint-path", MODELE,
+                "--gemma-root", GEMMA,
+                "--spatial-upsampler-path", AGRANDISSEUR,
+                "--quantization", "fp8-cast",
+                "--image", depart, "0", "1.0", *rappel,
+                "--height", str(hauteur), "--width", str(largeur),
+                "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
+                "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
+                "--prompt", str(entree["prompt"])[:4000],
+                "--output-path", sortie,
+            ] + lora_args()
+            journal = []
+            with subprocess.Popen(commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
+                for ligne in p.stdout:
+                    ligne = ligne.rstrip()
+                    if "it/s" in ligne or "s/it" in ligne:
+                        continue
+                    print(ligne, flush=True)
+                    journal = (journal + [ligne])[-30:]
+                    for repere, pct, message in ETAPES:
+                        if repere in ligne:
+                            signaler("calcul", pct, message, forcer=True)
+            if p.returncode != 0 or not os.path.isfile(sortie):
+                fin = " | ".join(l for l in journal if l.strip())[-400:]
+                if "OutOfMemory" in fin or "out of memory" in fin:
+                    return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
+                return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
+            if vitesse > 1:
+                sortie = accelerer(sortie, vitesse, dossier)
+            if not clip_fige(sortie, vitesse > 1):
+                break
+            print(f"Clip figé (essai {essai + 1} sur {ESSAIS})", flush=True)
+            if essai + 1 < ESSAIS:
+                signaler("calcul", None, "personne ne bouge : vidéo refaite toute seule", forcer=True)
+        else:
+            # Combat figé deux fois : mieux vaut un échec clair qu'un plan raté, et la suite qui partirait de lui
+            if vitesse > 1:
+                return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
         if entree.get("voix_url"):
             try:
                 signaler("calcul", 99, "voix mêlée au son de l'action", forcer=True)
