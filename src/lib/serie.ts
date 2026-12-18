@@ -24,21 +24,27 @@ export const TENUE_SERIE =
 
 // Méthode du genre (genres.ts), passée en texte pour garder ce fichier sans import
 // ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
-export type Mise = { methode?: string; mouvement?: string; ltx?: boolean };
+// photo : ce que montre la photo de départ (decrireApparence), lu par l'IA qui écrit, pour nommer les bonnes personnes
+export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string };
 
-// Smart Prompt Engine pour LTX-2.3 : ce que le modèle suit le mieux (guide de Lightricks et essais du 15/12/2026).
-// Un seul paragraphe au présent, dans l'ordre chronologique ; gestes précis (quel bras, quelle jambe, où ça touche,
-// le poids, la réaction de celui qui reçoit) ; une caméra simple ; puis les sons du clip. Pas de minutage, pas de drone.
+// Prompt court pour LTX-2.3 (essai du 18/12/2026, même photo, même graine) : le long prompt plein de règles (« no zoom,
+// no cut, same face… ») donnait des poses figées, des sauts et un gros plan ; un court paragraphe anglais qui raconte
+// l'action dans l'ordre donne un mouvement continu et un plan large tenu. Les règles restent ici, pour l'IA qui écrit :
+// elles ne partent plus dans le prompt de la vidéo.
 const ECRITURE_LTX = [
-  "Writing each \"action\" for LTX-2.3 (it makes the image AND the sound of the clip), like a professional cinematographer:",
-  "- 60 to 120 words, ONE flowing paragraph in the present tense, events in chronological order. Never timecodes (no \"0-2s\").",
-  "- Body mechanics, concretely: which arm or leg moves, where it lands (chest, forearm, shoulder), the weight shift, and the visible reaction of the one who receives it (steps back, head turns, guard drops). Fast but physically real: every strike has weight and contact, arms and legs stay solid and sharp.",
-  "- 3 to 5 strikes or moves per clip (attacks, blocks, counters, reactions), never a whole fight: what fits in the clip's seconds, at real fight speed.",
-  "- Faces: the expression of each person (anger, effort, pain, a smile).",
-  "- Camera, one simple sentence: e.g. \"Steady eye-level medium-wide shot tracking the two fighters smoothly\". Never drone, overhead, high angle, crane, orbit, spin, sudden zoom or cut.",
-  "- Same place from the first to the last frame: describe the place only as it already is in the image.",
-  "- End with \"Sound:\" and the sounds of THIS clip (impacts, footsteps, breathing, cloth, the place's ambience such as the waterfall; music only if the user asks). Shouted or spoken lines go in \"lines\", not in the action.",
+  "HOW TO WRITE each \"action\" (these rules win over any other rule above):",
+  "- 60 to 100 words, ONE flowing paragraph of plain English in the present tense, literal, events in chronological order. Never timecodes, never lists, never markdown.",
+  "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo), naming each person by position and one garment, e.g. \"the man on the left, in black trousers\". Use the same names in every clip.",
+  "- Then only 2 or 3 linked moves that fit in the clip's seconds, each one caused by the one before: which arm or leg moves, where it lands, how the other person's body reacts (steps back, head turns, guard drops). Never a whole fight in one clip: spread it over the clips.",
+  "- The last move leads into the next clip: the next clip starts from that exact position and goes on.",
+  "- One short detail of the surroundings reacting (water splashing around the legs, dust, cloth).",
+  "- Last sentence, the camera, always calm and wide: e.g. \"The camera stays wide and still, showing both full bodies.\"",
+  "- Say only what IS seen. Never write what must not happen (no \"no zoom\", \"no cut\", \"same face\", \"not blurry\"), no quality words (cinematic, realistic, 4K), no copy of the user's instructions about quality or rules.",
 ].join("\n");
+
+// Le malgache est mal compris par l'IA texte : les mots d'action courants, traduits d'avance
+const LEXIQUE_MALGACHE =
+  "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = walk, mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other.";
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
 // qui : homme ou femme (pour la voix) ; nom : la personne qui parle, toujours le même d'une vidéo à l'autre (une voix
@@ -69,8 +75,8 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     mise.ltx
       ? `For each clip give: "action", the English prompt of that clip written as below; and "lines", what is said aloud during that clip.`
       : `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
-    ...(mise.ltx ? [ECRITURE_LTX] : []),
     ...(mise.methode ? [mise.methode] : []),
+    ...(mise.ltx ? [ECRITURE_LTX] : []),
     "Lines:",
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
     "- Each line: {\"speaker\": who says it, a short name kept the same in every clip (their name if the text gives one, else \"the old man\", \"the girl\", \"man 2\"…), \"gender\": \"man\" or \"woman\", \"position\": \"left\", \"right\" or \"alone\" (where that person stands in the image; \"alone\" when nobody else is visible), \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
@@ -86,6 +92,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Only when the user's text clearly sends the story to ANOTHER place or ANOTHER moment (\"then at home\", \"the next day\", \"later at the market\", \"avy eo tany an-trano\", \"ny ampitson'iny\", \"puis au bureau\", \"cut to\"…), the FIRST clip of that new part gets \"scene\": one English sentence describing its opening image — the place, the light, the time of day, where each person stands and what they are doing at the first instant (whole bodies visible). The studio makes that image with the same people, and the clip starts there with a cut; the clips after it continue from it.",
     "- Clothes: the people keep the clothes of the photo for the whole video. Only when the user's text asks for other clothes (\"now in a wedding dress\", \"miakanjo lamba mena\", \"en costume\"…), the first clip where they wear them gets \"scene\" (same place if the place does not change) AND \"outfit\": one English sentence describing exactly the new clothes of each person.",
     "- Never add a \"scene\" or an \"outfit\" the user did not ask for: nothing in the text changes the place, the moment or the clothes = no scene at all, everything stays as in the photo. Never on the first clip.",
+    `- ${LEXIQUE_MALGACHE}`,
     "- Malagasy places, translate exactly: riandrano = waterfall, ranomasina = sea, renirano / ony = river, farihy = lake, ala = forest, tendrombohitra = mountain, tanimbary = rice field, tanàna = town or village, tsena = market, trano = house, lalana = road, fasika / morontsiraka = beach.",
     "- The story may be written in Malagasy or French: translate the actions faithfully. Keep its tone: a fight stays a real fight (attacks, kicks, blocks, falls), an advert stays bright and appealing, a sad scene stays sad.",
     "- No new person appears suddenly: they enter the frame. Every person stays fully visible in the frame during the whole clip (never leaves it, never hidden).",
@@ -98,7 +105,8 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
   const avant = suiteDe.length
     ? `Previous episode (already filmed; the first new clip starts on its last frame):\n${suiteDe.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n\n`
     : "";
-  return { systeme, demande: `${avant}Story to film${suiteDe.length ? " (next episode)" : ""}:\n` };
+  const photo = mise.photo ? `The photo (first frame of the first clip): ${mise.photo}\n\n` : "";
+  return { systeme, demande: `${photo}${avant}Story to film${suiteDe.length ? " (next episode)" : ""}:\n` };
 }
 
 const genre = (x: unknown): Parole["qui"] =>
@@ -185,20 +193,25 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
   const url = env.GPU_LOCAL_URL?.trim().replace(/\/+$/, "");
   const jeton = env.GPU_LOCAL_TOKEN;
   if (!url || !jeton) return null;
-  try {
-    const r = await fetch(`${url}/texte`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json" },
-      // Histoire longue (jusqu'à HISTOIRE_MAX) + méthode du genre : tout est lu par Qwen (contexte de 64k jetons)
-      body: JSON.stringify({ systeme, demande, max_tokens: 16000, limite: 60000, delai: 900, ...(imageUrl ? { image_url: imageUrl } : {}) }),
-      signal: AbortSignal.timeout(590_000),
-    });
-    if (!r.ok) return null;
-    const d = (await r.json()) as { texte?: string };
-    return d.texte ?? null;
-  } catch {
-    return null;
+  // Carte prise par une vidéo : la passerelle garde la demande 80 s (elle passe avant la vidéo suivante), puis répond
+  // 503 ; on redemande une fois (une vidéo dure 3 à 5 min). Le tunnel Cloudflare coupe toute réponse au-delà de 100 s.
+  for (let essai = 0; essai < 2; essai++) {
+    try {
+      const r = await fetch(`${url}/texte`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json" },
+        // Histoire longue (jusqu'à HISTOIRE_MAX) + méthode du genre : tout est lu par Qwen (contexte de 64k jetons)
+        body: JSON.stringify({ systeme, demande, max_tokens: 16000, limite: 60000, delai: 900, attendre: true, ...(imageUrl ? { image_url: imageUrl } : {}) }),
+        signal: AbortSignal.timeout(590_000),
+      });
+      if (r.ok) return ((await r.json()) as { texte?: string }).texte ?? null;
+      const occupe = r.status === 503 && (await r.text()).includes("en pause");
+      if (!occupe) return null;
+    } catch {
+      return null;
+    }
   }
+  return null;
 }
 
 // Fiche de la photo (Qwen la regarde) : vêtements de chacun de la tête aux pieds, coiffure, et le lieu. Ajoutée à
@@ -240,7 +253,9 @@ export async function planifier(
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe, mise);
   const reponse = await texteLocal(systeme, demande + histoire, env);
   const parIA = reponse ? partiesDeReponse(reponse, n) : null;
-  const avecTenue = (p: PlanCree) => ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
+  // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
+  if (mise.ltx && parIA) return { plans: parIA, parIA: true };
+  const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
   if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
   const { reste, paroles } = parolesDuTexte(histoire);
   const mots = paroles.reduce((t, p) => t + p.texte.split(/\s+/).length, 0);
