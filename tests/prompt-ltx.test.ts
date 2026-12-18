@@ -7,9 +7,14 @@ const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
 };
 
+// Le son demandé à LTX pour les combats, vérifié à part
+const sansSon = (t: string) => t.replace(/ Live sound recorded on location: .*$/, "");
+vrai(/ Live sound recorded on location: .*smack/.test(promptLtx("He kicks.")) && promptLtx(promptLtx("He kicks.")) === promptLtx("He kicks."), "combat : son des coups demandé, une seule fois");
+vrai(!/Live sound/.test(promptLtx("She walks along the beach.")), "hors combat : son inchangé");
+
 const action = "The man on the left kicks the other man. He steps back.";
 const ancien = `**Prompt :** ${action} ${GENRES.action.mouvement}. ${TENUE_SERIE} Look, identical in every frame: The man wears black. The same number of people in every frame: nobody is duplicated, split in two or merged with another person.`;
-vrai(promptLtx(ancien) === `${action} The camera stays wide and still, showing the whole bodies.`, `règles retirées d'un ancien plan : ${promptLtx(ancien)}`);
+vrai(sansSon(promptLtx(ancien)) === `${action} The camera stays wide and still, showing the whole bodies.`, `règles retirées d'un ancien plan : ${promptLtx(ancien)}`);
 vrai(promptLtx("He walks. The camera follows him") === "He walks. The camera follows him.", "caméra déjà écrite : gardée");
 vrai(promptLtx("A short walk. ".repeat(200)).length < 1300, "prompt trop long coupé à une phrase");
 
@@ -18,13 +23,13 @@ const ltx = await planifier("Il entre. Il sort.", 1, 5, [], {}, { ltx: true, mou
 const wan = await planifier("Il entre. Il sort.", 1, 5, [], {}, { mouvement: "X" });
 vrai(ltx.plans[0].action === "Il entre. Il sort.", "LTX : action seule");
 vrai(wan.plans[0].action.includes(TENUE_SERIE), "Wan : règles gardées");
-vrai(promptLtx("The man kicks., handheld tracking camera following the action") === "The man kicks. The camera stays wide and still, showing the whole bodies.", `combat : caméra fixe : ${promptLtx("The man kicks., handheld tracking camera following the action")}`);
-vrai(promptLtx("He kicks. The camera stays wide and still., slow camera push-in") === "He kicks. The camera stays wide and still.", "combat : pas d'avancée");
+vrai(sansSon(promptLtx("The man kicks., handheld tracking camera following the action")) === "The man kicks. The camera stays wide and still, showing the whole bodies.", `combat : caméra fixe : ${promptLtx("The man kicks., handheld tracking camera following the action")}`);
+vrai(sansSon(promptLtx("He kicks. The camera stays wide and still., slow camera push-in")) === "He kicks. The camera stays wide and still.", "combat : pas d'avancée");
 vrai(promptLtx("She runs, handheld tracking camera following the action").includes("handheld tracking"), "hors combat : choix gardé");
 vrai(coupsDe("He throws a kick. The kick lands on the chest.") === 1, "un coup");
 vrai(coupsDe("A double kick, a straight punch, then a hook and an uppercut.") > 2, "trop de coups");
 vrai(promptLtx("He falls. The camera stays wide and still., handheld tracking camera following the action") === "He falls. The camera stays wide and still.", "caméra fixe écrite : pas de suivi en plus");
-const sang = promptLtx("Blood appears under his nose. The man punches. The head whips back. The camera stays wide.");
+const sang = sansSon(promptLtx("Blood appears under his nose. The man punches. The head whips back. The camera stays wide."));
 vrai(sang === "The man punches. The head whips back. Blood appears under his nose. The camera stays wide.", `sang après le coup : ${sang}`);
 vrai(vitesseLtx("The man punches.", 5) === 3 && vitesseLtx("The man punches.", 5, true) === 1.5 && vitesseLtx("She walks.", 5) === 1 && vitesseLtx("The man punches.", 6) === 1, "vitesse : combats courts seulement");
 // Relecture : seule la vidéo fausse change, ses paroles restent ; une correction douteuse est ignorée
