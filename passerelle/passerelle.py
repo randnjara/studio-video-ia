@@ -587,7 +587,11 @@ def annuler(serveur: str, id_: str):
         if t["statut"] == "FINITION":
             c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=?", (maintenant_ms(), id_))
             fin_id = json.loads(t["entree"]).get("_travail_finition")
-            c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=? AND statut='IN_QUEUE'", (maintenant_ms(), fin_id))
+            f = c.execute("SELECT statut FROM travaux WHERE id=?", (fin_id,)).fetchone()
+            c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=? AND statut IN ('IN_QUEUE','IN_PROGRESS')", (maintenant_ms(), fin_id))
+            if f and f["statut"] == "IN_PROGRESS":
+                # Sans cela, la carte continuait plusieurs minutes pour une vidéo annulée (18/12)
+                conteneur_de("finition").arreter("annulation de la finition en cours")
             journal.info(f"Travail {id_} annulé pendant sa finition")
         elif t["statut"] in ("IN_QUEUE", "IN_PROGRESS"):
             c.execute("UPDATE travaux SET statut='CANCELLED', fin_ms=? WHERE id=?", (maintenant_ms(), id_))

@@ -118,6 +118,17 @@ try:
     s = attendre(r["id"], {"COMPLETED", "FAILED"})
     verifier("finition coupée : dépôt direct, sans finition", DEPOTS.get("/depot/c") == b"VIDEO-C" and "finition" not in s["output"], str(s))
     verifier("vidéos brutes effacées", os.listdir(passerelle.DOSSIER_VIDEOS) == [], str(os.listdir(passerelle.DOSSIER_VIDEOS)))
+
+    # « Annuler » pendant la finition : la finition en cours s'arrête aussi, la carte est rendue
+    with passerelle.closing(passerelle.connexion()) as c, c:
+        for id_, serveur, groupe, st, e in (("x-src", "local-ltx", "ltx", "FINITION", '{"_travail_finition": "x-fin"}'),
+                                            ("x-fin", "local-finition", "finition", "IN_PROGRESS", '{"source": "x-src"}')):
+            c.execute("INSERT INTO travaux (id, serveur, groupe, statut, entree, police, cree_ms, debut_ms) VALUES (?,?,?,?,?,'{}',?,?)",
+                      (id_, serveur, groupe, st, e, passerelle.maintenant_ms(), passerelle.maintenant_ms()))
+    requests.post(f"{URL}/v2/local-ltx/cancel/x-src", headers=H)
+    with passerelle.closing(passerelle.connexion()) as c:
+        etats = [c.execute("SELECT statut FROM travaux WHERE id=?", (i,)).fetchone()[0] for i in ("x-src", "x-fin")]
+    verifier("annuler pendant la finition : tout s'arrête", etats == ["CANCELLED", "CANCELLED"], str(etats))
 finally:
     for h in hotes:
         h.kill()
