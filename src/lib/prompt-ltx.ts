@@ -12,8 +12,12 @@ const MISE_EN_PAGE = /\*\*|^#+\s*|\bPrompt(?: professionnel)?\s*[:–-]\s*/gim;
 
 // Combat : la caméra qui suit ou avance quitte le décor de la photo ; LTX invente alors un autre lieu, et visages et
 // vêtements changent de vidéo en vidéo (film du 18/12/2026). Le choix de caméra de l'écran est remplacé par un plan large fixe.
-const COMBAT = /\b(?:kicks?|punch(?:es)?|hooks?|uppercuts?|fists?|fight(?:s|ers?|ing)?)\b/i;
-export const estCombat = (texte: string) => COMBAT.test(texte);
+const COMBAT = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|fists?|fight(?:s|ers?|ing)?)\b/i;
+// Taper dans un ballon, une porte, l'eau… n'est pas se battre : ni vitesse x3, ni bruit de coups
+const COUP_SUR_OBJET =
+  /\b(?:kick(?:s|ing)?|punch(?:es|ing)?)\s+(?:(?:at|in|into|through|up)\s+)?(?:(?:the|a|an|his|her|their|its)\s+)?(?:[\w-]+\s+){0,2}?(?:ball|football|basketball|door|gate|tyre|tire|stone|rock|can|bottle|box|button|hole|ticket|sand|dust|dough|bag|sandbag|punchbag|water|leaves|snow|pedals?)\b/gi;
+export const sansObjets = (texte: string) => texte.replace(COUP_SUR_OBJET, "");
+export const estCombat = (texte: string) => COMBAT.test(sansObjets(texte));
 // Gestes trop lents dans les combats : le serveur génère plus long (10 s au plus) et joue plus vite. x3, choisi par
 // l'utilisateur le 18/12/2026 : le clip fait 3,3 s. Avec des paroles, x1,5 : le clip garde 5 s, la voix n'est pas coupée.
 export const vitesseLtx = (prompt: string, duree: number, avecVoix = false) =>
@@ -41,14 +45,14 @@ const SON_COMBAT =
 export function promptLtx(action: string, personnages = ""): string {
   let t = action;
   for (const r of REGLES) t = t.replace(r, " ");
-  if (COMBAT.test(t) || /\bcamera stays\b/i.test(t)) t = t.replace(CAMERA_QUI_BOUGE, "");
+  if (estCombat(t) || /\bcamera stays\b/i.test(t)) t = t.replace(CAMERA_QUI_BOUGE, "");
   t = t.replace(MISE_EN_PAGE, " ").replace(/\s+/g, " ").replace(/\s+([.,;])/g, "$1").replace(/\.{2,}/g, ".").trim();
-  if (COMBAT.test(t)) t = sangApres(t);
+  if (estCombat(t)) t = sangApres(t);
   if (t.length > LTX_MAX) {
     const coupe = t.slice(0, LTX_MAX);
     const fin = Math.max(coupe.lastIndexOf(". "), coupe.lastIndexOf("! "));
     t = fin > LTX_MAX / 2 ? coupe.slice(0, fin + 1) : coupe;
   }
   if (t && !/[.!?]$/.test(t)) t += ".";
-  return [t, personnages.trim().slice(0, 300), /\bcamera\b/i.test(t) ? "" : CAMERA, COMBAT.test(t) && !/\blive sound\b/i.test(t) ? SON_COMBAT : ""].filter(Boolean).join(" ");
+  return [t, personnages.trim().slice(0, 300), /\bcamera\b/i.test(t) ? "" : CAMERA, estCombat(t) && !/\blive sound\b/i.test(t) ? SON_COMBAT : ""].filter(Boolean).join(" ");
 }

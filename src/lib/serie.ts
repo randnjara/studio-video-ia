@@ -41,6 +41,9 @@ const ECRITURE_LTX = [
   "- Not a fight: ONE main action per clip (two small ones at most), continuous from the first to the last sentence, with its natural result: which hand or part moves, what it touches, what changes. Nothing aggressive, nothing the story does not ask for.",
   "- FIGHTS: then ONE exchange only: one attack (two at most) and its visible result. Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a third strike turns everything into a blur.",
   "- FIGHTS, the most important rule: in EVERY clip one strike LANDS on the body or the face and its effect is seen (\"the fist lands on the jaw\", \"the head whips back\", \"the man stumbles two steps back\"). When a strike is blocked or dodged, the counter-attack comes in the same clip and LANDS. A fight where everything is blocked or dodged looks like two people posing. The attacker changes from clip to clip. Only if the user's text says that nobody is hit, or that a given strike is blocked and nothing follows, do you obey the text instead.",
+  "- FIGHTS: a step of the story with no strike that lands (a leg coming down, a step back, a guard, a block, a dodge, a recovery) is NEVER a clip of its own: it is the first sentence of the clip where the next strike lands. This is true for the very first clip too. Only the last clip may show the end of the fight without a strike.",
+  "- FIGHTS: except in the last clip, the last event keeps the fight alive: the two fighters are turned to each other, eyes on each other, one of them already moving in for the next strike. They never stop, never walk away, never turn to the camera.",
+  "- Every clip is different: never the same strike by the same person on the same place as in an earlier clip. When you choose the number of clips, stop when the story is told: 4 to 6 clips for a fight, unless the text holds more distinct strikes.",
   "- FIGHTS: each clip is filmed over ten seconds and played fast, so the bodies move from the first to the last sentence: attack, contact, reaction, step. Never a pose: never \"holds\", \"maintains\", \"remains\", \"stays in position\", \"faces\", \"gripping each other\", \"reset their stances\", \"muscles tense\".",
   "- FIGHTS, first clip: if the photo already shows a kick or a punch in the air, do not write it again: the first sentence finishes it (it passes, the leg comes down), and the other one strikes back at once.",
   "- Fights are FAST: \"at full speed\", \"instantly\", \"snaps\", \"whips back\". Never slow, never slow motion.",
@@ -297,7 +300,11 @@ export async function decrireLieu(imageUrl: string, env: Env = process.env): Pro
 // Coups portés dans une action : au-delà de deux en 5 s, LTX les mélange (film du 18/12/2026 : 4 à 6 par vidéo)
 const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|headbutts?|slaps?|blows?)\b/gi;
 export const COUPS_MAX = 2;
-export function coupsDe(action: string): number {
+// Le même que dans prompt-ltx.ts (fichier sans import) : taper dans un ballon ou une porte n'est pas un coup
+const COUP_SUR_OBJET =
+  /\b(?:kick(?:s|ing)?|punch(?:es|ing)?)\s+(?:(?:at|in|into|through|up)\s+)?(?:(?:the|a|an|his|her|their|its)\s+)?(?:[\w-]+\s+){0,2}?(?:ball|football|basketball|door|gate|tyre|tire|stone|rock|can|bottle|box|button|hole|ticket|sand|dust|dough|bag|sandbag|punchbag|water|leaves|snow|pedals?)\b/gi;
+export function coupsDe(texte: string): number {
+  const action = texte.replace(COUP_SUR_OBJET, "");
   // Sortes de coups différentes : « throws a kick. The kick lands » n'en fait qu'un ; « two punches » en fait deux
   const sortes = new Set((action.match(COUPS) ?? []).map((c) => c.toLowerCase().replace(/(?:es|s|ing)$/, "")));
   const rafales = action.match(/\b(?:two|double|three|several|rapid)\s+(?:\w+[\s-]+){0,2}(?:kicks?|punch(?:es)?|hooks|blows|strikes)\b/gi)?.length ?? 0;
@@ -336,6 +343,7 @@ export function appliquerRelecture(plans: PlanCree[], reponse: string): { plans:
       if (coupsDe(action) > Math.max(COUPS_MAX, coupsDe(avant.action))) continue;
       // Une phrase vague de l'histoire recopiée à la place d'un geste précis : plus personne n'est touché
       if (combatMou(action) && !combatMou(avant.action) && !/\b(?:blocks?|dodges?|ducks?|catches|avoids?)\b/i.test(action)) continue;
+      if (porte(avant) && !TOUCHE.test(action)) continue;
       if (VAGUE.test(action) && !VAGUE.test(avant.action)) continue;
       sortie[i] = { ...avant, action };
       if (!corrigees.includes(i + 1)) corrigees.push(i + 1);
@@ -362,12 +370,58 @@ export async function relire(histoire: string, plans: PlanCree[], suiteDe: strin
 
 // Combat pour LTX : une vidéo où rien ne touche, ou qui tient la pose, sort figée (film du 18/12/2026 : 5 coups, tous
 // bloqués ou esquivés, personne de touché)
-const TOUCHE = /\b(?:lands?|hits?|slams?|connects?|crash(?:es)?|smash(?:es)?|drives? into|strikes? the (?:man|woman|jaw|face|chest|ribs|stomach|head|thigh|body|side))\b/i;
+const TOUCHE = /\b(?:lands?|hits?|slams?|connects?|crash(?:es)?|smash(?:es)?|drives? into|strikes? (?:the|his|her) (?:\w+ )?(?:man|woman|jaw|face|cheek|cheekbone|chin|nose|temple|chest|sternum|torso|ribs|stomach|belly|midsection|shoulder|head|thigh|leg|knee|body|side))\b/i;
 const REACTION = /\b(?:whips?|snaps? (?:back|to)|stumbles?|staggers?|bends?|doubles? over|falls?|drops?|reels?|recoils?|knocked|thrown|folds?|collapses?|jerks?|lurch(?:es)?|buckles?)\b/i;
-const POSE = /\b(?:holds? (?:his|her|their|the) (?:\w+ )?(?:position|stance|pose|ground)s?|maintains?|remains? standing|muscles tense|resets? their|gripping each other)\b/i;
+const POSE = /\b(?:holds? (?:his|her|their|the) (?:\w+ )?(?:position|stance|pose|ground)s?|maintains?|remains? standing|(?:holding|maintaining) (?:his|her|their) (?:\w+ )?(?:stance|guard|position)|ready to counter|prepares? for another|muscles tense|resets? their|gripping each other)\b/i;
 export function combatMou(action: string): boolean {
   if (coupsDe(action) === 0) return false;
   return !TOUCHE.test(action) || !REACTION.test(action) || POSE.test(action) || VAGUE.test(action);
+}
+
+// Un combat : au moins la moitié des vidéos portent un coup
+const porte = (p: PlanCree) => coupsDe(p.action) > 0 && TOUCHE.test(p.action);
+export const histoireDeCombat = (plans: PlanCree[]) => plans.length > 0 && plans.filter((p) => coupsDe(p.action) > 0).length * 2 >= plans.length;
+const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
+
+// Vidéos d'un combat où aucun coup ne touche (18/12/2026 : le plan 1 ne montrait que la jambe qui redescend). La dernière
+// peut montrer la fin du combat ; celles qui ont des paroles, un lieu ou une tenue à elles restent.
+export function sansCoup(plans: PlanCree[]): number[] {
+  if (!histoireDeCombat(plans)) return [];
+  return plans.flatMap((p, i) => (i < plans.length - 1 && libre(p) && !porte(p) ? [i] : []));
+}
+
+// Vidéos qui refont une vidéo d'avant (mêmes suites de mots aux deux tiers)
+export function repetees(plans: PlanCree[]): number[] {
+  const paires = plans.map((p) => {
+    const m = p.action.toLowerCase().match(/[a-zà-ÿ]+/g) ?? [];
+    return new Set(m.slice(1).map((x, i) => `${m[i]} ${x}`));
+  });
+  return plans.flatMap((p, i) =>
+    libre(p) && paires[i].size > 12 &&
+    paires.slice(0, i).some((q) => {
+      const communes = [...paires[i]].filter((x) => q.has(x)).length;
+      return communes / (paires[i].size + q.size - communes) > 0.66;
+    })
+      ? [i]
+      : [],
+  );
+}
+
+// Ce que l'IA n'a pas corrigé elle-même : une vidéo sans coup devient la première phrase de la suivante ; une répétition
+// est retirée quand le nombre de vidéos est libre.
+export function reparerCombat(plans: PlanCree[], n: Longueur): PlanCree[] {
+  let liste = plans;
+  if (n === "auto") {
+    const r = repetees(liste);
+    liste = liste.filter((_, i) => !r.includes(i));
+  }
+  for (let vides = sansCoup(liste); vides.length; vides = sansCoup(liste)) {
+    const i = vides[vides.length - 1];
+    const debut = liste[i].action.split(/(?<=[.!?])\s+/)[0];
+    const suite = { ...liste[i + 1], action: porte(liste[i + 1]) ? `${debut} ${liste[i + 1].action}` : liste[i + 1].action };
+    liste = [...liste.slice(0, i), suite, ...liste.slice(i + 2)];
+  }
+  return liste;
 }
 
 export async function planifier(
@@ -379,30 +433,54 @@ export async function planifier(
   mise: Mise = {},
 ): Promise<{ plans: PlanCree[]; parIA: boolean }> {
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe, mise);
-  const reponse = await texteLocal(systeme, demande + histoire, env);
+  let reponse = await texteLocal(systeme, demande + histoire, env);
   let parIA = reponse ? partiesDeReponse(reponse, n) : null;
+  // Réponse illisible ou pas le bon nombre de vidéos : redemandée, deux fois au plus
+  for (let i = 0; i < 2 && reponse && !parIA; i++) {
+    const autre = await texteLocal(
+      systeme,
+      `${demande}${histoire}\n\nAnswer with ONLY the JSON array${n === "auto" ? "" : `, with exactly ${n} items: share the events between them, and when there are few events give each one more room`}.`,
+      env,
+    );
+    if (!autre) break;
+    reponse = autre;
+    parIA = partiesDeReponse(autre, n);
+  }
+  // Toujours pas le nombre demandé, mais de vraies vidéos écrites : gardées, plutôt que rien
+  if (mise.ltx && reponse && !parIA) parIA = partiesDeReponse(reponse, "auto");
   // LTX : l'IA met souvent trop de coups dans une vidéo, ou un combat où personne n'est touché ; on lui rend sa copie une fois
   if (mise.ltx && parIA) {
-    const numeros = (garde: (p: PlanCree) => boolean) => parIA!.flatMap((p, i) => (garde(p) ? [i + 1] : [])).join(", ");
-    const trop = numeros((p) => coupsDe(p.action) > COUPS_MAX);
-    const mous = numeros((p) => combatMou(p.action));
-    if (trop || mous) {
+    const liste = (l: number[]) => l.map((i) => i + 1).join(", ");
+    const ou = (l: PlanCree[], garde: (p: PlanCree) => boolean) => l.flatMap((p, i) => (garde(p) ? [i] : []));
+    const defauts = (l: PlanCree[]) => ({
+      trop: ou(l, (p) => coupsDe(p.action) > COUPS_MAX),
+      vides: sansCoup(l),
+      mous: ou(l, (p) => combatMou(p.action)).filter((i) => !sansCoup(l).includes(i)),
+      doubles: repetees(l),
+    });
+    const poids = (l: PlanCree[]) => { const d = defauts(l); return (d.trop.length + d.mous.length + 2 * d.vides.length + 2 * d.doubles.length) / l.length; };
+    let texte = reponse;
+    for (let tour = 0; tour < 2 && poids(parIA) > 0; tour++) {
+      const { trop, vides, mous, doubles } = defauts(parIA);
       const corrigee = await texteLocal(
         systeme,
-        `${demande}${histoire}\n\nYour previous answer:\n${reponse}\n\n` +
-          (trop ? `Too many strikes in clip ${trop}: at most ${COUPS_MAX} per clip. ` : "") +
-          (mous ? `Nobody is hit, or the people hold a pose, in clip ${mous}: in each of them one strike lands (a block or a dodge is followed at once by a counter that lands), with the reaction of the body that is hit, unless the user's text forbids it. ` : "") +
-          `Rewrite the whole JSON array${n === "auto" ? " (you may add clips)" : ` with exactly ${n} clips`}: short sentences, keep the lines, scenes and outfits unchanged.`,
+        `${demande}${histoire}\n\nYour previous answer:\n${texte}\n\n` +
+          (trop.length ? `Too many strikes in clip ${liste(trop)}: at most ${COUPS_MAX} per clip. ` : "") +
+          (vides.length ? `No strike lands in clip ${liste(vides)}: nobody fights there. Put what it shows in the first sentence of a clip, then in the SAME clip one strike lands on the other person, with the reaction. ` : "") +
+          (doubles.length ? `Clip ${liste(doubles)} repeats an earlier clip: ${n === "auto" ? "remove it, or " : ""}write a different strike, by the other person or on another part of the body. ` : "") +
+          (mous.length ? `Nobody is hit, or the people hold a pose, in clip ${liste(mous)}: in each of them one strike lands (a block or a dodge is followed at once by a counter that lands), with the reaction of the body that is hit, unless the user's text forbids it. ` : "") +
+          `Rewrite the whole JSON array${n === "auto" ? " (you may add or remove clips)" : ` with exactly ${n} clips`}: short sentences, keep the lines, scenes and outfits unchanged.`,
         env,
       );
       const mieux = corrigee ? partiesDeReponse(corrigee, n) : null;
-      const defauts = (l: PlanCree[]) => l.reduce((t, p) => t + Math.max(0, coupsDe(p.action) - COUPS_MAX) + (combatMou(p.action) ? 1 : 0), 0) / l.length;
-      if (mieux?.length && defauts(mieux) < defauts(parIA)) parIA = mieux;
+      if (!mieux?.length || poids(mieux) >= poids(parIA)) break;
+      parIA = mieux;
+      texte = corrigee;
     }
   }
   if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo)).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
-  if (mise.ltx && parIA) return { plans: parIA, parIA: true };
+  if (mise.ltx && parIA) return { plans: reparerCombat(parIA, n), parIA: true };
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
   if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
   const { reste, paroles } = parolesDuTexte(histoire);

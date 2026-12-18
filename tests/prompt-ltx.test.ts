@@ -43,4 +43,7 @@ vrai(relus.plans[1].action === lus[1].action && relus.corrigees.join() === "1", 
 vrai(appliquerRelecture(lus, '{"fix":[]}').corrigees.length === 0 && appliquerRelecture(lus, "oops").plans === lus, "relecture : rien à changer");
 vrai(combatMou("He throws a punch. The other man leans back to dodge the strike.") && combatMou("He kicks. The kick lands. The man bends. Both maintain their stance."), "combat mou : rien ne touche, ou pose");
 vrai(!combatMou("He ducks. His punch lands on the jaw. The head whips back.") && !combatMou("She walks along the beach."), "combat net, ou pas un combat");
+const foot = "The girl on the right kicks the red ball back to the boy. The boy stumbles and falls on the grass.";
+vrai(vitesseLtx(foot, 5) === 1 && !promptLtx(foot).includes("smack") && coupsDe(foot) === 0, "ballon : pas un combat");
+vrai(vitesseLtx("The man retracts his kicking leg from mid-air.", 5) === 3 && vitesseLtx("He kicks the man on the left in the chest.", 5) === 3 && coupsDe("He kicks the man on the left.") === 1, "vrai coup : combat");
 console.log("prompt-ltx : OK");
