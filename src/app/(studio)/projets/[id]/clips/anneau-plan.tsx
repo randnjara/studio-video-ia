@@ -33,7 +33,7 @@ export function AnneauPlan({ etapes }: { etapes: EssaiPlan[] }) {
       <div className="mt-3 flex items-center gap-4">
         <div className="h-3 flex-1 overflow-hidden rounded-full bg-[var(--ligne)]">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-accent to-[var(--accent-2)] shadow-[0_0_12px_var(--accent-2)] transition-[width] duration-700"
+            className="h-full rounded-full bg-gradient-to-r from-accent to-[var(--logo-magenta)] shadow-[0_0_12px_var(--logo-magenta)] transition-[width] duration-700"
             style={{ width: `${Math.max(2, a.pct)}%` }}
           />
         </div>

@@ -3,41 +3,45 @@
 /* Thème clair par défaut, thème sombre choisi ou suivi du téléphone / ordinateur */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Couleurs tirées du logo : fond bleu nuit, pellicule bleue -> violette -> magenta, étincelle orange */
 :root {
-  --encre: #0f172a;
-  --sourdine: #64748b;
-  --ligne: #e2e8f0;
-  --fond: #f6f7fb;
+  --encre: #100e33;
+  --sourdine: #5d5a85;
+  --ligne: #dfddf2;
+  --fond: #f5f4fd;
   --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --accent: #6d4aff;
-  --accent-2: #a855f7;
+  --surface-2: #eeedfa;
+  --accent: #6a2be8;
+  --accent-lisible: #5f22d9;
+  --logo-bleu: #3635e1;
+  --logo-violet: #7a22e6;
+  --logo-magenta: #b01ae0;
+  --etincelle: #ee7929;
   --accent-texte: #ffffff;
-  --accent-doux: #eef2ff;
-  --succes: #059669;
+  --accent-doux: #ece6ff;
+  --succes: #047857;
   --succes-doux: #ecfdf5;
   --alerte: #dc2626;
   --alerte-doux: #fef2f2;
-  --ombre: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px rgb(15 23 42 / 0.05);
+  --ombre: 0 1px 2px rgb(16 14 51 / 0.05), 0 4px 16px rgb(54 53 225 / 0.07);
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --encre: #f1efff;
-  --sourdine: #a9a4d4;
-  --ligne: #2a2460;
-  --fond: #0a0920;
-  --surface: #120f30;
-  --surface-2: #1c1848;
-  --accent: #7c4dff;
-  --accent-2: #b44dff;
-  --accent-texte: #ffffff;
-  --accent-doux: #2a1f6e;
+  --encre: #f1f0f7;
+  --sourdine: #aeabdb;
+  --ligne: #2b2870;
+  --fond: #070629;
+  --surface: #0e0c3d;
+  --surface-2: #1a1758;
+  --accent: #7c3bf5;
+  --accent-lisible: #b79bff;
+  --accent-doux: #2c1a80;
   --succes: #22c55e;
   --succes-doux: #062a19;
   --alerte: #f87171;
   --alerte-doux: #3b0d1d;
-  --ombre: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 40px rgb(8 4 40 / 0.55);
+  --ombre: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 40px rgb(5 3 45 / 0.6);
   color-scheme: dark;
 }
 
@@ -58,11 +62,21 @@
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
+/* Barres de défilement aux couleurs du studio */
+html {
+  scrollbar-color: color-mix(in srgb, var(--accent) 55%, var(--ligne)) transparent;
+}
+
+aside {
+  scrollbar-width: thin;
+}
+
 body {
   background: var(--fond);
   background-image:
-    radial-gradient(900px 420px at 62% -8%, color-mix(in srgb, var(--accent) 26%, transparent), transparent),
-    radial-gradient(700px 380px at 100% 0%, color-mix(in srgb, var(--accent-2) 16%, transparent), transparent);
+    radial-gradient(800px 420px at 30% -8%, color-mix(in srgb, var(--logo-bleu) 30%, transparent), transparent),
+    radial-gradient(800px 420px at 75% -8%, color-mix(in srgb, var(--logo-violet) 26%, transparent), transparent),
+    radial-gradient(520px 320px at 102% 0%, color-mix(in srgb, var(--logo-magenta) 18%, transparent), transparent);
   background-attachment: fixed;
   color: var(--encre);
 }
@@ -84,7 +98,8 @@ body {
 }
 
 .lien {
-  @apply font-semibold text-accent hover:underline;
+  @apply font-semibold hover:underline;
+  color: var(--accent-lisible);
 }
 
 .carte {
@@ -108,9 +123,22 @@ body {
   @apply rounded-lg bg-alerte-doux px-4 py-2 text-sm text-alerte;
 }
 
-/* Dégradé violet du studio : boutons principaux, puce choisie, menu actif */
+/* Violet éclairci sur fond sombre, pour rester lisible en petit texte */
+.text-accent {
+  color: var(--accent-lisible);
+}
+
+/* Trait lumineux du logo, sous le nom du studio */
+.etincelle {
+  flex-shrink: 0;
+  height: 2px;
+  border-radius: 2px;
+  background-image: linear-gradient(90deg, transparent, var(--etincelle) 22%, var(--logo-magenta) 55%, var(--logo-bleu) 85%, transparent);
+}
+
+/* Dégradé du logo : boutons principaux, puce choisie, menu actif */
 .degrade {
-  background-image: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background-image: linear-gradient(90deg, var(--logo-bleu), var(--logo-violet) 55%, var(--logo-magenta));
   color: #fff;
 }
 
