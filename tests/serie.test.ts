@@ -35,6 +35,7 @@ console.log("serie : OK");
   attendu(phraseDetails("The seated man has no footwear visible.") === null, "une absence n'est pas écrite");
   attendu(phraseDetails("The man wears black shoes and holds his fists up.") === null, "une pose n'est pas écrite");
   attendu(phraseDetails("The man on the right is barefoot.") !== null, "pieds nus gardé");
+  attendu(phraseDetails("The man wears black shoes and holds a small brown object.") === null && phraseDetails("The man has a cut on his cheek.") === null, "objet tenu ou blessure : jamais recopié partout");
   attendu(ajouterDetails("The dog runs. The camera stays wide.", "The dog wears a red collar.") === "The dog runs. The dog wears a red collar. The camera stays wide.", "avant la caméra");
   attendu(ajouterDetails("The dog runs.", "The dog wears a red collar.") === "The dog runs. The dog wears a red collar.", "sans caméra");
   console.log("détails gardés : OK");
