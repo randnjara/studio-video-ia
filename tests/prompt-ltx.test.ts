@@ -1,7 +1,7 @@
 // Prompt court de LTX : l'action seule, sans les règles du studio. Lancer : npm run test:lipsync
 import { GENRES } from "../src/lib/genres.ts";
 import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
-import { TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
+import { appliquerRelecture, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -27,4 +27,15 @@ vrai(promptLtx("He falls. The camera stays wide and still., handheld tracking ca
 const sang = promptLtx("Blood appears under his nose. The man punches. The head whips back. The camera stays wide.");
 vrai(sang === "The man punches. The head whips back. Blood appears under his nose. The camera stays wide.", `sang après le coup : ${sang}`);
 vrai(vitesseLtx("The man punches.", 5) === 3 && vitesseLtx("The man punches.", 5, true) === 1.5 && vitesseLtx("She walks.", 5) === 1 && vitesseLtx("The man punches.", 6) === 1, "vitesse : combats courts seulement");
+// Relecture : seule la vidéo fausse change, ses paroles restent ; une correction douteuse est ignorée
+const lus = [
+  { action: "The woman on the left kicks the man on the right.", paroles: [{ qui: "homme" as const, texte: "Aza!" }] },
+  { action: "The man on the right steps back.", paroles: [] },
+];
+const relus = appliquerRelecture(lus, 'Here: {"story":["a [b]"],"fix":[{"clip":1,"problem":"man","action":"The man on the left kicks the man on the right."},{"clip":2,"action":"No."},{"clip":9,"action":"The man falls."}]}');
+vrai(relus.plans[0].action.startsWith("The man on the left") && relus.plans[0].paroles[0].texte === "Aza!", "relecture : correction posée, paroles gardées");
+vrai(relus.plans[1].action === lus[1].action && relus.corrigees.join() === "1", "relecture : correction douteuse ignorée");
+vrai(appliquerRelecture(lus, '{"fix":[]}').corrigees.length === 0 && appliquerRelecture(lus, "oops").plans === lus, "relecture : rien à changer");
+vrai(combatMou("He throws a punch. The other man leans back to dodge the strike.") && combatMou("He kicks. The kick lands. The man bends. Both maintain their stance."), "combat mou : rien ne touche, ou pose");
+vrai(!combatMou("He ducks. His punch lands on the jaw. The head whips back.") && !combatMou("She walks along the beach."), "combat net, ou pas un combat");
 console.log("prompt-ltx : OK");
