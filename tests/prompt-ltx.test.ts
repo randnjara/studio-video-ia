@@ -1,7 +1,7 @@
 // Prompt court de LTX : l'action seule, sans les règles du studio. Lancer : npm run test:lipsync
 import { GENRES } from "../src/lib/genres.ts";
 import { promptLtx } from "../src/lib/prompt-ltx.ts";
-import { TENUE_SERIE, planifier } from "../src/lib/serie.ts";
+import { TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -18,4 +18,10 @@ const ltx = await planifier("Il entre. Il sort.", 1, 5, [], {}, { ltx: true, mou
 const wan = await planifier("Il entre. Il sort.", 1, 5, [], {}, { mouvement: "X" });
 vrai(ltx.plans[0].action === "Il entre. Il sort.", "LTX : action seule");
 vrai(wan.plans[0].action.includes(TENUE_SERIE), "Wan : règles gardées");
+vrai(promptLtx("The man kicks., handheld tracking camera following the action") === "The man kicks. The camera stays wide and still, showing the whole bodies.", `combat : caméra fixe : ${promptLtx("The man kicks., handheld tracking camera following the action")}`);
+vrai(promptLtx("He kicks. The camera stays wide and still., slow camera push-in") === "He kicks. The camera stays wide and still.", "combat : pas d'avancée");
+vrai(promptLtx("She runs, handheld tracking camera following the action").includes("handheld tracking"), "hors combat : choix gardé");
+vrai(coupsDe("He throws a kick. The kick lands on the chest.") === 1, "un coup");
+vrai(coupsDe("A double kick, a straight punch, then a hook and an uppercut.") > 2, "trop de coups");
+vrai(promptLtx("He falls. The camera stays wide and still., handheld tracking camera following the action") === "He falls. The camera stays wide and still.", "caméra fixe écrite : pas de suivi en plus");
 console.log("prompt-ltx : OK");
