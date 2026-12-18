@@ -101,18 +101,48 @@ def derniere_image(chemin):
     return max(reversed(fin), key=nettete)
 
 
+def son_du_combat(chemin, vitesse, dossier):
+    """Le son du clip accéléré, refait à vitesse normale avec les coups bien entendus (son_combat.py), ou None."""
+    import wave
+
+    import numpy as np
+
+    from son_combat import TAUX, son_combat
+
+    try:
+        morceaux = []
+        with av.open(chemin) as c:
+            reech = av.AudioResampler(format="fltp", layout="stereo", rate=TAUX)
+            for trame in c.decode(c.streams.audio[0]):
+                morceaux += [t.to_ndarray() for t in reech.resample(trame)]
+        son, chocs = son_combat(np.concatenate(morceaux, axis=1), vitesse)
+        sortie = os.path.join(dossier, "combat.wav")
+        with wave.open(sortie, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(TAUX)
+            w.writeframes((son.T * 32767).astype("<i2").tobytes())
+        print(f"Son du combat : chocs à {', '.join(f'{t:.2f}' for t in chocs) or 'aucun'} s", flush=True)
+        return sortie
+    except Exception as e:
+        print(f"Son du combat non refait : {e}", flush=True)
+        return None
+
+
 def accelerer(chemin, vitesse, dossier):
     """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite, à 60 images/s
     au plus (x1,5 : 36 images/s, toutes les images gardées). Un échec rend le clip tel quel."""
     sortie = os.path.join(dossier, "rapide.mp4")
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
+    refait = son_du_combat(chemin, vitesse, dossier)
     try:
         import imageio_ffmpeg
 
         r = subprocess.run(
             [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", chemin,
-             "-vf", f"setpts=PTS/{vitesse}", "-af", son, "-r", f"{min(60, IMAGES_PAR_SECONDE * vitesse):g}",
+             *(["-i", refait, "-map", "0:v:0", "-map", "1:a:0"] if refait else ["-af", son]),
+             "-vf", f"setpts=PTS/{vitesse}", "-r", f"{min(60, IMAGES_PAR_SECONDE * vitesse):g}",
              "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
             capture_output=True, text=True, timeout=300)
         if r.returncode == 0 and os.path.getsize(sortie) > 0:

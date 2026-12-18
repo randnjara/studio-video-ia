@@ -72,11 +72,11 @@ def commande(morceaux, sortie, largeur, hauteur, musique=None, images_s=IMAGES_S
     total = sum(d for _, d, _ in morceaux)
     if musique:
         m = len(morceaux)
-        # Musique en fond (-20 dB), qui s'efface sous les voix (compression déclenchée par la voix), fondu à la fin
+        # Musique en fond (-26 dB, demandée plus basse le 18/12/2026), qui s'efface sous les voix (compression déclenchée par la voix), fondu à la fin
         filtres.append("[voix]asplit=2[voix1][cle]")
         filtres.append(
             f"[{m}:a]aresample={TAUX},aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={total:.3f},"
-            f"volume=0.1,afade=t=out:st={max(0.0, total - 2):.3f}:d=2[fond]"
+            f"volume=0.05,afade=t=out:st={max(0.0, total - 2):.3f}:d=2[fond]"
         )
         filtres.append("[fond][cle]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[fond2]")
         filtres.append("[voix1][fond2]amix=inputs=2:duration=first:normalize=0[melange]")

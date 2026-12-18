@@ -33,6 +33,10 @@ const CAMERA_QUI_BOUGE = /[,.]*\s*(?:handheld tracking camera following the acti
 
 const CAMERA = "The camera stays wide and still, showing the whole bodies.";
 export const LTX_MAX = 1200;
+// Sans consigne de son, LTX met une musique de tambours sur les combats et les coups ne s'entendent pas (18/12/2026).
+// Le mot « music » n'est pas écrit, même pour l'interdire : il l'appellerait.
+const SON_COMBAT =
+  "Live sound recorded on location: a loud heavy smack at the instant the fist or the foot hits the body, short grunts of effort, hard breathing, and the natural sounds of the place around them.";
 
 export function promptLtx(action: string, personnages = ""): string {
   let t = action;
@@ -46,5 +50,5 @@ export function promptLtx(action: string, personnages = ""): string {
     t = fin > LTX_MAX / 2 ? coupe.slice(0, fin + 1) : coupe;
   }
   if (t && !/[.!?]$/.test(t)) t += ".";
-  return [t, personnages.trim().slice(0, 300), /\bcamera\b/i.test(t) ? "" : CAMERA].filter(Boolean).join(" ");
+  return [t, personnages.trim().slice(0, 300), /\bcamera\b/i.test(t) ? "" : CAMERA, COMBAT.test(t) && !/\blive sound\b/i.test(t) ? SON_COMBAT : ""].filter(Boolean).join(" ");
 }
