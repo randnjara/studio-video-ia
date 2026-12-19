@@ -1,4 +1,4 @@
-import { ajouterBloc, blocs, clipsDuTexte, consigneImage, contexteDePartie, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -35,4 +35,7 @@ const ctx = contexteDePartie(r.scenes[0], r.personnages);
 vrai(ctx.includes("Rabé (man), now: cut on left cheek"), "état transmis");
 const img = consigneImage({ ...r.scenes[0], presents: [{ nom: "Rabé", etat: "cut" }, { nom: "Rasoa", etat: "" }] }, r.personnages, [{ nom: "Rabé", image: 1 }], 2, "16:9");
 vrai(img.includes("Exactly 2 people") && img.includes("image 1") && img.includes("exactly the one of image 2") && img.includes("blue dress"), "image de départ");
+vrai(img.includes("never give one person's clothes") && consigneControle(r.scenes[1], r.personnages).includes("Rasoa, number 1 from the left: blue dress"), "chacun sa tenue");
+vrai(ecartImage('{"people": 2, "check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true},{"name":"Rasoa","seen":"khaki shirt","hair":false,"clothes":false,"shoes":true}]}', 2)?.defauts.join() === "Rasoa : cheveux,Rasoa : tenue", "tenue échangée repérée");
+vrai(ecartImage('{"people":3,"check":[]}', 2)?.ecart === 4 && ecartImage('{"people":2}', 2)?.ecart === 0 && ecartImage(null, 2) === null, "nombre de personnes");
 console.log("scenario : OK");

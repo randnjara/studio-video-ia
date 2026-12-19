@@ -240,7 +240,7 @@ export function consigneImage(
       (deja
         ? `${x.nom}${place}: the person already in image ${base!.image}, completely unchanged`
         : photo
-          ? `${x.nom}${place}: exactly the person of image ${photo.image}, same face, hair, body, clothes and shoes`
+          ? `${x.nom}${place}: the ${f?.genre === "femme" ? "woman" : "man"} of image ${photo.image} and of no other image: the face, hairstyle, body, clothes and shoes of image ${photo.image}${f?.description ? ` (${f.description})` : ""}`
           : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${x.etat}` : "")
     );
   });
@@ -252,10 +252,38 @@ export function consigneImage(
       ? `The place is exactly the one of image ${imageLieu}: same architecture, furniture, objects, colours and light. Ignore any person in image ${imageLieu}.`
       : `The place: ${p.lieu}${p.decor ? `, ${p.decor}` : ""}. Do not keep the background of the photos of the people.`,
     p.moment ? `Time: ${p.moment}.` : "",
+    // Essai du 19/12/2026 : la femme en robe jaune portait la chemise et le pantalon de l'homme d'à côté
+    n > 1 ? "Each person keeps their OWN outfit and hairstyle: never give one person's clothes, shoes or hair to another, never dress two people alike." : "",
     n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit, standing naturally as at the start of the scene." : "",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers.",
     avecPhoto.length ? "Keep every face exactly as in its reference photo: do not beautify, rejuvenate or mix the faces." : "",
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+// Contrôle de l'image de départ : la bonne personne à la bonne place, avec ses cheveux, sa tenue et ses chaussures
+export function consigneControle(p: Pick<Partie, "presents">, personnages: Personnage[]): string {
+  const qui = p.presents.flatMap((x, i) => {
+    const f = personnages.find((y) => y.nom === x.nom);
+    return f?.description ? [`${i + 1}. ${x.nom}, number ${i + 1} from the left: ${f.description}${x.etat ? ` Allowed change: ${x.etat}.` : ""}`] : [];
+  });
+  return [
+    "Look at this film still and compare it with what was asked.",
+    qui.length ? `Expected people:\n${qui.join("\n")}` : "",
+    'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false}]}',
+    "true means the same garment type and colour, the same hairstyle, the same kind of shoes; small differences of light are fine; true when that part is hidden.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// Écart entre l'image et la demande : 0 = juste ; null = réponse illisible
+export function ecartImage(reponse: string | null, attendus: number): { ecart: number; defauts: string[] } | null {
+  const n = reponse?.match(/"people"\s*:\s*(\d+)/)?.[1];
+  if (!reponse || n === undefined) return null;
+  const defauts: string[] = Number(n) === attendus ? [] : [`${n} personne(s) au lieu de ${attendus}`];
+  for (const m of reponse.matchAll(/\{[^{}]*"name"\s*:\s*"([^"]*)"[^{}]*\}/g))
+    for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
+  return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
 }
