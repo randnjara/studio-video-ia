@@ -397,7 +397,9 @@ export function combatMou(action: string): boolean {
 }
 
 // Un combat : au moins la moitié des vidéos portent un coup
-const porte = (p: PlanCree) => coupsDe(p.action) > 0 && TOUCHE.test(p.action);
+// « drives an elbow strike into the face » touche aussi : sans cela ce coup était fondu dans la vidéo suivante (19/12/2026)
+const DANS_LE_CORPS = /\b(?:drives?|throws?|slams?|smash(?:es)?|sinks?|buries|delivers?|thrusts?|snaps?)\b[^.!?]*\b(?:into|against|onto|to)\s+(?:the|his|her)\s+(?:[\w-]+\s+)?(?:face|jaw|cheek|nose|head|temple|chin|mouth|neck|chest|ribs?|side|stomach|belly|abdomen|body|thigh|leg|knee|shoulder|back|arm|forearm)\b/i;
+const porte = (p: PlanCree) => coupsDe(p.action) > 0 && (TOUCHE.test(p.action) || DANS_LE_CORPS.test(p.action));
 // Ralenti que l'histoire ne demande pas : l'IA écrit volontiers « slowly », et LTX fait déjà les gestes trop lents
 const LENTEUR_VOULUE = /\b(?:moramora|miadana|mitsitapitapy|lent(?:e|s|es|ement)?|ralentis?|doucement|slow(?:ly|er)?|slow[\s-]?motion)\b/i;
 export const sansRalenti = (action: string, histoire: string) =>
@@ -408,13 +410,31 @@ export const sansRalenti = (action: string, histoire: string) =>
 // pendant que l'autre le touche encore (film du 19/12/2026, plans 3 et 4)
 export const gestesNets = (action: string) => {
   let t = action
-    .replace(/\b(?:and\s+)?(?:spins?|turns?|whirls?|rotates?)(?:\s+around)?\s+(?:to|and)\s+(?:deliver|throw|launch|land|unleash|execute|perform)s?\s+an?\s+(?:[\w-]+\s+){0,2}kick\b/gi, (m) => `${/^and/i.test(m) ? "and " : ""}drives the back leg into a strong side kick`)
-    .replace(/\ban?\s+(?:(?:fast|powerful|high|strong)\s+)?(?:(?:spinning|jumping|reverse)\s+)+(?:[\w-]+\s+)?kick\b|\ban?\s+back[\s-]kick\b/gi, "a strong side kick with the back leg");
+    .replace(/\b(?:and\s+)?(?:spins?|turns?|whirls?|rotates?|pivots?)(?:\s+(?:around|on\s+[^.,]*?))?\s+(?:to|and)\s+(?:deliver|throw|launch|land|unleash|execute|perform)s?\s+an?\s+(?:[\w-]+\s+){0,2}kick\b/gi, (m) => `${/^and/i.test(m) ? "and " : ""}throws a strong side kick with the back leg`)
+    .replace(/\ban?\s+(?:(?:fast|powerful|high|strong)\s+)?(?:(?:spinning|jumping|reverse)\s+)+(?:[\w-]+\s+)?kick\b|\ban?\s+back[\s-]kick\b/gi, "a strong side kick with the back leg")
+    .replace(/(with the back leg)\s+(?:with|using)\s+(?:his|her|the)\s+(?:back|rear)\s+leg\b/gi, "$1");
   // Deux coups dont un manqué : le bras manqué reste derrière la nuque et traverse le cou (plan 5)
   t = t
     .replace(/\ban?\s+(?:(?:fast|quick|rapid|powerful)\s+)?(?:jab[\s-]cross|one[\s-]two|punch(?:ing)?)(?:\s+(?:combo|combination))?(?=\s+(?:at|toward|to|with|in)\b|[,.])/gi, (m) => (/jab|one/i.test(m) ? "one fast straight punch" : m))
     .replace(/(The (?:man|woman|boy|girl)\b[^.]*?)\s+(?:dodges|ducks|avoids|blocks|slips)\s+(?:under\s+)?the first[^.]*?\bbut the second\s+(?:\w+\s+)?lands\s+(hard\s+)?on\s+(?:his|her)\s+([\w-]+)/gi, "The fist lands $2on the $3 of $1")
     .replace(/ of The (?=man|woman|boy|girl)/g, " of the ");
+  const phrases = t.split(/(?<=[.!?])\s+/);
+  const NOM = /^(The (?:\w+\s+)?(?:man|woman|boy|girl|fighter)(?: on the (?:left|right))?)(?:,[^,.]*,|\s+in\s+[^,.]*?(?=\s+(?:throws|launches|swings|fires|jabs|kicks|punches)\b))?/i;
+  const LUI = /^(?:(?:immediately|instantly|right)(?: after(?:wards?)?)?,?\s+|then,?\s+)?(?:he|she)\b/i;
+  const qui = (p: string) => p.match(NOM)?.[1].toLowerCase();
+  const COUP = /\b(?:punch|jab|cross|hook|uppercut|kick|elbow|knee|strikes?)\b/i;
+  // Le même lance un coup manqué puis un deuxième : seul le coup qui touche reste
+  for (let i = 0; i < phrases.length - 1; i++) {
+    const p = phrases[i];
+    if (!/\b(?:miss(?:es)?|dodge[sd]|ducks|avoid(?:s|ed)|slips)\b/i.test(p) || !/\b(?:throws|launches|swings|fires|jabs|kicks|punches)\b/i.test(p) || !qui(p)) continue;
+    const suivant = phrases[i + 1];
+    if (LUI.test(suivant) && COUP.test(suivant)) phrases[i + 1] = suivant.replace(LUI, p.match(NOM)![0]);
+    else if (!phrases.slice(i + 1).some((s) => qui(s) === qui(p) && COUP.test(s))) continue;
+    phrases.splice(i--, 1);
+  }
+  t = phrases
+    .join(" ")
+    .replace(/\bfollows (?:up )?(?:immediately |instantly |at once )?with (an? )/gi, "throws $1");
   if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;
   return t
     .replace(/,?\s+(?:while|and|then)\s+wip(?:es|ing)\s[^.!?]*/gi, "")

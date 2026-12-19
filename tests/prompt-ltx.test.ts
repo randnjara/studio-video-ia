@@ -2,7 +2,7 @@
 import { detecterGenre, GENRES } from "../src/lib/genres.ts";
 import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
 import { demandeUnCombat, parleDeCombat } from "../src/lib/combat.ts";
-import { gestesNets, sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
+import { gestesNets, reparerCombat, sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -103,5 +103,11 @@ const net4 = gestesNets("The elbow lands hard on the face of the man on the righ
 vrai(!/wip/.test(net4) && /steps back/.test(net4), `celui qui est frappé ne s'essuie pas : ${net4}`);
 const net5 = gestesNets("The man on the right in orange shorts throws a jab-cross combo at full speed. The man on the left in black trousers dodges the first punch but the second lands hard on his nose. His head snaps back.");
 vrai(net5 === "The man on the right in orange shorts throws one fast straight punch at full speed. The fist lands hard on the nose of the man on the left in black trousers. His head snaps back.", `un seul coup : ${net5}`);
+const net6 = gestesNets("The man on the left, in black trousers, pivots to throw a strong side kick with his back leg. The man on the right throws a fast jab that misses as the man on the left ducks. The man on the right follows immediately with a cross punch from his front arm. His fist lands hard on the nose of the man on the left.");
+vrai(!/misses|pivots|ducks/.test(net6) && /The man on the right throws a cross punch/.test(net6), `coup manqué retiré : ${net6}`);
+vrai(gestesNets("The man on the right, in black shorts with orange side stripes, throws a jab that is dodged by the man on the left. Immediately after, he throws a cross punch that lands on the nose.") === "The man on the right, in black shorts with orange side stripes, throws a cross punch that lands on the nose.", "le nom passe au coup gardé");
+vrai(gestesNets("The man on the left throws a jab but the man on the right ducks. The man on the right throws a hook that lands on the jaw.").includes("ducks"), "esquive puis riposte de l'autre : gardée");
+const p2 = (action: string) => ({ action, paroles: [] });
+vrai(reparerCombat([p2("The man on the left drives an elbow strike into the face of the man on the right."), p2("The man on the right throws a punch. His fist lands on the nose of the man on the left.")], 2).length === 2, "un coup de coude dans le visage porte");
 vrai(gestesNets("The girl wipes her face with a towel.").includes("wipes"), "hors coup : le geste reste");
 console.log("prompt-ltx : OK");
