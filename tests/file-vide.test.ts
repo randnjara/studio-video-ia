@@ -1,0 +1,14 @@
+import { fileVide } from "../src/lib/file-vide.ts";
+const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
+const env = { GPU_LOCAL_URL: "http://pc", GPU_LOCAL_TOKEN: "jeton-essai", SUPABASE_SERVICE_ROLE_KEY: "cle", NEXT_PUBLIC_SUPABASE_URL: "http://base" };
+const demande = (jeton = "jeton-essai", method = "POST") => new Request("http://s/api/file-locale", { method, headers: { authorization: `Bearer ${jeton}` } });
+const base = (takes: string, photos: string, status = 200) => (async (u: string) => new Response(u.includes("/takes?") ? takes : photos, { status })) as unknown as typeof fetch;
+const r = await fileVide(demande(), env, base("[]", "[]"));
+vrai(r?.status === 200 && JSON.stringify(await r.json()) === '{"projets":0,"enCours":0,"restants":0}', "rien en cours : réponse directe");
+vrai((await fileVide(demande(), env, base('[{"id":1}]', "[]"))) === null, "vidéo en cours : la route");
+vrai((await fileVide(demande(), env, base("[]", '[{"id":1}]'))) === null, "photo en cours : la route");
+vrai((await fileVide(demande(), env, base("[]", "[]", 500))) === null, "base en erreur : la route");
+vrai((await fileVide(demande("autre-jeton"), env, base("[]", "[]"))) === null, "mauvais jeton : la route refuse");
+vrai((await fileVide(demande("jeton-essai", "GET"), env, base("[]", "[]"))) === null, "GET : la route");
+vrai((await fileVide(demande(), { ...env, GPU_LOCAL_URL: undefined }, base("[]", "[]"))) === null, "mode local inactif : la route");
+console.log("file-vide : OK");

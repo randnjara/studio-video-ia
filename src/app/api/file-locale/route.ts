@@ -1,3 +1,4 @@
+import { memeJeton } from "@/lib/file-vide";
 import { estMoteur } from "@/lib/runpod";
 import { jetonServeur, modeLocal } from "@/lib/gpu-local";
 import { type EssaiEnCours, suivreEssais } from "@/lib/production";
@@ -10,14 +11,6 @@ import { suivrePhotos } from "@/lib/photos";
 // réduite ralentit ses minuteries, et le PC restait parfois des minutes sans travail entre deux plans).
 // Même travail que l'actualisation de la page : envoyer les essais en attente, ranger les vidéos finies.
 export const dynamic = "force-dynamic";
-
-// Comparaison sans fuite de temps
-function memeJeton(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 
 export async function POST(request: Request) {
   if (!modeLocal()) return Response.json({ erreur: "Mode local inactif" }, { status: 404 });

@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { envoyerLien, seConnecter } from "./actions";
+import { useParametres } from "./parametres";
 import { SessionDepuisLien } from "./session-depuis-lien";
 
 const MESSAGES: Record<string, string> = {
@@ -18,12 +21,8 @@ const MESSAGES: Record<string, string> = {
   envoi: "Le lien n'a pas pu être envoyé.",
 };
 
-export default async function Connexion({
-  searchParams,
-}: {
-  searchParams: Promise<{ envoye?: string; erreur?: string; detail?: string }>;
-}) {
-  const { envoye, erreur, detail } = await searchParams;
+export default function Connexion() {
+  const [{ envoye, erreur, detail }, lireParametres] = useParametres();
   const message = erreur && MESSAGES[erreur] && (
     <p className="text-sm text-alerte">
       {MESSAGES[erreur]} {detail}
@@ -33,6 +32,7 @@ export default async function Connexion({
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-4 py-10">
+      {lireParametres}
       <div>
         <p className="text-sm font-semibold tracking-wide text-accent uppercase">Studio Vidéo IA</p>
         <h1 className="mt-1 text-3xl font-bold">Connexion</h1>

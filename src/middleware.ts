@@ -1,11 +1,26 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { fileVide } from "@/lib/file-vide";
 
 // /api/file-locale : appelée par la passerelle du PC, protégée par son propre jeton (voir la route)
 const PUBLIC_PATHS = ["/connexion", "/auth", "/api/file-locale"];
 
+function versConnexion(request: NextRequest) {
+  const url = request.nextUrl.clone();
+  url.pathname = "/connexion";
+  url.search = "";
+  return NextResponse.redirect(url);
+}
+
 // Rafraîchit la session à chaque visite et renvoie vers /connexion si personne n'est connecté.
 export async function middleware(request: NextRequest) {
+  // Rien à lire sans session : la bibliothèque de Supabase n'est pas mise en route (temps de calcul limité, voir
+  // open-next.config.ts). Même réponse qu'avant.
+  const chemin = request.nextUrl.pathname;
+  if (chemin.startsWith("/api/file-locale")) return (await fileVide(request)) ?? NextResponse.next({ request });
+  if (!request.cookies.getAll().some((c) => c.name.startsWith("sb-")))
+    return PUBLIC_PATHS.some((p) => chemin.startsWith(p)) ? NextResponse.next({ request }) : versConnexion(request);
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -34,10 +49,7 @@ export async function middleware(request: NextRequest) {
 
   const isPublic = PUBLIC_PATHS.some((p) => request.nextUrl.pathname.startsWith(p));
   if (!user && !isPublic) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/connexion";
-    url.search = "";
-    return NextResponse.redirect(url);
+    return versConnexion(request);
   }
 
   return response;
