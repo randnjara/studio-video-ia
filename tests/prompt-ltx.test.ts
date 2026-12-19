@@ -46,4 +46,6 @@ vrai(!combatMou("He ducks. His punch lands on the jaw. The head whips back.") &&
 const foot = "The girl on the right kicks the red ball back to the boy. The boy stumbles and falls on the grass.";
 vrai(vitesseLtx(foot, 5) === 1 && !promptLtx(foot).includes("smack") && coupsDe(foot) === 0, "ballon : pas un combat");
 vrai(vitesseLtx("The man retracts his kicking leg from mid-air.", 5) === 3 && vitesseLtx("He kicks the man on the left in the chest.", 5) === 3 && coupsDe("He kicks the man on the left.") === 1, "vrai coup : combat");
+vrai(["He follows up with an elbow strike to the face.", "He throws a quick jab that lands on the guard.", "A knee strike hits his ribs."].every((x) => vitesseLtx(x, 5) === 3), "jab, coude, genou : combat");
+vrai(vitesseLtx("She leans her elbow on the table and strikes a match.", 5) === 1, "coude posé : pas un combat");
 console.log("prompt-ltx : OK");

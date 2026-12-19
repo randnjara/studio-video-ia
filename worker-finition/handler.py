@@ -45,7 +45,12 @@ def handler(job):
             info = finition.finir(brut, fini, int(e.get("hauteur") or 1080), avec_seedvr, bool(e.get("rife", True)))
         except Exception as x:
             traceback.print_exc()
-            deposer(e["upload_url"], brut)
+            try:
+                finition.secours(brut, fini)
+                deposer(e["upload_url"], fini)
+            except Exception:
+                traceback.print_exc()
+                deposer(e["upload_url"], brut)
             return {"ok": True, "repli": f"{type(x).__name__} : {str(x)[:300]}"}
         try:
             deposer(e["upload_url"], fini)

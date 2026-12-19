@@ -6,9 +6,11 @@ import sys
 
 import numpy as np
 
+# Combat, mesuré sur 18 clips : deux hommes figés devant une cascade 1 à 2 (film du 19/12/2026 : l'eau qui coule passait pour
+# un geste), combat presque arrêté 7, vrais combats 25 à 70
+FIGE_COMBAT = 12
 # Mesuré sur 38 clips d'action et 7 clips calmes (10 % / 1 % de l'image) : clip figé 0,06 / 0,11 ; combat le plus calme
 # 0,57 ; personne qui parle presque immobile 0,12 / 0,41
-FIGE_COMBAT = 0.25
 FIGE_CALME = 0.2
 COTE = 256
 
@@ -47,11 +49,48 @@ def gestes(images):
     return float(g), float(d)
 
 
+def moyennes(video, duree=0.4, par_seconde=15):
+    """Images moyennes de 0,4 s : l'eau, la fumée, les feuilles s'y effacent ; un corps qui bouge y change de place."""
+    import av
+    import cv2
+
+    k, paquet, sortie, suivante = round(duree * par_seconde), [], [], 0.0
+    with av.open(video) as c:
+        for image in c.decode(video=0):
+            if image.time is None or image.time + 1e-6 < suivante:
+                continue
+            suivante += 1 / par_seconde
+            paquet.append(cv2.resize(image.to_ndarray(format="gray"), (320, 180), interpolation=cv2.INTER_AREA).astype("f4"))
+            if len(paquet) == k:
+                sortie.append(cv2.GaussianBlur(np.mean(paquet, 0), (0, 0), 2))
+                paquet = []
+    return sortie
+
+
+def deplacement(images):
+    """Écart habituel entre deux moyennes qui se suivent, caméra retirée. Médiane : le saut du départ ne compte pas."""
+    import cv2
+
+    ecarts = []
+    for a, b in zip(images[:-1], images[1:]):
+        try:
+            _, m = cv2.findTransformECC(a, b, np.eye(2, 3, dtype="f4"), cv2.MOTION_AFFINE, (3, 40, 1e-4), None, 5)
+            b = cv2.warpAffine(b, m, (320, 180), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        except cv2.error:
+            pass  # images trop différentes pour être calées : c'est que ça bouge
+        ecarts.append(np.percentile(np.abs(a - b)[10:-10, 16:-16], 95) / (a.std() + 1) * 50)
+    return float(np.median(ecarts)) if ecarts else 99.0
+
+
 def fige(video, combat):
     """Vrai si personne ne bouge. Combat : gestes amples attendus ; sinon un petit geste (bouche, main) suffit."""
+    if combat:
+        m = deplacement(moyennes(video))
+        print(f"Mouvement des corps : {m:.1f}", flush=True)
+        return m < FIGE_COMBAT
     g, d = gestes(images_reduites(video))
     print(f"Mouvement : {g:.2f} / {d:.2f}", flush=True)
-    return g < FIGE_COMBAT if combat else d < FIGE_CALME
+    return d < FIGE_CALME
 
 
 if __name__ == "__main__":
@@ -62,8 +101,8 @@ if __name__ == "__main__":
 
         cv2.setNumThreads(1)
         with ThreadPoolExecutor(8) as x:
-            for f, (g, d) in zip(sys.argv[1:], x.map(lambda f: gestes(images_reduites(f)), sys.argv[1:])):
-                print(f"{f.split('/')[-1]:24} {g:.2f} / {d:.2f}")
+            for f, (g, d, m) in zip(sys.argv[1:], x.map(lambda f: (*gestes(images_reduites(f)), deplacement(moyennes(f))), sys.argv[1:])):
+                print(f"{f.split('/')[-1]:24} {g:.2f} / {d:.2f}   corps {m:.1f}")
         raise SystemExit
     import cv2
 
@@ -75,5 +114,15 @@ if __name__ == "__main__":
     corps = [z.copy() for z in zoom]
     for i, z in enumerate(corps):
         z[80:200, 60 + 4 * i : 150 + 4 * i] = cv2.resize(fond[300:400, 300:400], (90, 120))
-    assert gestes(corps)[0] > FIGE_COMBAT, ("corps qui avance", gestes(corps))
+    assert gestes(corps)[0] > 0.25, ("corps qui avance", gestes(corps))
+    # De l'eau qui coule derrière deux corps immobiles est un clip figé ; les mêmes corps qui avancent, non
+    base = cv2.GaussianBlur(cv2.resize(fond, (320, 180)), (0, 0), 3).astype("f4")
+    def scene(pas):
+        sortie = []
+        for i in range(8):
+            f = np.mean([base + cv2.GaussianBlur(h.normal(0, 60, (180, 320)).astype("f4"), (0, 0), 1) for _ in range(6)], 0)
+            f[50:160, 60 + pas * i : 110 + pas * i] = 20
+            sortie.append(cv2.GaussianBlur(f.astype("f4"), (0, 0), 2))
+        return deplacement(sortie)
+    assert scene(0) < FIGE_COMBAT < scene(8), ("eau qui coule", scene(0), scene(8))
     print("mouvement : OK")

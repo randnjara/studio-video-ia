@@ -1,5 +1,6 @@
-"""Finition d'une vidéo : SeedVR2 (netteté et détails, à la hauteur voulue) puis RIFE 4.25 (une image ajoutée entre
-deux images : 24 -> 48 i/s, mouvement plus fluide). Le son d'origine est remis tel quel.
+"""Finition d'une vidéo : SeedVR2 (netteté et détails, à la hauteur voulue) et RIFE 4.25, qui calcule les images manquantes
+pour sortir toujours en 30 images/s constantes, 1080p, MP4 H.264 (choix de l'utilisateur, 19/12/2026). Même durée, son
+d'origine remis tel quel.
 
 python3 finition.py ENTREE SORTIE [--hauteur 1080] [--sans-seedvr] [--sans-rife]   (essai à la main)
 Appelée par handler.py dans le serveur « finition » de la passerelle.
@@ -21,6 +22,10 @@ MODELES = os.environ.get("MODELES_FINITION", "/hf/finition")
 RIFE_DOSSIER = os.path.join(MODELES, "rife425")  # RIFE 4.25 officiel (archive de Practical-RIFE) : IFNet_HDv3.py + flownet.pkl
 SEEDVR_DOSSIER = os.path.join(MODELES, "numz")
 SEEDVR_DIT = os.environ.get("SEEDVR_DIT", "seedvr2_ema_3b_fp16.safetensors")
+
+
+IMAGES_S = 30
+FORMATS = ((1920, 1080), (1080, 1920), (1080, 1080))
 
 
 AVANCEMENT = [None]  # fonction (nom, pct) donnée par handler.py ; sinon affichage
@@ -61,29 +66,67 @@ def seedvr(entree, sortie, cote):
         raise RuntimeError("SeedVR2 : " + " | ".join(queue[-8:]))
 
 
-def rife(entree, sortie_sans_son, fps):
-    """RIFE 4.25 : une image calculée entre chaque paire d'images, vidéo écrite à fps x 2 (sans son)."""
+def plan_images(n, fps, vers=IMAGES_S):
+    """Pour chaque image de sortie : (image de départ, part du chemin vers la suivante). Même durée, rythme constant."""
+    sorties = []
+    for k in range(max(1, round(n / fps * vers))):
+        place = min(k * fps / vers, n - 1)
+        i, part = int(place + 1e-6), place - int(place + 1e-6)
+        sorties.append((i, 0.0 if part < 0.02 else 1.0 if part > 0.98 else part))
+    return [(i + 1, 0.0) if part == 1.0 else (i, part) for i, part in sorties]
+
+
+def recadrage(w, h):
+    """Le moteur sort 1920x1088 (multiple de 32) : rogné au Full HD exact, sans déformer. None si autre format."""
+    for fw, fh in FORMATS:
+        if fw <= w <= fw * 1.03 and fh <= h <= fh * 1.03:
+            x, y = (w - fw) // 2, (h - fh) // 2
+            return y, y + fh, x, x + fw
+    return None
+
+
+def rife(entree, sortie_sans_son, fps, vers=IMAGES_S, interpoler=True):
+    """RIFE 4.25 : la vidéo remise à `vers` images/s, sans son. Une image tombe entre deux images : elle est calculée."""
     import importlib.util
 
-    sys.path.insert(0, "/opt/rife")  # model.warplayer
-    spec = importlib.util.spec_from_file_location("IFNet_HDv3", os.path.join(RIFE_DOSSIER, "IFNet_HDv3.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    reseau = module.IFNet()
-    poids = torch.load(os.path.join(RIFE_DOSSIER, "flownet.pkl"), map_location="cpu")
-    reseau.load_state_dict({k.replace("module.", ""): v for k, v in poids.items()}, strict=False)
-    reseau = reseau.cuda().eval()
-
     lecture = cv2.VideoCapture(entree)
-    total = int(lecture.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
-    ok, img = lecture.read()
+    ok, premiere = lecture.read()
     if not ok:
-        raise RuntimeError("RIFE : vidéo illisible")
-    h, w = img.shape[:2]
+        raise RuntimeError("vidéo illisible")
+    h, w = premiere.shape[:2]
+    n = 1
+    while lecture.grab():
+        n += 1
+    voulues = plan_images(n, fps, vers)
+    lecture = cv2.VideoCapture(entree)
+    gardees, lue = {}, -1  # deux images à la fois : une longue vidéo ne remplit pas la mémoire
+
+    def image(i):
+        nonlocal lue
+        while lue < i:
+            ok, img = lecture.read()
+            if not ok:
+                return gardees[max(gardees)]
+            lue += 1
+            gardees[lue] = img
+            gardees.pop(lue - 2, None)
+        return gardees[i]
+
+    reseau = None
+    if interpoler and any(part for _, part in voulues):
+        sys.path.insert(0, "/opt/rife")  # model.warplayer
+        spec = importlib.util.spec_from_file_location("IFNet_HDv3", os.path.join(RIFE_DOSSIER, "IFNet_HDv3.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        reseau = module.IFNet()
+        poids = torch.load(os.path.join(RIFE_DOSSIER, "flownet.pkl"), map_location="cpu")
+        reseau.load_state_dict({k.replace("module.", ""): v for k, v in poids.items()}, strict=False)
+        reseau = reseau.cuda().eval()
     ph, pw = ((h - 1) // 64 + 1) * 64, ((w - 1) // 64 + 1) * 64
+    y0, y1, x0, x1 = recadrage(w, h) or (0, h, 0, w)
     ecriture = subprocess.Popen(
-        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
-         "-r", f"{fps * 2:.6f}", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p",
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{x1 - x0}x{y1 - y0}",
+         "-r", f"{vers}", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p",
          sortie_sans_son],
         stdin=subprocess.PIPE,
     )
@@ -92,30 +135,32 @@ def rife(entree, sortie_sans_son, fps):
         t = torch.from_numpy(x).cuda().permute(2, 0, 1)[None].float() / 255.0
         return F.pad(t, (0, pw - w, 0, ph - h))
 
-    avant, t0 = img, tenseur(img)
-    n = 1
     with torch.no_grad():
-        while True:
-            ok, img = lecture.read()
-            if not ok:
-                break
-            t1 = tenseur(img)
-            _, _, fusion = reseau(torch.cat((t0, t1), 1), 0.5, [16, 8, 4, 2, 1])
-            milieu = (fusion[-1][0, :, :h, :w].clamp(0, 1) * 255).byte().permute(1, 2, 0).cpu().numpy()
-            ecriture.stdin.write(avant.tobytes())
-            ecriture.stdin.write(np.ascontiguousarray(milieu).tobytes())
-            avant, t0 = img, t1
-            n += 1
-            if n % 12 == 0:
-                etape("fluidite", 100 * n / total)
-    # Dernière image doublée : la vidéo garde exactement la même durée que le son
-    ecriture.stdin.write(avant.tobytes())
-    ecriture.stdin.write(avant.tobytes())
+        for k, (i, part) in enumerate(voulues):
+            img = image(i)
+            if part and reseau is not None:
+                fusion = reseau(torch.cat((tenseur(img), tenseur(image(i + 1))), 1), part, [16, 8, 4, 2, 1])[2]
+                img = (fusion[-1][0, :, :h, :w].clamp(0, 1) * 255).byte().permute(1, 2, 0).cpu().numpy()
+            elif part >= 0.5:
+                img = image(i + 1)
+            ecriture.stdin.write(np.ascontiguousarray(img[y0:y1, x0:x1]).tobytes())
+            if k % 12 == 0:
+                etape("fluidite", 100 * k / len(voulues))
     ecriture.stdin.close()
     if ecriture.wait() != 0:
         raise RuntimeError("RIFE : écriture de la vidéo impossible")
     del reseau
     torch.cuda.empty_cache()
+
+
+def secours(entree, sortie):
+    """Finition impossible : au moins 30 images/s constantes et H.264, par ffmpeg seul."""
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", entree, "-map", "0:v:0", "-map", "0:a:0?", "-r", str(IMAGES_S),
+         "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "copy",
+         "-movflags", "+faststart", sortie],
+        check=True,
+    )
 
 
 def remettre_son(video, origine, sortie):
@@ -136,23 +181,32 @@ def finir(entree, sortie, hauteur=1080, avec_seedvr=True, avec_rife=True):
     avec_seedvr = avec_seedvr and seedvr_pret()
     info = sonde(entree)
     with tempfile.TemporaryDirectory() as tmp:
-        courant = entree
+        courant, fps = entree, info["fps"]
+        if fps > IMAGES_S + 0.01:
+            # Trop d'images (combat joué x3) : ramené à 30 d'abord, la netteté a deux fois moins d'images à calculer
+            etape("nettete", 0)
+            courant, fps = os.path.join(tmp, "trente.mp4"), IMAGES_S
+            rife(entree, courant, info["fps"], interpoler=avec_rife)
+        elif recadrage(info["largeur"], info["hauteur"]):
+            # Rogné avant la netteté : SeedVR2 ramenait 1920x1088 à 1904x1080
+            y0, y1, x0, x1 = recadrage(info["largeur"], info["hauteur"])
+            courant = os.path.join(tmp, "cadre.mp4")
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", entree, "-an", "-vf", f"crop={x1 - x0}:{y1 - y0}:{x0}:{y0}",
+                 "-c:v", "libx264", "-preset", "fast", "-crf", "10", "-pix_fmt", "yuv420p", courant],
+                check=True,
+            )
         if avec_seedvr:
             etape("nettete", 0)
-            cote = min(hauteur, 2160)
             net = os.path.join(tmp, "net.mp4")
-            seedvr(courant, net, cote)
+            seedvr(courant, net, min(hauteur, 2160))
             courant = net
             torch.cuda.empty_cache()
-        # Déjà fluide (plus de 30 images/s, ex. vidéo déjà finie reprise par le lip-sync) : pas de seconde passe RIFE
-        avec_rife = avec_rife and info["fps"] <= 30
-        if avec_rife:
-            etape("fluidite", 0)
-            fluide = os.path.join(tmp, "fluide.mp4")
-            rife(courant, fluide, info["fps"])
-            courant = fluide
+        etape("fluidite", 0)
+        fluide = os.path.join(tmp, "fluide.mp4")
+        rife(courant, fluide, fps, interpoler=avec_rife)  # déjà à 30 : seulement le cadre exact
         etape("son", 0)
-        remettre_son(courant, entree, sortie)
+        remettre_son(fluide, entree, sortie)
     fin = sonde(sortie)
     return {"secondes": round(time.time() - debut, 1), "taille": f"{fin['largeur']}x{fin['hauteur']}",
             "fps": round(fin["fps"], 3), "avant": f"{info['largeur']}x{info['hauteur']}@{info['fps']:.2f}",

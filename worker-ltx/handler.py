@@ -130,8 +130,8 @@ def son_du_combat(chemin, vitesse, dossier):
 
 
 def accelerer(chemin, vitesse, dossier):
-    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite, à 60 images/s
-    au plus (x1,5 : 36 images/s, toutes les images gardées). Un échec rend le clip tel quel."""
+    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite, toutes les
+    images gardées (x3 : 72 images/s) ; la finition en tire 30 images/s régulières. Un échec rend le clip tel quel."""
     sortie = os.path.join(dossier, "rapide.mp4")
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
@@ -142,7 +142,7 @@ def accelerer(chemin, vitesse, dossier):
         r = subprocess.run(
             [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", chemin,
              *(["-i", refait, "-map", "0:v:0", "-map", "1:a:0"] if refait else ["-af", son]),
-             "-vf", f"setpts=PTS/{vitesse}", "-r", f"{min(60, IMAGES_PAR_SECONDE * vitesse):g}",
+             "-vf", f"setpts=PTS/{vitesse}", "-r", f"{IMAGES_PAR_SECONDE * vitesse:g}",
              "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
             capture_output=True, text=True, timeout=300)
         if r.returncode == 0 and os.path.getsize(sortie) > 0:
@@ -211,8 +211,10 @@ def meler_voix(chemin, voix_wav, dossier):
     return sortie
 
 
-# Clip figé : refait une fois avec une autre graine, avant la finition et avant les plans qui partent de lui
-ESSAIS = 2
+# Clip figé : refait tout seul avec une autre graine, avant la finition et avant les plans qui partent de lui. La photo
+# d'origine rappelée (RAPPELS : sa force à chaque essai) tient visages et vêtements, mais LTX peut recopier sa pose et ne plus
+# bouger (19/12/2026 : coup de pied sur la photo et dans l'action ; sans rappel, le même clip bouge). Le premier essai ne change pas.
+RAPPELS = (1.0, 0.5, 0.0)
 
 
 def clip_fige(video, combat):
@@ -238,7 +240,7 @@ def generer(entree):
     with tempfile.TemporaryDirectory() as dossier:
         depart = os.path.join(dossier, "depart.jpg")
         photo = ImageOps.fit(telecharger_image(entree["image_url"]), (largeur, hauteur), Image.LANCZOS)
-        rappel = []
+        rappel = None
         if entree.get("ancre_url") and entree.get("garder_personnes"):
             try:
                 from identite import caler_couleurs
@@ -247,13 +249,16 @@ def generer(entree):
                 photo = caler_couleurs(photo, origine)
                 ancre = os.path.join(dossier, "origine.jpg")
                 origine.save(ancre, quality=97)
-                # Image posée juste avant le plan : LTX la regarde tout du long sans l'afficher
-                rappel = ["--image", ancre, str(int(entree.get("rappel_image", -1))), "1.0", "guide"]
+                rappel = ancre
                 print("Photo d'origine rappelée (mêmes personnes)", flush=True)
             except Exception as e:
                 print(f"Photo d'origine non rappelée : {e}", flush=True)
         photo.save(depart, quality=95)
-        for essai in range(ESSAIS):
+        forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
+        essais = len(forces) if vitesse > 1 else 2  # plan calme : deux essais, comme avant
+        for essai, force in enumerate(forces[:essais]):
+            # Image posée juste avant le plan : LTX la regarde tout du long sans l'afficher
+            rappelee = ["--image", rappel, "-1", str(force), "guide"] if rappel and force > 0 else []
             sortie = os.path.join(dossier, f"clip{essai}.mp4")
             commande = [
                 "python3", "-m", "ltx_pipelines.distilled",
@@ -261,7 +266,7 @@ def generer(entree):
                 "--gemma-root", GEMMA,
                 "--spatial-upsampler-path", AGRANDISSEUR,
                 "--quantization", "fp8-cast",
-                "--image", depart, "0", "1.0", *rappel,
+                "--image", depart, "0", "1.0", *rappelee,
                 "--height", str(hauteur), "--width", str(largeur),
                 "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
                 "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
@@ -288,11 +293,11 @@ def generer(entree):
                 sortie = accelerer(sortie, vitesse, dossier)
             if not clip_fige(sortie, vitesse > 1):
                 break
-            print(f"Clip figé (essai {essai + 1} sur {ESSAIS})", flush=True)
-            if essai + 1 < ESSAIS:
+            print(f"Clip figé (essai {essai + 1} sur {essais})", flush=True)
+            if essai + 1 < essais:
                 signaler("calcul", None, "personne ne bouge : vidéo refaite toute seule", forcer=True)
         else:
-            # Combat figé deux fois : mieux vaut un échec clair qu'un plan raté, et la suite qui partirait de lui
+            # Combat figé à chaque essai : mieux vaut un échec clair qu'un plan raté, et la suite qui partirait de lui
             if vitesse > 1:
                 return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
         if entree.get("voix_url"):
