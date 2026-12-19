@@ -43,7 +43,7 @@ const ECRITURE_LTX = [
   "- Not a fight: ONE main action per clip (two small ones at most), continuous from the first to the last sentence, with its natural result: which hand or part moves, what it touches, what changes. Nothing aggressive, nothing the story does not ask for.",
   "- FIGHTS: then ONE exchange only: ONE single strike and its visible result. A combo, or a first punch that is dodged and a second that lands, is written as the one strike that lands (the missed arm would stay stretched behind the neck and go through the body). Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a second strike turns everything into a blur.",
   "- Arms and legs, any subject: one arm or one leg makes a whole move, the same one from its start to its end. Two people's arms never cross or tangle, unless the story makes them hold each other. Water, dust, smoke or a splash stays low and never hides anyone: everybody in the first image is still clearly seen in the last one.",
-  "- FIGHTS, kicks: say once which leg (\"his back leg\"); that same leg leaves the ground, lands and comes down. The body never spins around: a spinning kick or a back kick of the text is written as a strong side kick with the back leg.",
+  "- FIGHTS, kicks: say once which leg (\"his back leg\"); that same leg leaves the ground, the sole stops flat on the front of the body and pushes the other person one step back, out of reach, then the same leg comes straight down. The body never spins around: a spinning kick or a back kick of the text is written as a strong side kick with the back leg.",
   "- FIGHTS, distance: before the strike the two people are one arm's length apart; if the previous clip ended with the bodies touching, the first sentence makes one of them step back. The fist or foot comes from the front, stops ON the skin and comes straight back the way it came: never past the head, behind the neck, around or through the body.",
   "- FIGHTS: after the contact the arm or leg comes back and one step separates the two bodies. The person who is hit never wipes or touches their own face in that clip, and spits nothing.",
   "- FIGHTS, the most important rule: in EVERY clip one strike LANDS on the body or the face and its effect is seen (\"the fist lands on the jaw\", \"the head whips back\", \"the man stumbles two steps back\"). When a strike of the text is blocked or dodged, leave it out and write the counter-attack that LANDS. A fight where everything is blocked or dodged looks like two people posing. The attacker changes from clip to clip. Only if the user's text says that nobody is hit, or that a given strike is blocked and nothing follows, do you obey the text instead.",
@@ -419,7 +419,7 @@ export const gestesNets = (action: string) => {
     .replace(/(The (?:man|woman|boy|girl)\b[^.]*?)\s+(?:dodges|ducks|avoids|blocks|slips)\s+(?:under\s+)?the first[^.]*?\bbut the second\s+(?:\w+\s+)?lands\s+(hard\s+)?on\s+(?:his|her)\s+([\w-]+)/gi, "The fist lands $2on the $3 of $1")
     .replace(/ of The (?=man|woman|boy|girl)/g, " of the ");
   const phrases = t.split(/(?<=[.!?])\s+/);
-  const NOM = /^(The (?:\w+\s+)?(?:man|woman|boy|girl|fighter)(?: on the (?:left|right))?)(?:,[^,.]*,|\s+in\s+[^,.]*?(?=\s+(?:throws|launches|swings|fires|jabs|kicks|punches)\b))?/i;
+  const NOM = /^(?:(?:immediately|instantly|then|next|right)(?: after(?:wards?)?)?,?\s+)?(The (?:\w+\s+)?(?:man|woman|boy|girl|fighter)(?: on the (?:left|right))?)(?:,[^,.]*,|\s+in\s+[^,.]*?(?=\s+(?:throws|launches|swings|fires|jabs|kicks|punches)\b))?/i;
   const LUI = /^(?:(?:immediately|instantly|right)(?: after(?:wards?)?)?,?\s+|then,?\s+)?(?:he|she)\b/i;
   const qui = (p: string) => p.match(NOM)?.[1].toLowerCase();
   const COUP = /\b(?:punch|jab|cross|hook|uppercut|kick|elbow|knee|strikes?)\b/i;
@@ -438,6 +438,9 @@ export const gestesNets = (action: string) => {
   if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;
   return t
     .replace(/,?\s+(?:while|and|then)\s+wip(?:es|ing)\s[^.!?]*/gi, "")
+    // Du sang craché devient une tige rouge qui reste accrochée à la bouche (essai du 19/12/2026)
+    .replace(/,?\s+(?:and|then|while)\s+(?:(?:he|she)\s+)?(?:spits?|spitting|coughs?|coughing)\b[^.!?]*\bblood\b[^.!?]*/gi, "")
+    .replace(/(^|[.!?]\s+)[^.!?]*\b(?:spits?|coughs?)\b[^.!?]*\bblood\b[^.!?]*[.!?]/gi, (m, d: string) => `${d}A thin line of blood runs from the corner of the mouth.`)
     .split(/(?<=[.!?])\s+/)
     .filter((p, i) => i === 0 || !/\bwip(?:es|ing)\b[^.]*\b(?:mouth|face|nose|lips?|blood|chin)\b/i.test(p))
     .join(" ");

@@ -106,8 +106,12 @@ vrai(net5 === "The man on the right in orange shorts throws one fast straight pu
 const net6 = gestesNets("The man on the left, in black trousers, pivots to throw a strong side kick with his back leg. The man on the right throws a fast jab that misses as the man on the left ducks. The man on the right follows immediately with a cross punch from his front arm. His fist lands hard on the nose of the man on the left.");
 vrai(!/misses|pivots|ducks/.test(net6) && /The man on the right throws a cross punch/.test(net6), `coup manqué retiré : ${net6}`);
 vrai(gestesNets("The man on the right, in black shorts with orange side stripes, throws a jab that is dodged by the man on the left. Immediately after, he throws a cross punch that lands on the nose.") === "The man on the right, in black shorts with orange side stripes, throws a cross punch that lands on the nose.", "le nom passe au coup gardé");
+vrai(!/misses/.test(gestesNets("The man on the right, in black shorts, throws a jab that misses as the man on the left, in black trousers, ducks slightly. Immediately, the man on the right throws a cross punch that lands on the nose of the man on the left.")), "coup manqué puis « Immediately, the man… »");
 vrai(gestesNets("The man on the left throws a jab but the man on the right ducks. The man on the right throws a hook that lands on the jaw.").includes("ducks"), "esquive puis riposte de l'autre : gardée");
 const p2 = (action: string) => ({ action, paroles: [] });
 vrai(reparerCombat([p2("The man on the left drives an elbow strike into the face of the man on the right."), p2("The man on the right throws a punch. His fist lands on the nose of the man on the left.")], 2).length === 2, "un coup de coude dans le visage porte");
+const net7 = gestesNets("The elbow lands on the face of the man on the right. After the hit, a split appears on his lower lip and he spits red blood into the water. He steps back.");
+vrai(!/spits/.test(net7) && /split appears on his lower lip\./.test(net7) && /steps back/.test(net7), `sang craché retiré : ${net7}`);
+vrai(gestesNets("The fist lands on his jaw. He spits blood into the river. He steps back.") === "The fist lands on his jaw. A thin line of blood runs from the corner of the mouth. He steps back.", "sang craché seul");
 vrai(gestesNets("The girl wipes her face with a towel.").includes("wipes"), "hors coup : le geste reste");
 console.log("prompt-ltx : OK");

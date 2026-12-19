@@ -249,6 +249,9 @@ def meler_voix(chemin, voix_wav, dossier):
 # d'origine rappelée (RAPPELS : sa force à chaque essai) tient visages et vêtements, mais LTX peut recopier sa pose et ne plus
 # bouger (19/12/2026 : coup de pied sur la photo et dans l'action ; sans rappel, le même clip bouge). Le premier essai ne change pas.
 RAPPELS = (1.0, 0.5, 0.0)
+# Photo rappelée placée 2 s avant le plan, pas juste avant : collée à lui, LTX en recopiait la pose dès la 2e image et les
+# personnes sautaient d'un endroit à l'autre (19/12/2026 : écart au départ 36 contre 5 d'habitude, puis 24 pour un vrai élan)
+RAPPEL_POSITION = -49
 # Ajouté seulement quand le premier essai s'est figé
 RELANCE = " Nobody holds a pose: after the hit, the arm or the leg comes back at once, and they keep fighting at close range, within arm's reach of each other, until the end."
 # Autres sujets (personne, animal, véhicule, objet…) : aucun mot sur ce qu'ils font, le texte de l'utilisateur le dit
@@ -298,8 +301,8 @@ def generer(entree):
         essais = len(forces) if combat else 2  # plan calme : deux essais, comme avant
         gardes = []
         for essai, force in enumerate(forces[:essais]):
-            # Image posée juste avant le plan : LTX la regarde tout du long sans l'afficher
-            rappelee = ["--image", rappel, "-1", str(force), "guide"] if rappel and force > 0 else []
+            # Image posée avant le plan : LTX la regarde tout du long sans l'afficher
+            rappelee = ["--image", rappel, str(int(entree.get("rappel_position", RAPPEL_POSITION))), str(force), "guide"] if rappel and force > 0 else []
             sortie = os.path.join(dossier, f"clip{essai}.mp4")
             commande = [
                 "python3", "-m", "ltx_pipelines.distilled",
