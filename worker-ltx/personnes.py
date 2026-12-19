@@ -96,6 +96,15 @@ def perdue(video, debout=False):
                 nombres.append(sum(bool(a > 0.008) for a in aires))
             entieres.append(sum(bool(a > BIEN_VUE * petite) for a in aires))
             instants.append(min(total - 2, int(r * total)) / ips)
+    # Une personne vue deux fois sur la seule première image (plan 6 du film 4 : 3 puis 2) : deux autres images du début le confirment
+    if nombres and nombres[0] > max(nombres[1:], default=0):
+        vus = [0]
+        for r in (0.06, 0.12):
+            c.set(cv2.CAP_PROP_POS_FRAMES, int(r * total))
+            lu, image = c.read()
+            if lu:
+                vus.append(int(principales(personnes(image))))
+        nombres[0] = min(nombres[0], max(max(vus), max(nombres[1:], default=0)))
     c.release()
     print(f"Personnes visibles : {nombres}", flush=True)
     return (fin_visible(nombres, instants, entieres) if len(nombres) > 2 else None), duree
