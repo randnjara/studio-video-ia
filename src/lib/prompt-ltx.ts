@@ -61,7 +61,7 @@ export function promptLtx(action: string, personnages = ""): string {
   let t = action;
   for (const r of REGLES) t = t.replace(r, " ");
   if (estCombat(t) || /\bcamera stays\b/i.test(t)) t = t.replace(CAMERA_QUI_BOUGE, "");
-  t = t.replace(MISE_EN_PAGE, " ").replace(/\s+/g, " ").replace(/\s+([.,;])/g, "$1").replace(/\.{2,}/g, ".").trim();
+  t = t.replace(MISE_EN_PAGE, " ").replace(/\s+/g, " ").replace(/\s+([.,;])/g, "$1").replace(/,+(?=[.!?])/g, "").replace(/\.{2,}/g, ".").trim();
   t = t.replace(DECOR_FIGE, (p) => (/\bcamera\b/i.test(p) ? p : "")).replace(/\s+/g, " ").trim();
   if (estCombat(t)) t = sangApres(t.replace(FIGE, ""));
   if (t.length > LTX_MAX) {

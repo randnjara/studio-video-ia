@@ -2,7 +2,7 @@
 import { detecterGenre, GENRES } from "../src/lib/genres.ts";
 import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
 import { demandeUnCombat, parleDeCombat } from "../src/lib/combat.ts";
-import { gestesNets, reparerCombat, sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
+import { gestesNets, reparerCombat, seRelever, garderVivants, sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -102,7 +102,7 @@ vrai(!/spins|back kick/.test(net3) && /back leg/.test(net3) && /lands hard/.test
 const net4 = gestesNets("The elbow lands hard on the face of the man on the right. The lip splits. He spits blood into the water while wiping his mouth with his forearm. He steps back.");
 vrai(!/wip|spits/.test(net4) && /steps back/.test(net4), `celui qui est frappé ne s'essuie pas : ${net4}`);
 const net5 = gestesNets("The man on the right in orange shorts throws a jab-cross combo at full speed. The man on the left in black trousers dodges the first punch but the second lands hard on his nose. His head snaps back.");
-vrai(net5 === "The man on the right in orange shorts takes one quick step in and throws one fast straight punch at full speed. The fist lands hard on the nose of the man on the left in black trousers. His head snaps back. Then they are two steps apart, facing each other.", `un seul coup : ${net5}`);
+vrai(net5 === "The man on the right in orange shorts takes one quick step in and throws one fast straight punch at full speed. The fist lands hard on the nose of the man on the left in black trousers. His head snaps back. The fist comes straight back to the chin right after the hit. Then they are two steps apart, facing each other.", `un seul coup : ${net5}`);
 const net6 = gestesNets("The man on the left, in black trousers, pivots to throw a strong side kick with his back leg. The man on the right throws a fast jab that misses as the man on the left ducks. The man on the right follows immediately with a cross punch from his front arm. His fist lands hard on the nose of the man on the left.");
 vrai(!/misses|pivots|ducks/.test(net6) && /The man on the right throws a cross punch/.test(net6), `coup manqué retiré : ${net6}`);
 vrai(gestesNets("The man on the right, in black shorts with orange side stripes, throws a jab that is dodged by the man on the left. Immediately after, he throws a cross punch that lands on the nose.") === "The man on the right, in black shorts with orange side stripes, takes one quick step in and throws a cross punch that lands on the nose.", "le nom passe au coup gardé");
@@ -132,4 +132,19 @@ for (const [t, attendu, interdit] of [
   vrai(attendu.test(r) && !interdit.test(r), `sang possible : ${r}`);
 }
 vrai(gestesNets("The girl wipes her face with a towel.").includes("wipes"), "hors coup : le geste reste");
+// Film (5) du 19/12/2026 : phrases coupées, coup « landing » ignoré, main portée à la blessure, personne relevée d'un coup
+const f5a = promptLtx(gestesNets("The man on the right in orange striped shorts throws a jab-cross at full speed while the man on the left in black trousers dodges the first punch and gets hit by the second one landing hard on his nose. The head of the man on the left snaps back, and water splashes around them as they stand facing each other."));
+vrai(/The fist lands hard on the nose of the man on the left in black trousers\./.test(f5a) && /water splashes around them\. The fist comes straight back/.test(f5a) && !/dodges|as Then/.test(f5a), `phrase entière : ${f5a}`);
+const f5b = promptLtx(gestesNets("The man on the left drives a strong side kick with his back leg, the sole landing flat against the ribs of the man on the right. The man on the right staggers backward. The man on the left slowly raises his hand to touch his bleeding cheek, looking at the blood on his fingers."));
+vrai(!/touch|fingers|,\./.test(f5b) && /both feet\./.test(f5b) && /two steps apart/.test(f5b), `landing : ${f5b}`);
+vrai(/The foot comes straight back down right after the hit\. Then they are/.test(f5b), `la jambe redescend : ${f5b}`);
+vrai(gestesNets("The girl touches her cheek with her hand.").includes("touches"), "hors coup : la main reste");
+const tombe = "The man on the left throws a hook that lands on the eyebrow of the man on the right. The man on the right drops to one knee in the water while the man on the left steps back.";
+const releve = (a: string, b: string) => seRelever([p2(a), p2(b)])[1].action;
+vrai(releve(tombe, "The two men stand apart.").startsWith("The man on the right pushes up from the ground, gets up"), "il se relève dans le clip suivant");
+for (const [a, b] of [[tombe, "The man on the right kneels in the water."], [tombe, "The man on the right gets up."], [tombe + " The man on the right gets back up.", "The two men stand apart."], ["The woman walks on the grass.", "The woman smiles."], ["The man drops a stone into the water.", "The man smiles."], ["The old man sits down on the bench.", "The old man, seated, reads."]])
+  vrai(releve(a, b) === b, `rien à relever : ${b}`);
+vrai(seRelever([p2(tombe), { ...p2("The two men stand apart."), lieu: "a beach" }])[1].action === "The two men stand apart.", "autre lieu : rien");
+vrai(/rise and fall/.test(garderVivants([p2("The man on the left and the man on the right stand apart and stare at each other.")])[0].action), "deux hommes qui se regardent respirent");
+vrai(garderVivants([p2(tombe)])[0].action === tombe, "plan avec un coup : inchangé");
 console.log("prompt-ltx : OK");

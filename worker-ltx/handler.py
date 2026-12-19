@@ -12,7 +12,9 @@ agrandissement ×2, 3 étapes), lancée une fois par vidéo : le pipeline rechar
 Poids dans le volume des modèles : /hf/ltx-2.3 (modèle distillé 22B, encodeur de texte Gemma 3 12B, agrandisseur ×2).
 """
 
+import json
 import os
+import sys
 import re
 import subprocess
 import tempfile
@@ -102,7 +104,7 @@ def derniere_image(chemin):
     return max(reversed(fin), key=nettete)
 
 
-def son_du_combat(chemin, vitesse, dossier):
+def son_du_combat(chemin, vitesse, dossier, prompt="", graine=0, cris=True):
     """Le son du clip accéléré, refait à vitesse normale avec les coups bien entendus (son_combat.py), ou None."""
     import wave
 
@@ -116,28 +118,37 @@ def son_du_combat(chemin, vitesse, dossier):
             reech = av.AudioResampler(format="fltp", layout="stereo", rate=TAUX)
             for trame in c.decode(c.streams.audio[0]):
                 morceaux += [t.to_ndarray() for t in reech.resample(trame)]
-        son, chocs = son_combat(np.concatenate(morceaux, axis=1), vitesse)
+        touches = None
+        try:
+            # À part : un plantage de la lecture d'image ne doit jamais faire perdre la vidéo
+            r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "contacts.py"), "--json", chemin, str(vitesse)],
+                               capture_output=True, text=True, timeout=180)
+            vus = json.loads(r.stdout.strip().splitlines()[-1])
+            touches = [(t / vitesse, cote, genre) for t, cote, genre in vus] if vus else None
+        except Exception as e:
+            print(f"Coups non cherchés sur l'image : {e}", flush=True)
+        son, chocs = son_combat(np.concatenate(morceaux, axis=1), vitesse, prompt, graine, cris, touches)
         sortie = os.path.join(dossier, "combat.wav")
         with wave.open(sortie, "wb") as w:
             w.setnchannels(2)
             w.setsampwidth(2)
             w.setframerate(TAUX)
             w.writeframes((son.T * 32767).astype("<i2").tobytes())
-        print(f"Son du combat : chocs à {', '.join(f'{t:.2f}' for t in chocs) or 'aucun'} s", flush=True)
+        print(f"Son du combat : coups à {', '.join(f'{t:.2f}' for t in chocs) or 'aucun'} s ({'vus sur l image' if touches else 'entendus'})", flush=True)
         return sortie
     except Exception as e:
         print(f"Son du combat non refait : {e}", flush=True)
         return None
 
 
-def accelerer(chemin, vitesse, dossier, combat=True):
+def accelerer(chemin, vitesse, dossier, combat=True, prompt="", graine=0, cris=True):
     """LTX fait les grands gestes au ralenti (un saut de chien : 1,4 s en l'air au lieu de 0,5). Le clip
     est généré plus long puis joué plus vite, toutes les images gardées (x3 : 72 images/s) ; la finition en tire
     30 images/s régulières. Un échec rend le clip tel quel."""
     sortie = chemin[:-4] + "-rapide.mp4"  # un fichier par essai : le meilleur est gardé à la fin
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
-    refait = son_du_combat(chemin, vitesse, dossier) if combat else None
+    refait = son_du_combat(chemin, vitesse, dossier, prompt, graine, cris) if combat else None
     try:
         import imageio_ffmpeg
 
@@ -354,7 +365,7 @@ def generer(entree):
                     return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
                 return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
             if vitesse > 1:
-                sortie = accelerer(sortie, vitesse, dossier, combat)
+                sortie = accelerer(sortie, vitesse, dossier, combat, str(entree["prompt"]), int(entree.get("seed", 0)) + essai, not entree.get("voix_url"))
             immobile, score = clip_fige(sortie, combat)
             manque = False
             # Une voix est posée sur toute la durée : le clip n'est pas raccourci

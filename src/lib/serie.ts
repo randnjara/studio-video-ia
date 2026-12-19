@@ -415,7 +415,10 @@ export const gestesNets = (action: string) => {
     .replace(/\ban?\s+(?:(?:fast|powerful|high|strong)\s+)?(?:(?:spinning|jumping|reverse)\s+)+(?:[\w-]+\s+)?kick\b|\ban?\s+back[\s-]kick\b/gi, "a strong side kick with the back leg")
     .replace(/(with the back leg)\s+(?:with|using)\s+(?:his|her|the)\s+(?:back|rear)\s+leg\b/gi, "$1");
   // Deux coups dont un manqué : le bras manqué reste derrière la nuque et traverse le cou (plan 5)
+  const VISE = "(?:man|woman|boy|girl|fighter)";
   t = t
+    // « … while the man on the left dodges the first punch and gets hit by the second one landing on his nose » (film du 19/12/2026)
+    .replace(new RegExp(String.raw`,?\s+(?:while|as|but|and)\s+(the (?:\w+ )?${VISE}\b(?:(?!\bthe (?:\w+ )?${VISE}\b)[^.])*?)\s+(?:dodges|ducks|avoids|blocks|slips)\s+(?:under\s+)?the first\b[^.]*?\b(?:and|but)\s+(?:(?:gets|is)\s+hit\s+by\s+)?the second(?:\s+(?:one|punch|strike))?\s+(?:that\s+|which\s+)?(?:lands|landing)\s+(hard\s+)?on\s+(?:his|her)\s+([\w-]+)`, "gi"), ". The fist lands $2on the $3 of $1")
     .replace(/\ban?\s+(?:(?:fast|quick|rapid|powerful)\s+)?(?:jab[\s-]cross|one[\s-]two|punch(?:ing)?)(?:\s+(?:combo|combination))?(?=\s+(?:at|toward|to|with|in)\b|[,.])/gi, (m) => (/jab|one/i.test(m) ? "one fast straight punch" : m))
     .replace(/(The (?:man|woman|boy|girl)\b[^.]*?)\s+(?:dodges|ducks|avoids|blocks|slips)\s+(?:under\s+)?the first[^.]*?\bbut the second\s+(?:\w+\s+)?lands\s+(hard\s+)?on\s+(?:his|her)\s+([\w-]+)/gi, "The fist lands $2on the $3 of $1")
     .replace(/ of The (?=man|woman|boy|girl)/g, " of the ");
@@ -445,13 +448,15 @@ export const gestesNets = (action: string) => {
   t = t.replace(/(?:,?\s+and)?\s+(?:the|his|her)\s+(?:body|torso|upper body)\s+(?:bends|leans|folds|doubles)\s+(?:forward|over)\b[^.,!?]*/gi, "").replace(/\b(?:bends|leans|doubles)\s+(?:forward|over)\b/gi, "leans back");
   // Une grande gerbe d'eau cache celui qui recule : il disparaît à la fin du clip (plans 3 du 19/12/2026)
   t = t.replace(/\b(?:an?\s+)?(?:huge|big|large|massive|giant|enormous|great)\s+(?:water\s+)?(?:splash(?:es)?|explosions? of water|water explosion|wave of water|cloud of (?:dust|smoke|sand))\b/gi, (m) => (/dust|smoke|sand/i.test(m) ? "a little dust at their feet" : "a low splash around their legs"));
-  if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;
+  // « the sole landing flat against the ribs » est aussi un coup qui touche : sans lui, rien de ce qui suit ne s'appliquait
+  if (!/\b(?:land(?:s|ing)?|hit(?:s|ting)?|strik(?:es?|ing)|connect(?:s|ing)?|slam(?:s|ming)?|smash\w*)\b/i.test(t)) return t;
   t = sangPossible(t
     .replace(/,?\s+(?:while|and|then)\s+wip(?:es|ing)\s[^.!?]*/gi, "")
     // Du sang craché devient une tige rouge qui reste accrochée à la bouche (essai du 19/12/2026)
     .replace(/(^|[.!?]\s+)[^.!?]*\b(?:spits?|coughs?)\b[^.!?]*\bblood\b[^.!?]*[.!?]/gi, (m, d: string) => `${d}A thin line of blood runs from the corner of the mouth.`)
     .split(/(?<=[.!?])\s+/)
-    .filter((p, i) => i === 0 || !/\bwip(?:es|ing)\b[^.]*\b(?:mouth|face|nose|lips?|blood|chin)\b/i.test(p))
+    // Main portée à sa blessure : jouée à la vitesse du combat, elle cachait le visage et l'autre frappait de nouveau
+    .filter((p, i) => i === 0 || !/\b(?:wip(?:es|ing)|(?:hands?|fingers?|palm|thumb)\b[^.]*\btouch(?:es|ing)?|touch(?:es|ing)?\b[^.]*\b(?:hands?|fingers?|palm|thumb))\b[^.]*\b(?:mouth|face|nose|lips?|blood|chin|cheek|jaw|brow|eyebrow|wound|cut)\b/i.test(p))
     .join(" "));
   // Les clips finissent à deux pas l'un de l'autre : sans un pas en avant écrit, LTX sautait d'un coup au contact (plan 4 du
   // 19/12/2026). Pas pour un coup de pied, qui part de loin
@@ -459,12 +464,46 @@ export const gestesNets = (action: string) => {
     /\b(?:kick\w*|steps?|stepping|charg\w*|lung\w*|rush\w*|clos\w*|mov\w*|runs?|jump\w*|leap\w*|grab\w*|hold\w*|ground)\b/i.test(p)
       ? p
       : p.replace(/\b(throws|launches|swings|fires|drives|delivers)\b/i, "takes one quick step in and $1"));
-  t = t.replace(/\s+(?:Both|The two|They)\b[^.!?]*\bfacing each other[^.!?]*[.!?]/gi, "");
+  // Au milieu d'une phrase (« … as they stand facing each other. ») le mot de liaison part avec, la phrase garde son point
+  t = t.replace(/(?<![.!?]),?\s+(?:as|while|and|until|with)\s+(?:both|the two|they)\b[^.!?]*\bfacing each other[^.!?]*(?=[.!?])/gi, "");
+  t = t.replace(/(?<=[.!?])\s+(?:Both|The two|They)\b[^.!?]*\bfacing each other[^.!?]*[.!?]/gi, "");
   // Fin du clip : séparés, sinon le suivant part de deux corps serrés. Pas quand l'un tombe ou tient l'autre
   if (!/\b(?:falls?|collapses?|kneels?|(?:his|her|one) knees?|ground|floor|grabs?|holds?|clinch\w*|wrestl\w*|chok\w*|apart|step(?:s|ped)? forward)\b/i.test(t) && (t.match(/\bthe (?:\w+ )?(?:man|woman|boy|girl|fighter)\b/gi)?.length ?? 0) > 1)
-    t = t.replace(/(?:\s+The camera\b|$)/, (m) => ` Then they are two steps apart, facing each other.${m}`);
+    {
+      // Le bras ou la jambe qui a touché restait tendu, posé sur l'autre : le geste est dit jusqu'au bout
+      const dernier = [...t.matchAll(/\b(?:(kick\w*|foot|heel|sole)|(punch\w*|jab|cross|hook|uppercut|fist))\b/gi)].pop();
+      const retour = !dernier ? "" : dernier[1] ? " The foot comes straight back down right after the hit." : " The fist comes straight back to the chin right after the hit.";
+      t = t.replace(/(?:\s+After the hit,|\s+The camera\b|$)/, (m) => `${retour}${m}`).replace(/(?:\s+The camera\b|$)/, (m) => ` Then they are two steps apart, facing each other.${m}`);
+    }
   return t;
 };
+// Un clip commence là où le précédent finit. Quelqu'un finissait un genou à terre et le texte suivant le disait debout : il se
+// relevait d'un coup, en deux images (fin du film du 19/12/2026). Il se relève maintenant au début du clip, comme dans la vraie vie.
+const A_TERRE =
+  /\b(?:(?:drops?|falls?|sinks?|is knocked)\s+(?:(?:back|backwards?|hard|down|heavily|flat)\s+)*(?:to|on|onto|into|in)\s+(?:(?:his|her|the|one|both)\s+)+(?:[\w-]+\s+)?(?:knees?|ground|floor|sand|grass|water|mud|snow|mat|back)|falls down|goes down|is knocked down|kneels|collapses|crouches|lies down|sits down on the (?:ground|floor|sand|grass))\b/i;
+const DEBOUT = /\b(?:(?:gets?|stands?|rises?|pushes (?:him|her)self|climbs?|helps?[^.!?]*)\s+(?:back\s+)?(?:up|to (?:his|her) feet)|rises|on (?:his|her) feet)\b/i;
+const ENCORE_BAS = /\b(?:knees?|kneel\w*|ground|floor|lies|lying|crouch\w*|sits?|sitting|seated|fallen|crawls?|asleep|sleeps?)\b/i;
+export function seRelever(plans: PlanCree[]): PlanCree[] {
+  return plans.map((p, i) => {
+    if (!i || p.lieu || ENCORE_BAS.test(p.action) || DEBOUT.test(p.action)) return p;
+    let bas = "";
+    for (const bout of plans[i - 1].action.split(/(?<=[.!?])\s+|,?\s+while\s+/)) {
+      // Le dernier nommé avant « drops to one knee » : celui qui tombe
+      const m = bout.match(A_TERRE);
+      if (m) bas = [...bout.slice(0, m.index).matchAll(/\bthe (?:[\w-]+ )?(?:man|woman|boy|girl|fighter|child)\b(?: on the (?:left|right))?/gi)].pop()?.[0] ?? bas;
+      else if (DEBOUT.test(bout)) bas = "";
+    }
+    if (!bas) return p;
+    return { ...p, action: `T${bas.slice(1)} pushes up from the ground, gets up and stands on both feet. ${p.action}` };
+  });
+}
+// Plan sans coup dans un combat (« ils se regardent, épuisés ») : deux corps immobiles devant un décor vivant font une photo
+const SOUFFLE = "Their shoulders and chests rise and fall with heavy breaths, they sway on tired legs and their arms move as they catch their breath.";
+export const garderVivants = (plans: PlanCree[]) =>
+  plans.map((p) =>
+    coupsDe(p.action) > 0 || p.paroles.length > 0 || !/\b(?:stares?|staring|stands?|standing|faces?|facing|looks? at|watch(?:es)?)\b/i.test(p.action) || /\b(?:sway|walks?|runs?|steps?|raises|hugs?|shakes?|falls?)\b/i.test(p.action) || (p.action.match(/\b(?:man|woman|boy|girl|fighters?|men|women|both|they)\b/gi)?.length ?? 0) < 2
+      ? p
+      : { ...p, action: p.action.replace(/(?:\s+The camera\b|$)/, (m) => ` ${SOUFFLE}${m}`) });
 export const histoireDeCombat = (plans: PlanCree[]) => plans.length > 0 && plans.filter((p) => coupsDe(p.action) > 0).length * 2 >= plans.length;
 const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
 
@@ -573,7 +612,10 @@ export async function planifier(
   }
   if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo)).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
-  if (mise.ltx && parIA) return { plans: reparerCombat(parIA, n).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })), parIA: true };
+  if (mise.ltx && parIA) {
+    const plans = seRelever(reparerCombat(parIA, n).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })));
+    return { plans: combat ? garderVivants(plans) : plans, parIA: true };
+  }
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
   if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
   const { reste, paroles } = parolesDuTexte(histoire);
