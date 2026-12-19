@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { creerCompte } from "../actions";
+import { useParametres } from "../parametres";
 
 const MESSAGES: Record<string, string> = {
   "champs-vides": "Saisissez votre nom et votre adresse e-mail.",
@@ -12,15 +15,12 @@ const MESSAGES: Record<string, string> = {
   envoi: "Le compte n'a pas pu être créé.",
 };
 
-export default async function Inscription({
-  searchParams,
-}: {
-  searchParams: Promise<{ envoye?: string; erreur?: string; detail?: string }>;
-}) {
-  const { envoye, erreur, detail } = await searchParams;
+export default function Inscription() {
+  const [{ envoye, erreur, detail }, lireParametres] = useParametres();
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-4 py-10">
+      {lireParametres}
       <div>
         <p className="text-sm font-semibold tracking-wide text-accent uppercase">Studio Vidéo IA</p>
         <h1 className="mt-1 text-3xl font-bold">Créer un compte</h1>
