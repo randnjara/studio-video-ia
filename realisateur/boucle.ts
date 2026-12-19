@@ -201,16 +201,20 @@ async function imageDeDepart(film: Film, voulue: LignePartie, format: string): P
     await majFilm(film, { fiches: film.fiches });
   }
   if (!voulue.presents.some((x) => estBlessure(x.etat))) return meilleure;
-  // Les blessures, seules, sur l'image déjà juste ; trois essais, le meilleur est gardé
+  // Les blessures, seules, sur l'image déjà juste : trois images d'un coup (l'IA texte n'est rechargée qu'une fois), la
+  // meilleure est gardée. Les personnes blessées d'abord parmi les deux photos jointes.
+  const photos = [...voulue.presents].sort((a, b) => Number(estBlessure(b.etat)) - Number(estBlessure(a.etat))).filter((x) => photoDe(x.nom)).slice(0, 2);
+  const consigne = consigneBlessures(voulue, personnages, photos.map((x, k) => ({ nom: x.nom, image: k + 2 })));
+  const base = meilleure;
+  const chemins = [1, 2, 3].map((k) => `${film.project_id}/photos/partie-${p.id.slice(0, 8)}-${Date.now()}-b${k}.jpg`);
+  await Promise.all(chemins.map((c) => faireImage(consigne, [base, ...photos.map((x) => photoDe(x.nom)!)], format, c)));
   let blessee = "";
   let mieux = Infinity;
-  for (let essai = 0; essai < 3 && mieux > 0; essai++) {
-    const chemin = `${film.project_id}/photos/partie-${p.id.slice(0, 8)}-${Date.now()}-b.jpg`;
-    await faireImage(consigneBlessures(voulue, personnages), [meilleure], format, chemin);
-    const vu = await controler(voulue, personnages, chemin);
-    if (vu?.defauts.length) noter(`Blessure de « ${p.titre} », essai ${essai + 1} : ${vu.defauts.join(", ")}`);
+  for (const [k, c] of chemins.entries()) {
+    const vu = await controler(voulue, personnages, c);
+    if (vu?.defauts.length) noter(`Blessure de « ${p.titre} », image ${k + 1} : ${vu.defauts.join(", ")}`);
     const e = vu?.ecart ?? 0.5;
-    if (e < mieux) [blessee, mieux] = [chemin, e];
+    if (e < mieux) [blessee, mieux] = [c, e];
   }
   return mieux <= ecart + 1 ? blessee : meilleure;
 }

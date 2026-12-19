@@ -40,6 +40,6 @@ vrai(ecartImage('{"people": 2, "check":[{"name":"Rabe","hair":true,"clothes":tru
 vrai(ecartImage('{"people":3,"check":[]}', 2)?.ecart === 4 && ecartImage('{"people":2}', 2)?.ecart === 0 && ecartImage(null, 2) === null, "nombre de personnes");
 const blesse = { presents: [{ nom: "Rabe", etat: "Wound on the forehead." }, { nom: "Rasoa", etat: "Carrying a basket." }] };
 vrai(sansBlessures(blesse).presents.map((x) => x.etat).join("|") === "|Carrying a basket.", "blessure mise à part");
-vrai(consigneBlessures(blesse, []).includes("on the left: Wound on the forehead") && !consigneBlessures(blesse, []).includes("basket"), "seule la blessure est ajoutée");
+vrai(consigneBlessures(blesse, [], [{ nom: "Rabe", image: 2 }]).includes("on the left has this injury: Wound on the forehead.") && !consigneBlessures(blesse, [], [{ nom: "Rabe", image: 2 }]).includes("basket"), "seule la blessure est ajoutée");
 vrai(ecartImage('{"people":1,"check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true,"feet":false,"state":false}]}', 1)?.defauts.join() === "Rabe : cadrage,Rabe : blessure ou état", "cadrage et blessure contrôlés");
 console.log("scenario : OK");

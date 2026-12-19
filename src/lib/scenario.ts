@@ -228,18 +228,24 @@ export function contexteDePartie(p: Pick<Partie, "lieu" | "decor" | "moment" | "
 export const estBlessure = (etat: string) => /\b(?:wound\w*|cuts?|injur\w+|bleed\w*|blood\w*|scratch\w*|graz\w+|bruis\w+)\b/i.test(etat);
 export const sansBlessures = <T extends Pick<Partie, "presents">>(p: T): T => ({ ...p, presents: p.presents.map((x) => (estBlessure(x.etat) ? { ...x, etat: "" } : x)) });
 
-export function consigneBlessures(p: Pick<Partie, "presents">, personnages: Personnage[]): string {
+// Phrases courtes et affirmatives : « thin line », « size of a coin », « not a tattoo » étaient dessinés à la lettre.
+// avecPhoto : photos d'origine données en plus, pour que cette dernière passe ne change pas les visages.
+export function consigneBlessures(p: Pick<Partie, "presents">, personnages: Personnage[], avecPhoto: { nom: string; image: number }[]): string {
   const n = p.presents.length;
-  const qui = p.presents.flatMap((x, i) => {
-    if (!estBlessure(x.etat)) return [];
+  const qui = (x: Present) => {
+    const i = p.presents.indexOf(x);
     const genre = personnages.find((y) => y.nom === x.nom)?.genre === "femme" ? "woman" : "man";
-    return [`the ${genre}${n === 1 ? "" : n === 2 ? (i ? " on the right" : " on the left") : ` in position ${i + 1} from the left`}: ${x.etat.trim().replace(/[.\s]+$/, "")}`];
+    return `the ${genre}${n === 1 ? "" : n === 2 ? (i ? " on the right" : " on the left") : ` in position ${i + 1} from the left`}`;
+  };
+  const photos = avecPhoto.flatMap((y) => {
+    const x = p.presents.find((z) => z.nom === y.nom);
+    return x ? [`The face, hair, clothes and shoes of ${qui(x)} are exactly those of image ${y.image}.`] : [];
   });
   return [
-    `Edit image 1 with one tiny change only: ${qui.join("; ")}.`,
-    "Unless the description says it is serious, it is one small shallow cut about two centimetres long, with a thin line of dark dried blood, on otherwise clean skin: no blood running down, nothing on the rest of the face, not a drawing, not engraved lines, not a tattoo.",
-    "Everything else stays exactly identical to image 1: faces, expressions, hair, clothes, shoes, posture, number of people, place, light and framing.",
-  ].join("\n");
+    ...p.presents.filter((x) => estBlessure(x.etat)).map((x) => `Edit image 1: ${qui(x)} has this injury: ${x.etat.trim().replace(/[.\s]+$/, "")}. It is a small fresh red graze with a little blood, realistic skin.`),
+    ...photos,
+    "Keep everything else of image 1 unchanged.",
+  ].join(" ");
 }
 
 // Place et posture de chacun à la première seconde, demandées à l'IA texte (le scénario est souvent en malgache)
