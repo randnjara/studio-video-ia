@@ -1,7 +1,8 @@
 // Prompt court de LTX : l'action seule, sans les règles du studio. Lancer : npm run test:lipsync
-import { GENRES } from "../src/lib/genres.ts";
+import { detecterGenre, GENRES } from "../src/lib/genres.ts";
 import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
-import { appliquerRelecture, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
+import { parleDeCombat } from "../src/lib/combat.ts";
+import { appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -53,4 +54,40 @@ vrai(!/freez|droplets/.test(gele) && gele.includes("a massive water explosion. H
 vrai(promptLtx("The lake is calm, frozen under the snow.").includes("frozen under the snow"), "hors combat : texte gardé");
 vrai(vitesseLtx("The wheels turn quickly, kicking up small clouds of dust behind the vehicle.", 5) === 1, "la poussière soulevée n'est pas un combat");
 vrai(vitesseLtx("The man kicks upward and the sole hits the stomach of the man on the right.", 5) === 3, "coup de pied vers le haut : combat");
+// Tous les sujets : ces actions ne sont pas des combats (ni x3, ni bruits de coups)
+for (const t of [
+  "The fisherman puts a worm on the hook and throws the line into the sea.",
+  "The woman hangs the coat on a hook behind the door.",
+  "The waiter pours red fruit punch into a glass.",
+  "The player raises his fist in the air to celebrate the goal.",
+  "The singer holds the microphone in her fist and dances.",
+  "The swimmer kicks her legs and glides through the pool.",
+  "The baby kicks its legs and laughs in the cradle.",
+  "The dancer kicks her leg high, then spins.",
+  "The girl rides a kick scooter along the street.",
+  "The nurse gives a jab in the arm of the patient.",
+  "The boat fights the waves.",
+  "The baker punches the dough down.",
+  "The footballer kicks the ball into the net.",
+  "The horse kicks and gallops away.",
+  "The couple walks on the beach holding hands.",
+  "The man hooks the trailer to the truck.",
+  "The motorcyclist kicks the starter and the engine starts.",
+  "Two men bump their fists and laugh.",
+  "The firefighters spray water on the house.",
+])
+  vrai(vitesseLtx(t, 5) === 1 && coupsDe(t) === 0, `pas un combat : ${t}`);
+for (const t of [
+  "The man on the left throws a punch that lands on the jaw of the man on the right.",
+  "The woman kicks the man in the chest and he falls.",
+  "Two boxers fight in the ring.",
+  "The man on the left lands a hook on the cheek of the man on the right.",
+  "His fist hits the ribs of the man on the right.",
+])
+  vrai(vitesseLtx(t, 5) === 3, `combat : ${t}`);
+vrai(detecterGenre("Mihazakazaka ny alika") === "histoire" && detecterGenre("Les pompiers combattent le feu") === "histoire" && detecterGenre("Miady ny lehilahy roa") === "action", "genre : courir n'est pas se battre");
+for (const t of ["Milomano ilay vehivavy", "Mandaka baolina ny ankizy", "Les pompiers combattent le feu", "The woman cooks rice."]) vrai(!parleDeCombat(t), `histoire sans combat : ${t}`);
+for (const t of ["Miady ny lehilahy roa", "Mandaka ny lehilahy ankavanana", "Les deux hommes se battent", "Two boxers fight in the ring."]) vrai(parleDeCombat(t), `histoire de combat : ${t}`);
+vrai(!/FIGHTS|Blood/.test(consigneSerie(1, 5, [], { ltx: true, combat: false }).systeme) && /FIGHTS/.test(consigneSerie(1, 5, [], { ltx: true }).systeme), "règles de combat seulement pour un combat");
+vrai(!promptLtx("The man repairs the bike. The background of the workshop remains static. The camera stays still.").includes("static"), "décor figé retiré");
 console.log("prompt-ltx : OK");

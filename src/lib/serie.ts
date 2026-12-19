@@ -1,7 +1,8 @@
 // Série : une seule histoire (un prompt) découpée en vidéos qui s'enchaînent. Chaque vidéo part de la dernière image
 // de la précédente (prise unique, voir photoDeDepart) ; ici, seul le texte de chaque vidéo est écrit : par l'IA du PC
-// (LM Studio, via la passerelle), sinon par un découpage simple de l'histoire. Sans import : testable seul
+// (LM Studio, via la passerelle), sinon par un découpage simple de l'histoire. Testable seul
 // (tests/serie.test.ts).
+import { parleDeCombat, sansObjets } from "./combat.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -24,8 +25,9 @@ export const TENUE_SERIE =
 
 // Méthode du genre (genres.ts), passée en texte pour garder ce fichier sans import
 // ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
+// combat : faux quand l'histoire n'en parle pas (voir planifier) ; les règles de combat ne sont alors pas données
 // photo : ce que montre la photo de départ (decrireApparence), lu par l'IA qui écrit, pour nommer les bonnes personnes
-export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string };
+export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean };
 
 // Prompt court pour LTX-2.3 (essai du 18/12/2026, même photo, même graine) : le long prompt plein de règles (« no zoom,
 // no cut, same face… ») donnait des poses figées, des sauts et un gros plan ; un court paragraphe anglais qui raconte
@@ -58,10 +60,20 @@ const ECRITURE_LTX = [
   "- Last sentence, the camera, always calm. A fight or big movements: \"The camera stays wide and still, showing both full bodies.\" Anything else: \"The camera stays still.\", keeping the framing of the photo, unless the user's text asks for a camera move",
   "- Say only what IS seen. Never write what must not happen (no \"no zoom\", \"no cut\", \"same face\", \"not blurry\"), no quality words (cinematic, realistic, 4K), no copy of the user's instructions about quality or rules.",
 ].join("\n");
+// Hors combat : les règles de combat ne partent pas, l'IA les appliquait à une nageuse ou à un chat
+const ECRITURE_LTX_CALME = ECRITURE_LTX.split("\n")
+  .filter((l) => !/^- (?:FIGHTS|Fights are FAST|Blood)/.test(l))
+  .map((l) =>
+    l.startsWith("- Every clip is different")
+      ? "- Every clip is different: never the same action twice. When you choose the number of clips, stop when the story is told. The last clip ALWAYS shows the ending the text gives; when the text gives none, do not invent one."
+      : l.replace("- Not a fight: ", "- ").replace("Never \"he\", \"his opponent\" or \"who\"", "Never \"he\", \"she\" or \"who\"").replace("A fight or big movements", "Big movements").replace("showing both full bodies", "showing the whole bodies"),
+  )
+  .concat("- Nobody hits, pushes or hurts anyone. Never write that the place, the background or a person \"remains static\", \"stays still\" or \"does not move\".")
+  .join("\n");
 
 // Le malgache est mal compris par l'IA texte : les mots d'action courants, traduits d'avance
 const LEXIQUE_MALGACHE =
-  "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, fasika = sand, vato = stone, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = go, move (a person walks, a vehicle drives), mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other, maka = take, pick up, mametraka = put down, put in, manainga = lift, manome = give, mandray = receive, take, mitondra = carry (a vehicle: drive), manokatra = open, manidy = close, mandraraka = pour, misotro = drink, mihinana = eat, mahandro = cook, manasa = wash, mamafa = wipe, sweep, manoratra = write, mamaky = read, mamihina = hug, manoroka = kiss, milomano = swim, manidina = fly, matory = sleep, miasa = work, milalao = play, mivarotra = sell, mividy = buy, fiara / tomobila = car, vehicle (the one in the photo), kamiao = truck, moto = motorbike, bisikileta = bicycle, sambo / lakana = boat, lalana = road, tsena = market, trano = house, lakozia = kitchen, varavarana = door, latabatra = table, seza = chair, harona = basket, kitapo = bag, vilany = pot, lovia = plate, vera = glass, sotro = spoon, antsy = knife, boky = book, finday = phone, baolina = ball, voasary = orange (the fruit), paoma = apple, akondro = banana, voankazo = fruit, vary = rice, mofo = bread, hena = meat, sakafo = food, alika = dog, saka = cat, omby = zebu, cow, akoho = chicken, vorona = bird, soavaly = horse, trondro = fish, hazo = tree, ravina = leaf, voninkazo = flower, vovoka = dust, afo = fire, setroka = smoke, orana = rain, ranomasina = sea, tendrombohitra = mountain, mena = red, manga = blue (as a fruit: mango), maitso = green, mavo = yellow, fotsy = white, mainty = black. The thing named in the text stays that thing, even if the photo shows others next to it.";
+  "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, fasika = sand, vato = stone, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = go, move (a person walks, a vehicle drives), mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other, mamboatra / manamboatra = repair, make, hoho = nail, maka = take, pick up, mametraka = put down, put in, manainga = lift, manome = give, mandray = receive, take, mitondra = carry (a vehicle: drive), manokatra = open, manidy = close, mandraraka = pour, misotro = drink, mihinana = eat, mahandro = cook, manasa = wash, mamafa = wipe, sweep, manoratra = write, mamaky = read, mamihina = hug, manoroka = kiss, milomano = swim, manidina = fly, matory = sleep, miasa = work, milalao = play, mivarotra = sell, mividy = buy, fiara / tomobila = car, vehicle (the one in the photo), kamiao = truck, moto = motorbike, bisikileta = bicycle, sambo / lakana = boat, lalana = road, tsena = market, trano = house, lakozia = kitchen, varavarana = door, latabatra = table, seza = chair, harona = basket, kitapo = bag, vilany = pot, lovia = plate, vera = glass, sotro = spoon, antsy = knife, boky = book, finday = phone, baolina = ball, voasary = orange (the fruit), paoma = apple, akondro = banana, voankazo = fruit, vary = rice, mofo = bread, hena = meat, sakafo = food, alika = dog, saka = cat, omby = zebu, cow, akoho = chicken, vorona = bird, soavaly = horse, trondro = fish, hazo = tree, ravina = leaf, voninkazo = flower, vovoka = dust, afo = fire, setroka = smoke, orana = rain, ranomasina = sea, tendrombohitra = mountain, mena = red, manga = blue (as a fruit: mango), maitso = green, mavo = yellow, fotsy = white, mainty = black. The thing named in the text stays that thing, even if the photo shows others next to it.";
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
 // qui : homme ou femme (pour la voix) ; nom : la personne qui parle, toujours le même d'une vidéo à l'autre (une voix
@@ -93,7 +105,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
       ? `For each clip give: "action", the English prompt of that clip written as below; and "lines", what is said aloud during that clip.`
       : `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
     ...(mise.methode ? [mise.methode] : []),
-    ...(mise.ltx ? [ECRITURE_LTX] : []),
+    ...(mise.ltx ? [mise.combat === false ? ECRITURE_LTX_CALME : ECRITURE_LTX] : []),
     "Lines:",
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
     "- Each line: {\"speaker\": who says it, a short name kept the same in every clip (their name if the text gives one, else \"the old man\", \"the girl\", \"man 2\"…), \"gender\": \"man\" or \"woman\", \"position\": \"left\", \"right\" or \"alone\" (where that person stands in the image; \"alone\" when nobody else is visible), \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
@@ -303,11 +315,8 @@ export async function decrireLieu(imageUrl: string, env: Env = process.env): Pro
 // Coups portés dans une action : au-delà de deux en 5 s, LTX les mélange (film du 18/12/2026 : 4 à 6 par vidéo)
 const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|headbutts?|slaps?|blows?)\b/gi;
 export const COUPS_MAX = 2;
-// Le même que dans prompt-ltx.ts (fichier sans import) : taper dans un ballon ou une porte n'est pas un coup
-const COUP_SUR_OBJET =
-  /\bkick(?:s|ing)?\s+up\s+(?:[\w-]+\s+){0,4}?(?:dust|sand|dirt|mud|gravel|water|spray|snow|leaves|stones)\b|\b(?:kick(?:s|ing)?|punch(?:es|ing)?)\s+(?:(?:at|in|into|through|up)\s+)?(?:(?:the|a|an|his|her|their|its)\s+)?(?:[\w-]+\s+){0,2}?(?:ball|football|basketball|door|gate|tyre|tire|stone|rock|can|bottle|box|button|hole|ticket|sand|dust|dough|bag|sandbag|punchbag|water|leaves|snow|pedals?)\b/gi;
 export function coupsDe(texte: string): number {
-  const action = texte.replace(COUP_SUR_OBJET, "");
+  const action = sansObjets(texte);
   // Sortes de coups différentes : « throws a kick. The kick lands » n'en fait qu'un ; « two punches » en fait deux
   const sortes = new Set((action.match(COUPS) ?? []).map((c) => c.toLowerCase().replace(/(?:es|s|ing)$/, "")));
   const rafales = action.match(/\b(?:two|double|three|several|rapid)\s+(?:\w+[\s-]+){0,2}(?:kicks?|punch(?:es)?|hooks|blows|strikes)\b/gi)?.length ?? 0;
@@ -435,9 +444,16 @@ export async function planifier(
   env: Env = process.env,
   mise: Mise = {},
 ): Promise<{ plans: PlanCree[]; parIA: boolean }> {
-  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, mise);
+  // Une méthode de combat choisie à l'écran, la suite d'un combat ou un combat sur la photo comptent aussi
+  const combat = parleDeCombat([histoire, ...suiteDe].join("\n")) || /GENRE: ACTION/.test(mise.methode ?? "") || /\bfight/i.test(mise.photo ?? "");
+  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat });
+  // Une « action » d'un mot (« woman ») n'est pas une vidéo : redemandée comme une réponse illisible
+  const lire = (r: string, combien: Longueur) => {
+    const p = partiesDeReponse(r, combien);
+    return mise.ltx && p?.some((x) => x.action.split(" ").length < 8) ? null : p;
+  };
   let reponse = await texteLocal(systeme, demande + histoire, env);
-  let parIA = reponse ? partiesDeReponse(reponse, n) : null;
+  let parIA = reponse ? lire(reponse, n) : null;
   // Réponse illisible ou pas le bon nombre de vidéos : redemandée, deux fois au plus
   for (let i = 0; i < 2 && reponse && !parIA; i++) {
     const autre = await texteLocal(
@@ -447,12 +463,12 @@ export async function planifier(
     );
     if (!autre) break;
     reponse = autre;
-    parIA = partiesDeReponse(autre, n);
+    parIA = lire(autre, n);
   }
   // Toujours pas le nombre demandé, mais de vraies vidéos écrites : gardées, plutôt que rien
-  if (mise.ltx && reponse && !parIA) parIA = partiesDeReponse(reponse, "auto");
+  if (mise.ltx && reponse && !parIA) parIA = lire(reponse, "auto");
   // LTX : l'IA met souvent trop de coups dans une vidéo, ou un combat où personne n'est touché ; on lui rend sa copie une fois
-  if (mise.ltx && parIA) {
+  if (mise.ltx && parIA && combat) {
     const liste = (l: number[]) => l.map((i) => i + 1).join(", ");
     const ou = (l: PlanCree[], garde: (p: PlanCree) => boolean) => l.flatMap((p, i) => (garde(p) ? [i] : []));
     const defauts = (l: PlanCree[]) => ({
@@ -475,7 +491,7 @@ export async function planifier(
           `Rewrite the whole JSON array${n === "auto" ? " (you may add or remove clips)" : ` with exactly ${n} clips`}: short sentences, keep the lines, scenes and outfits unchanged.`,
         env,
       );
-      const mieux = corrigee ? partiesDeReponse(corrigee, n) : null;
+      const mieux = corrigee ? lire(corrigee, n) : null;
       if (!mieux?.length || poids(mieux) >= poids(parIA)) break;
       parIA = mieux;
       texte = corrigee;
