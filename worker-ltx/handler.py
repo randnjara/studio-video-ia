@@ -217,6 +217,8 @@ def meler_voix(chemin, voix_wav, dossier):
 RAPPELS = (1.0, 0.5, 0.0)
 # Ajouté seulement quand le premier essai s'est figé
 RELANCE = " Nobody holds a pose: after the hit, the arm or the leg comes back at once, and they keep fighting at close range, within arm's reach of each other, until the end."
+# Autres sujets (personne, animal, véhicule, objet…) : aucun mot sur ce qu'ils font, le texte de l'utilisateur le dit
+RELANCE_CALME = " The action starts at once and goes on without a pause."
 ARRETE = 4  # sous ce score, même le meilleur essai est une image fixe
 
 
@@ -274,7 +276,7 @@ def generer(entree):
                 "--height", str(hauteur), "--width", str(largeur),
                 "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
                 "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
-                "--prompt", str(entree["prompt"])[:4000] + (RELANCE if essai and vitesse > 1 else ""),
+                "--prompt", str(entree["prompt"])[:4000] + ((RELANCE if vitesse > 1 else RELANCE_CALME) if essai else ""),
                 "--output-path", sortie,
             ] + lora_args()
             journal = []
@@ -304,9 +306,8 @@ def generer(entree):
                 signaler("calcul", None, "personne ne bouge : vidéo refaite toute seule", forcer=True)
         else:
             # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
-            if vitesse > 1:
-                meilleur, sortie = max(gardes)
-                print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
+            meilleur, sortie = max(gardes)
+            print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
             if vitesse > 1 and meilleur < ARRETE:
                 return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
         if entree.get("voix_url"):

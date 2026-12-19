@@ -51,4 +51,6 @@ vrai(vitesseLtx("She leans her elbow on the table and strikes a match.", 5) === 
 const gele = promptLtx("The high kick crosses the punch, causing a massive water explosion that freezes blood and droplets in the air. He steps back.");
 vrai(!/freez|droplets/.test(gele) && gele.includes("a massive water explosion. He steps back."), "combat : rien ne fige l'image");
 vrai(promptLtx("The lake is calm, frozen under the snow.").includes("frozen under the snow"), "hors combat : texte gardé");
+vrai(vitesseLtx("The wheels turn quickly, kicking up small clouds of dust behind the vehicle.", 5) === 1, "la poussière soulevée n'est pas un combat");
+vrai(vitesseLtx("The man kicks upward and the sole hits the stomach of the man on the right.", 5) === 3, "coup de pied vers le haut : combat");
 console.log("prompt-ltx : OK");
