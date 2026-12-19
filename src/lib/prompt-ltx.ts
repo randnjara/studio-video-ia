@@ -15,8 +15,22 @@ const MISE_EN_PAGE = /\*\*|^#+\s*|\bPrompt(?: professionnel)?\s*[:–-]\s*/gim;
 // vêtements changent de vidéo en vidéo (film du 18/12/2026). Le choix de caméra de l'écran est remplacé par un plan large fixe.
 // Gestes trop lents dans les combats : le serveur génère plus long (10 s au plus) et joue plus vite. x3, choisi par
 // l'utilisateur le 18/12/2026 : le clip fait 3,3 s. Avec des paroles, x1,5 : le clip garde 5 s, la voix n'est pas coupée.
-export const vitesseLtx = (prompt: string, duree: number, avecVoix = false) =>
-  estCombat(prompt) && duree <= 5.5 ? (avecVoix ? 1.5 : 3) : 1;
+// Autres gestes : LTX les fait aussi au ralenti, d'autant plus qu'ils sont vifs. Le clip est généré plus long et rejoué à la
+// vitesse de la vraie vie, sa durée ne change pas. Un ralenti demandé, une voix ou un petit geste : vitesse d'origine.
+const RALENTI = /\b(?:slow[\s-]?motion|slowly|in slow)\b/i;
+const AUTRE_COURSE =
+  /\b(?:runs?|running)\s+(?:(?:his|her|its|their|a|the)\s+)?(?:[\w-]+\s+)?(?:hands?|fingers?|brush|comb|cloth|thumb)\b|\b(?:water|juice|tears?|river|stream|road|path|engine|paint|sauce|blood|sweat)\s+(?:runs?|running|jumps?)\b|\bengine\s+running\b/gi;
+const GESTE_VIF =
+  /\b(?:runs?|running|sprint(?:s|ing)?|jogs?|jogging|gallops?|galloping|jump(?:s|ing)?|leaps?|leaping|hops?|hopping|bounc(?:es?|ing)|dives?|diving|dash(?:es|ing)?|chas(?:es?|ing)|flees?|fleeing|somersaults?|backflips?|cartwheels?|tackles?|dribbl(?:es?|ing)|trips|stumbles?|tumbles?|falls?\s+(?:down|over|off|to the ground|on the (?:ground|floor|grass|sand))|(?:kicks?|throws?|catch(?:es)?|hits?)\s+(?:the\s+|a\s+)?(?:[\w-]+\s+)?ball)\b/i;
+const GESTE_MOYEN =
+  /\b(?:walk(?:s|ing)?|steps?\s+(?:forward|back|backward|aside|towards?|to)|march(?:es|ing)|danc(?:es?|ing)|spins?|spinning|twirls?|twirling|turns? around|climbs?|climbing|swims?|swimming|claps?|clapping|waves? (?:his|her|their|a) (?:hand|arm)s?|stands? up|sits? down|hugs?|skat(?:es?|ing)|cycles?|cycling|pedals?)\b/i;
+export const vitesseLtx = (prompt: string, duree: number, avecVoix = false) => {
+  if (duree > 5.5) return 1;
+  if (estCombat(prompt)) return avecVoix ? 1.5 : 3;
+  const t = prompt.replace(AUTRE_COURSE, "");
+  if (avecVoix || RALENTI.test(t)) return 1;
+  return GESTE_VIF.test(t) ? 2 : GESTE_MOYEN.test(t) ? 1.5 : 1;
+};
 
 // Le sang écrit avant ou pendant le coup apparaît avant lui : sa phrase passe après toute l'action, avant la caméra
 const SANG = /\b(?:blood\w*|bleed\w*)\b/i;

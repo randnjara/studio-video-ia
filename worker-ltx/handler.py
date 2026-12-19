@@ -13,6 +13,7 @@ Poids dans le volume des modèles : /hf/ltx-2.3 (modèle distillé 22B, encodeur
 """
 
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -129,13 +130,14 @@ def son_du_combat(chemin, vitesse, dossier):
         return None
 
 
-def accelerer(chemin, vitesse, dossier):
-    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite, toutes les
-    images gardées (x3 : 72 images/s) ; la finition en tire 30 images/s régulières. Un échec rend le clip tel quel."""
-    sortie = os.path.join(dossier, "rapide.mp4")
+def accelerer(chemin, vitesse, dossier, combat=True):
+    """LTX fait les grands gestes au ralenti (un saut de chien : 1,4 s en l'air au lieu de 0,5). Le clip
+    est généré plus long puis joué plus vite, toutes les images gardées (x3 : 72 images/s) ; la finition en tire
+    30 images/s régulières. Un échec rend le clip tel quel."""
+    sortie = chemin[:-4] + "-rapide.mp4"  # un fichier par essai : le meilleur est gardé à la fin
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
-    refait = son_du_combat(chemin, vitesse, dossier)
+    refait = son_du_combat(chemin, vitesse, dossier) if combat else None
     try:
         import imageio_ffmpeg
 
@@ -151,6 +153,48 @@ def accelerer(chemin, vitesse, dossier):
     except Exception as e:
         print(f"Clip non accéléré : {e}", flush=True)
     return chemin
+
+
+SORTIE_VOULUE = re.compile(r"\b(?:leaves?|exits?|disappears?|vanish\w*|out of (?:the )?(?:frame|picture|view|sight)|walks? (?:away|off|out)|runs? (?:away|off|out)|drives? (?:away|off)|dives? (?:in|under)\w*|underwater|hides?)\b", re.I)
+
+
+CHUTE_VOULUE = re.compile(r"\b(?:falls?|falling|fell|collaps\w*|drops?|knocked|knees?|kneel\w*|ground|floor|lies|lying|crouch\w*|sits?|bends?|ducks?|rolls?)\b", re.I)
+
+
+def garder_visibles(chemin, prompt, dossier, combat=False):
+    """(clip, vrai si quelqu'un manque trop tôt). Une personne cachée dans les dernières images : la fin est coupée avant."""
+    if SORTIE_VOULUE.search(prompt):
+        return chemin, False
+    try:
+        from personnes import PART_GARDEE, perdue
+
+        coupe, duree = perdue(chemin)
+        if coupe is None and combat and not CHUTE_VOULUE.search(prompt):
+            coupe, duree = perdue(chemin, debout=True)
+            if coupe is not None and coupe < 0.5 * duree:
+                coupe = None  # tombé tôt : le clip est gardé entier
+            part = 0.5
+        else:
+            part = PART_GARDEE
+        if coupe is None:
+            return chemin, False
+        if coupe < part * duree:
+            print(f"Quelqu'un disparaît dès {coupe:.2f} s", flush=True)
+            return chemin, True
+        import imageio_ffmpeg
+
+        sortie = chemin[:-4] + "-visible.mp4"
+        r = subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", chemin, "-t", f"{coupe:.3f}", "-af", f"afade=t=out:st={max(0, coupe - 0.08):.3f}:d=0.08",
+             "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
+            capture_output=True, text=True, timeout=300)
+        if r.returncode == 0 and os.path.getsize(sortie) > 0:
+            print(f"Fin coupée à {coupe:.2f} s : quelqu'un n'était plus visible", flush=True)
+            return sortie, False
+        print(f"Fin non coupée : {r.stderr[-200:]}", flush=True)
+    except Exception as e:
+        print(f"Personnes non comptées : {e}", flush=True)
+    return chemin, False
 
 
 def meler_voix(chemin, voix_wav, dossier):
@@ -215,6 +259,9 @@ def meler_voix(chemin, voix_wav, dossier):
 # d'origine rappelée (RAPPELS : sa force à chaque essai) tient visages et vêtements, mais LTX peut recopier sa pose et ne plus
 # bouger (19/12/2026 : coup de pied sur la photo et dans l'action ; sans rappel, le même clip bouge). Le premier essai ne change pas.
 RAPPELS = (1.0, 0.5, 0.0)
+# Photo rappelée placée 2 s avant le plan, pas juste avant : collée à lui, LTX en recopiait la pose dès la 2e image et les
+# personnes sautaient d'un endroit à l'autre (19/12/2026 : écart au départ 36 contre 5 d'habitude, puis 24 pour un vrai élan)
+RAPPEL_POSITION = -49
 # Ajouté seulement quand le premier essai s'est figé
 RELANCE = " Nobody holds a pose: after the hit, the arm or the leg comes back at once, and they keep fighting at close range, within arm's reach of each other, until the end."
 # Autres sujets (personne, animal, véhicule, objet…) : aucun mot sur ce qu'ils font, le texte de l'utilisateur le dit
@@ -232,6 +279,16 @@ def clip_fige(video, combat):
         return False, 99.0
 
 
+def saut_au_depart(video):
+    try:
+        from mouvement import depart_saute
+
+        return depart_saute(video)[0]
+    except Exception as e:
+        print(f"Départ non mesuré : {e}", flush=True)
+        return False
+
+
 def generer(entree):
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -240,6 +297,7 @@ def generer(entree):
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["1080p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
     vitesse = max(1.0, min(3.0, float(entree.get("vitesse") or 1)))
+    combat = bool(entree.get("combat", vitesse > 1))  # un chien qui court est joué plus vite sans être un combat
     n = nombre_images(float(entree.get("duration") or 5) * vitesse)
     signaler("demarrage", None, f"LTX-2.3 : {n} images {largeur}x{hauteur}", forcer=True)
     with tempfile.TemporaryDirectory() as dossier:
@@ -260,11 +318,11 @@ def generer(entree):
                 print(f"Photo d'origine non rappelée : {e}", flush=True)
         photo.save(depart, quality=95)
         forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
-        essais = len(forces) if vitesse > 1 else 2  # plan calme : deux essais, comme avant
+        essais = len(forces) if combat else 2  # plan calme : deux essais, comme avant
         gardes = []
         for essai, force in enumerate(forces[:essais]):
-            # Image posée juste avant le plan : LTX la regarde tout du long sans l'afficher
-            rappelee = ["--image", rappel, "-1", str(force), "guide"] if rappel and force > 0 else []
+            # Image posée avant le plan : LTX la regarde tout du long sans l'afficher
+            rappelee = ["--image", rappel, str(int(entree.get("rappel_position", RAPPEL_POSITION))), str(force), "guide"] if rappel and force > 0 else []
             sortie = os.path.join(dossier, f"clip{essai}.mp4")
             commande = [
                 "python3", "-m", "ltx_pipelines.distilled",
@@ -276,7 +334,7 @@ def generer(entree):
                 "--height", str(hauteur), "--width", str(largeur),
                 "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
                 "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
-                "--prompt", str(entree["prompt"])[:4000] + ((RELANCE if vitesse > 1 else RELANCE_CALME) if essai else ""),
+                "--prompt", str(entree["prompt"])[:4000] + ((RELANCE if combat else RELANCE_CALME) if essai else ""),
                 "--output-path", sortie,
             ] + lora_args()
             journal = []
@@ -296,19 +354,26 @@ def generer(entree):
                     return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
                 return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
             if vitesse > 1:
-                sortie = accelerer(sortie, vitesse, dossier)
-            immobile, score = clip_fige(sortie, vitesse > 1)
-            if not immobile:
+                sortie = accelerer(sortie, vitesse, dossier, combat)
+            immobile, score = clip_fige(sortie, combat)
+            manque = False
+            # Une voix est posée sur toute la durée : le clip n'est pas raccourci
+            if not immobile and not entree.get("voix_url"):
+                sortie, manque = garder_visibles(sortie, str(entree["prompt"]), dossier, combat)
+            saute = not immobile and not manque and saut_au_depart(sortie)
+            if not immobile and not manque and not saute:
                 break
-            gardes.append((score, sortie))
-            print(f"Clip figé (essai {essai + 1} sur {essais})", flush=True)
+            # Le moins mauvais d'abord : départ brusque, puis personne cachée, puis clip figé
+            gardes.append((0 if immobile else 1 if manque else 2, score, sortie))
+            defaut = "personne ne bouge" if immobile else "quelqu'un disparaît" if manque else "départ brusque"
+            print(f"Clip refusé, {defaut} (essai {essai + 1} sur {essais})", flush=True)
             if essai + 1 < essais:
-                signaler("calcul", None, "personne ne bouge : vidéo refaite toute seule", forcer=True)
+                signaler("calcul", None, f"{defaut} : vidéo refaite toute seule", forcer=True)
         else:
             # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
-            meilleur, sortie = max(gardes)
+            _, meilleur, sortie = max(gardes)
             print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
-            if vitesse > 1 and meilleur < ARRETE:
+            if combat and meilleur < ARRETE:
                 return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
         if entree.get("voix_url"):
             try:
