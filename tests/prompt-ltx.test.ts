@@ -2,7 +2,7 @@
 import { detecterGenre, GENRES } from "../src/lib/genres.ts";
 import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
 import { demandeUnCombat, parleDeCombat } from "../src/lib/combat.ts";
-import { appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
+import { sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -32,7 +32,7 @@ vrai(coupsDe("A double kick, a straight punch, then a hook and an uppercut.") > 
 vrai(promptLtx("He falls. The camera stays wide and still., handheld tracking camera following the action") === "He falls. The camera stays wide and still.", "caméra fixe écrite : pas de suivi en plus");
 const sang = sansSon(promptLtx("Blood appears under his nose. The man punches. The head whips back. The camera stays wide."));
 vrai(sang === "The man punches. The head whips back. Blood appears under his nose. The camera stays wide.", `sang après le coup : ${sang}`);
-vrai(vitesseLtx("The man punches.", 5) === 3 && vitesseLtx("The man punches.", 5, true) === 1.5 && vitesseLtx("She walks.", 5) === 1 && vitesseLtx("The man punches.", 6) === 1, "vitesse : combats courts seulement");
+vrai(vitesseLtx("The man punches.", 5) === 3 && vitesseLtx("The man punches.", 5, true) === 1.5 && vitesseLtx("She walks.", 5) === 1.5 && vitesseLtx("The man punches.", 6) === 1, "vitesse : combats courts seulement");
 // Relecture : seule la vidéo fausse change, ses paroles restent ; une correction douteuse est ignorée
 const lus = [
   { action: "The woman on the left kicks the man on the right.", paroles: [{ qui: "homme" as const, texte: "Aza!" }] },
@@ -45,7 +45,7 @@ vrai(appliquerRelecture(lus, '{"fix":[]}').corrigees.length === 0 && appliquerRe
 vrai(combatMou("He throws a punch. The other man leans back to dodge the strike.") && combatMou("He kicks. The kick lands. The man bends. Both maintain their stance."), "combat mou : rien ne touche, ou pose");
 vrai(!combatMou("He ducks. His punch lands on the jaw. The head whips back.") && !combatMou("She walks along the beach."), "combat net, ou pas un combat");
 const foot = "The girl on the right kicks the red ball back to the boy. The boy stumbles and falls on the grass.";
-vrai(vitesseLtx(foot, 5) === 1 && !promptLtx(foot).includes("smack") && coupsDe(foot) === 0, "ballon : pas un combat");
+vrai(vitesseLtx(foot, 5) === 2 && !promptLtx(foot).includes("smack") && coupsDe(foot) === 0, "ballon : pas un combat");
 vrai(vitesseLtx("The man retracts his kicking leg from mid-air.", 5) === 3 && vitesseLtx("He kicks the man on the left in the chest.", 5) === 3 && coupsDe("He kicks the man on the left.") === 1, "vrai coup : combat");
 vrai(["He follows up with an elbow strike to the face.", "He throws a quick jab that lands on the guard.", "A knee strike hits his ribs."].every((x) => vitesseLtx(x, 5) === 3), "jab, coude, genou : combat");
 vrai(vitesseLtx("She leans her elbow on the table and strikes a match.", 5) === 1, "coude posé : pas un combat");
@@ -76,7 +76,7 @@ for (const t of [
   "Two men bump their fists and laugh.",
   "The firefighters spray water on the house.",
 ])
-  vrai(vitesseLtx(t, 5) === 1 && coupsDe(t) === 0, `pas un combat : ${t}`);
+  vrai(vitesseLtx(t, 5) < 3 && !promptLtx(t).includes("smack") && coupsDe(t) === 0, `pas un combat : ${t}`);
 for (const t of [
   "The man on the left throws a punch that lands on the jaw of the man on the right.",
   "The woman kicks the man in the chest and he falls.",
@@ -91,4 +91,9 @@ for (const t of ["Miady ny lehilahy roa", "Mandaka ny lehilahy ankavanana", "Les
 vrai(!/FIGHTS|Blood/.test(consigneSerie(1, 5, [], { ltx: true, combat: false }).systeme) && /FIGHTS/.test(consigneSerie(1, 5, [], { ltx: true }).systeme), "règles de combat seulement pour un combat");
 vrai(!promptLtx("The man repairs the bike. The background of the workshop remains static. The camera stays still.").includes("static"), "décor figé retiré");
 vrai(demandeUnCombat("Miady ny lehilahy roa") && demandeUnCombat("Two men fight.") && !demandeUnCombat("Le boxeur lace ses chaussures") && !demandeUnCombat("Les pompiers combattent le feu"), "combat demandé");
+// Vitesse de la vraie vie, selon l'action
+for (const [t, v] of [["The dog runs along the sand and jumps over a wave.", 2], ["The boy kicks the ball into the net.", 2], ["The bride spins and the guests clap.", 1.5], ["The old man stands up and hugs the girl.", 1.5], ["The hand pours the juice into the glass.", 1], ["She runs her fingers through her hair.", 1], ["The river runs behind the house.", 1], ["The woman dances in slow motion.", 1], ["The blue truck drives from left to right.", 1]] as const)
+  vrai(vitesseLtx(t, 5) === v, `vitesse ${v} attendue : ${t} (${vitesseLtx(t, 5)})`);
+vrai(vitesseLtx("She runs.", 5, true) === 1 && vitesseLtx("She runs.", 8) === 1, "voix ou clip long : vitesse d'origine");
+vrai(sansRalenti("The cat slowly walks, gradually turning.", "Mandeha ny saka") === "The cat walks, turning." && sansRalenti("The cat slowly walks.", "Mandeha moramora ny saka").includes("slowly"), "ralenti seulement s'il est demandé");
 console.log("prompt-ltx : OK");

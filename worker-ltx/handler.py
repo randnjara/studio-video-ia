@@ -130,8 +130,8 @@ def son_du_combat(chemin, vitesse, dossier):
 
 
 def accelerer(chemin, vitesse, dossier, combat=True):
-    """LTX fait les grands gestes au ralenti (un saut de chien : 1,4 s en l'air au lieu de 0,5). Le clip est généré plus long puis joué plus vite, toutes les
-    images gardées (x3 : 72 images/s) ; la finition en tire 30 images/s régulières. Un échec rend le clip tel quel."""
+    """LTX fait les grands gestes au ralenti (un saut de chien : 1,4 s en l'air au lieu de 0,5). Le clip
+    est généré plus long puis joué plus vite, toutes les images gardées (x3 : 72 images/s) ; la finition en tire 30 images/s régulières. Un échec rend le clip tel quel."""
     sortie = os.path.join(dossier, "rapide.mp4")
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"

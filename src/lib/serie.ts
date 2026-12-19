@@ -69,6 +69,7 @@ const ECRITURE_LTX_CALME = ECRITURE_LTX.split("\n")
       : l.replace("- Not a fight: ", "- ").replace("Never \"he\", \"his opponent\" or \"who\"", "Never \"he\", \"she\" or \"who\"").replace("A fight or big movements", "Big movements").replace("showing both full bodies", "showing the whole bodies"),
   )
   .concat("- Something or someone that travels (a vehicle, a runner, an animal, a boat): say from which side of the picture to which side, or towards what, how fast (it goes the way its front or face points in the photo), and that it is STILL moving in the last sentence, unless the user's text makes it stop. Even in the last clip nothing freezes into a final pose: the last image is still alive.")
+  .concat("- Real time: everyone and everything moves at the speed of real life, like people filmed with a phone. A run is quick, a jump lasts less than a second, a step takes half a second, a hand takes an object at once. Never \"slowly\", \"gradually\" or \"slow motion\" unless the user's text asks for it.")
   .concat("- Nobody hits, pushes or hurts anyone. Never write that the place, the background or a person \"remains static\", \"stays still\" or \"does not move\".")
   .join("\n");
 
@@ -393,6 +394,12 @@ export function combatMou(action: string): boolean {
 
 // Un combat : au moins la moitié des vidéos portent un coup
 const porte = (p: PlanCree) => coupsDe(p.action) > 0 && TOUCHE.test(p.action);
+// Ralenti que l'histoire ne demande pas : l'IA écrit volontiers « slowly », et LTX fait déjà les gestes trop lents
+const LENTEUR_VOULUE = /\b(?:moramora|miadana|mitsitapitapy|lent(?:e|s|es|ement)?|ralentis?|doucement|slow(?:ly|er)?|slow[\s-]?motion)\b/i;
+export const sansRalenti = (action: string, histoire: string) =>
+  LENTEUR_VOULUE.test(histoire)
+    ? action
+    : action.replace(/,?\s+in\s+(?:a\s+)?(?:graceful\s+|smooth\s+)?slow[\s-]?motion\b/gi, "").replace(/(^|\s)(?:(?:very\s+)?slowly|gradually|slow[\s-]?motion)(?=[\s,.;!?]|$)/gi, "").replace(/^\s+/, "");
 export const histoireDeCombat = (plans: PlanCree[]) => plans.length > 0 && plans.filter((p) => coupsDe(p.action) > 0).length * 2 >= plans.length;
 const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
 
@@ -501,7 +508,7 @@ export async function planifier(
   }
   if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo)).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
-  if (mise.ltx && parIA) return { plans: reparerCombat(parIA, n), parIA: true };
+  if (mise.ltx && parIA) return { plans: reparerCombat(parIA, n).map((p) => ({ ...p, action: sansRalenti(p.action, histoire) })), parIA: true };
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
   if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
   const { reste, paroles } = parolesDuTexte(histoire);
