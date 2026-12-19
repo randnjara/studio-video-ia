@@ -12,6 +12,9 @@ FIGE_COMBAT = 12
 # Mesuré sur 38 clips d'action et 7 clips calmes (10 % / 1 % de l'image) : clip figé 0,06 / 0,11 ; combat le plus calme
 # 0,57 ; personne qui parle presque immobile 0,12 / 0,41
 FIGE_CALME = 0.2
+# Tout autre sujet : les 0,3 % de l'image qui changent le plus, eau et feuillage effacés. Figés devant une cascade 2 à 4,3
+# (combattants, voiture) ; 13 personnes qui parlent 32 à 68 ; 13 clips d'action (chien, danse, cuisine, jus versé…) 73 à 127
+FIGE_PARTOUT = 12
 COTE = 256
 
 
@@ -67,7 +70,7 @@ def moyennes(video, duree=0.4, par_seconde=15):
     return sortie
 
 
-def deplacement(images):
+def deplacement(images, part=95):
     """Écart habituel entre deux moyennes qui se suivent, caméra retirée. Médiane : le saut du départ ne compte pas."""
     import cv2
 
@@ -78,9 +81,11 @@ def deplacement(images):
             b = cv2.warpAffine(b, m, (320, 180), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
         except cv2.error:
             pass  # images trop différentes pour être calées : c'est que ça bouge
-        ecarts.append(np.percentile(np.abs(a - b)[10:-10, 16:-16], 95) / (a.std() + 1) * 50)
+        ecarts.append(np.percentile(np.abs(a - b)[10:-10, 16:-16], part) / (a.std() + 1) * 50)
     if not ecarts:
         return 99.0
+    if part != 95:
+        return float(np.median(ecarts))
     # Un combat qui part puis garde la pose (deuxième moitié à 15, bons clips 27 et plus) compte aussi comme figé
     return float(min(np.median(ecarts), 0.6 * np.median(ecarts[len(ecarts) // 2 :])))
 
@@ -93,7 +98,9 @@ def fige(video, combat):
         return m < FIGE_COMBAT, m
     g, d = gestes(images_reduites(video))
     print(f"Mouvement : {g:.2f} / {d:.2f}", flush=True)
-    return d < FIGE_CALME, d
+    m = deplacement(moyennes(video), 99.7)
+    print(f"Mouvement du sujet : {m:.1f}", flush=True)
+    return d < FIGE_CALME or m < FIGE_PARTOUT, m
 
 
 if __name__ == "__main__":
