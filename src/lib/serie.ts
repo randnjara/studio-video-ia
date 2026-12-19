@@ -2,6 +2,7 @@
 // de la précédente (prise unique, voir photoDeDepart) ; ici, seul le texte de chaque vidéo est écrit : par l'IA du PC
 // (LM Studio, via la passerelle), sinon par un découpage simple de l'histoire. Testable seul
 // (tests/serie.test.ts).
+import { sangPossible } from "./sang.ts";
 import { demandeUnCombat, parleDeCombat, sansObjets } from "./combat.ts";
 
 type Env = Record<string, string | undefined>;
@@ -54,7 +55,7 @@ const ECRITURE_LTX = [
   "- FIGHTS, first clip: if the photo already shows a kick or a punch in the air, do not write it again: the first sentence finishes it (it passes, the leg comes down), and the other one strikes back at once.",
   "- Fights are FAST: \"at full speed\", \"instantly\", \"snaps\", \"whips back\". Never slow, never slow motion.",
   "- FIGHTS, order inside the strike: the fist or foot moves, it lands, THEN the body reacts. Never describe the reaction or the wound before the contact.",
-  "- Blood, only in a fight and only if the user's text does not refuse it: never in the sentence of the strike, never \"spray\" or \"splatter\" (the model would show it before the hit). One short separate sentence after the reaction, naming the exact place: \"After the hit, a little blood appears under the nose of the man on the left, on his upper lip.\" A strike that is blocked or dodged leaves no blood.",
+  "- Blood, only in a fight and only if the user's text does not refuse it: never in the sentence of the strike, never \"spray\" or \"splatter\" (the model would show it before the hit). One short separate sentence after the reaction, naming the exact place: \"After the hit, a little blood appears under the nose of the man on the left, on his upper lip.\" A strike that is blocked or dodged leaves no blood. Blood behaves as in real life: only from the place that was hit, only a thin line, running DOWN along the skin (nose to upper lip, lip to chin, eyebrow to cheek). A hit on the chest, ribs, stomach, arm or leg draws no blood at all. Never blood that flies, spurts, is spat, hangs in the air, covers the body or colours the water.",
   "- More moves in the user's text than the clips can hold: keep the most important ones in order and leave out the others. When you choose the number of clips, give each exchange or main action its own clip.",
   "- FIGHTS: both people stay on their own side and stay standing, unless the user's text makes one fall; a fall is the only event of its clip.",
   "- The last move leads into the next clip: the next clip starts from that exact position and goes on.",
@@ -436,14 +437,13 @@ export const gestesNets = (action: string) => {
     .join(" ")
     .replace(/\bfollows (?:up )?(?:immediately |instantly |at once )?with (an? )/gi, "throws $1");
   if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;
-  return t
+  return sangPossible(t
     .replace(/,?\s+(?:while|and|then)\s+wip(?:es|ing)\s[^.!?]*/gi, "")
     // Du sang craché devient une tige rouge qui reste accrochée à la bouche (essai du 19/12/2026)
-    .replace(/,?\s+(?:and|then|while)\s+(?:(?:he|she)\s+)?(?:spits?|spitting|coughs?|coughing)\b[^.!?]*\bblood\b[^.!?]*/gi, "")
     .replace(/(^|[.!?]\s+)[^.!?]*\b(?:spits?|coughs?)\b[^.!?]*\bblood\b[^.!?]*[.!?]/gi, (m, d: string) => `${d}A thin line of blood runs from the corner of the mouth.`)
     .split(/(?<=[.!?])\s+/)
     .filter((p, i) => i === 0 || !/\bwip(?:es|ing)\b[^.]*\b(?:mouth|face|nose|lips?|blood|chin)\b/i.test(p))
-    .join(" ");
+    .join(" "));
 };
 export const histoireDeCombat = (plans: PlanCree[]) => plans.length > 0 && plans.filter((p) => coupsDe(p.action) > 0).length * 2 >= plans.length;
 const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
