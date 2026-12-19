@@ -188,7 +188,7 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
     if (e < ecart) [meilleure, ecart, defauts] = [chemin, e, vu?.defauts ?? []];
   }
   // Mieux vaut une partie à revoir que des vidéos avec la mauvaise personne ou la mauvaise tenue
-  if (defauts.some((d) => !/(?:chaussures|cadrage|état)$/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
+  if (defauts.some((d) => !/(?:chaussures|cadrage|caché|état)$/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
   // Lieu sans photo : la première image, vidée de ses personnes, devient sa référence pour les scènes suivantes
   if (!photoLieu && cle) {
     let lieu = meilleure;

@@ -232,7 +232,7 @@ export function etatVisible(etat: string): string {
 
 // Place et posture de chacun à la première seconde, demandées à l'IA texte (le scénario est souvent en malgache)
 export const consignePose = (p: Pick<Partie, "texte" | "presents">) =>
-  `${p.texte.slice(0, 1500)}\n\nPeople who must ALL be visible in the first frame, from left to right: ${p.presents.map((x) => x.nom).join(", ")}.\nIn ONE English sentence of at most 40 words, say the posture and position of each of them at the very FIRST second of this scene, before anything happens (standing, sitting on what, kneeling, what they hold). Use their names. Never mention clothes, hair, injuries or feelings.`;
+  `${p.texte.slice(0, 1500)}\n\nPeople who must ALL be visible in the first frame, from left to right: ${p.presents.map((x) => x.nom).join(", ")}.\nIn ONE English sentence of at most 40 words, say the posture and position of each of them at the very FIRST second of this scene, before anything happens (standing, sitting on what, kneeling, what they hold). Use their names. An object belongs only to the person the scene gives it to; nobody's face or mouth is covered. Never mention clothes, hair, injuries or feelings.`;
 
 export function consigneImage(
   p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">,
@@ -267,7 +267,7 @@ export function consigneImage(
     // Essai du 19/12/2026 : la femme en robe jaune portait la chemise et le pantalon de l'homme d'à côté
     n > 1 ? "Each person keeps their OWN outfit and hairstyle: never give one person's clothes, shoes or hair to another, never dress two people alike." : "",
     n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit. The feet and shoes of everyone are inside the frame." : "",
-    n ? `Opening moment: ${pose || "everyone stands naturally, as at the start of the scene."} This is about posture and position only, never about clothes.` : "",
+    n ? `Opening moment: ${pose || "everyone stands naturally, as at the start of the scene."} This is about posture and position only, never about clothes. Every face is fully visible from forehead to chin, turned towards the camera or three-quarter: no hand, cloth or object covers a face or a mouth.` : "",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers.",
     avecPhoto.length ? "Keep every face exactly as in its reference photo: do not beautify, rejuvenate or mix the faces." : "",
   ]
@@ -284,9 +284,9 @@ export function consigneControle(p: Pick<Partie, "presents">, personnages: Perso
   return [
     "Look at this film still and compare it with what was asked.",
     qui.length ? `Expected people:\n${qui.join("\n")}` : "",
-    'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false, "feet": true or false, "state": true or false}]}',
+    'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false, "feet": true or false, "face": true or false, "state": true or false}]}',
     "true means the same garment type and colour, the same hairstyle, the same kind of shoes; small differences of light are fine; true when that part is hidden.",
-    '"feet" is true only when the feet or shoes of this person are inside the frame. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin; true when there is no allowed change.',
+    '"feet" is true only when the feet or shoes of this person are inside the frame. "face" is false when a hand, a cloth or an object hides part of the face, or when the person is seen from behind. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin; true when there is no allowed change.',
   ]
     .filter(Boolean)
     .join("\n");
@@ -298,6 +298,6 @@ export function ecartImage(reponse: string | null, attendus: number): { ecart: n
   if (!reponse || n === undefined) return null;
   const defauts: string[] = Number(n) === attendus ? [] : [`${n} personne(s) au lieu de ${attendus}`];
   for (const m of reponse.matchAll(/\{[^{}]*"name"\s*:\s*"([^"]*)"[^{}]*\}/g))
-    for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"], ["feet", "cadrage"], ["state", "blessure ou état"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
+    for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"], ["feet", "cadrage"], ["face", "visage caché"], ["state", "blessure ou état"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
   return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
 }
