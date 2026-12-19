@@ -215,6 +215,9 @@ def meler_voix(chemin, voix_wav, dossier):
 # d'origine rappelée (RAPPELS : sa force à chaque essai) tient visages et vêtements, mais LTX peut recopier sa pose et ne plus
 # bouger (19/12/2026 : coup de pied sur la photo et dans l'action ; sans rappel, le même clip bouge). Le premier essai ne change pas.
 RAPPELS = (1.0, 0.5, 0.0)
+# Ajouté seulement quand le premier essai s'est figé
+RELANCE = " Nobody holds a pose: after the hit, the arm or the leg comes back at once, and they keep fighting at close range, within arm's reach of each other, until the end."
+ARRETE = 4  # sous ce score, même le meilleur essai est une image fixe
 
 
 def clip_fige(video, combat):
@@ -224,7 +227,7 @@ def clip_fige(video, combat):
         return fige(video, combat)
     except Exception as e:
         print(f"Mouvement non mesuré : {e}", flush=True)
-        return False
+        return False, 99.0
 
 
 def generer(entree):
@@ -256,6 +259,7 @@ def generer(entree):
         photo.save(depart, quality=95)
         forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
         essais = len(forces) if vitesse > 1 else 2  # plan calme : deux essais, comme avant
+        gardes = []
         for essai, force in enumerate(forces[:essais]):
             # Image posée juste avant le plan : LTX la regarde tout du long sans l'afficher
             rappelee = ["--image", rappel, "-1", str(force), "guide"] if rappel and force > 0 else []
@@ -270,7 +274,7 @@ def generer(entree):
                 "--height", str(hauteur), "--width", str(largeur),
                 "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
                 "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
-                "--prompt", str(entree["prompt"])[:4000],
+                "--prompt", str(entree["prompt"])[:4000] + (RELANCE if essai and vitesse > 1 else ""),
                 "--output-path", sortie,
             ] + lora_args()
             journal = []
@@ -291,14 +295,19 @@ def generer(entree):
                 return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
             if vitesse > 1:
                 sortie = accelerer(sortie, vitesse, dossier)
-            if not clip_fige(sortie, vitesse > 1):
+            immobile, score = clip_fige(sortie, vitesse > 1)
+            if not immobile:
                 break
+            gardes.append((score, sortie))
             print(f"Clip figé (essai {essai + 1} sur {essais})", flush=True)
             if essai + 1 < essais:
                 signaler("calcul", None, "personne ne bouge : vidéo refaite toute seule", forcer=True)
         else:
-            # Combat figé à chaque essai : mieux vaut un échec clair qu'un plan raté, et la suite qui partirait de lui
+            # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
             if vitesse > 1:
+                meilleur, sortie = max(gardes)
+                print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
+            if vitesse > 1 and meilleur < ARRETE:
                 return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
         if entree.get("voix_url"):
             try:
