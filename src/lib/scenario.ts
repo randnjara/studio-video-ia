@@ -223,11 +223,23 @@ export function contexteDePartie(p: Pick<Partie, "lieu" | "decor" | "moment" | "
 }
 
 // Image de départ d'une partie, faite avec les photos d'origine : personnages (2 par passe), puis lieu
-// Essai du 20/12/2026 : « Wound on the forehead » donnait des traits gravés sur la peau, comme un tatouage
-export function etatVisible(etat: string): string {
-  return /\b(?:wound\w*|cuts?|injur\w+|bleed\w*|blood\w*|scratch\w*|graz\w+|bruis\w+)\b/i.test(etat)
-    ? `${etat.trim().replace(/[.\s]+$/, "")} (one small real injury of broken skin, about two centimetres long, slightly swollen, with a little dark red dried blood, as after a real fall; never a drawing, a pattern, engraved lines or a tattoo; the rest of the skin is clean)`
-    : etat;
+// Blessures à part : demandées avec tout le reste, elles donnaient des traits gravés puis un visage couvert de sang (essais du
+// 20/12/2026). L'image est faite sans elles, contrôlée, et elles sont ajoutées seules, en dernier.
+export const estBlessure = (etat: string) => /\b(?:wound\w*|cuts?|injur\w+|bleed\w*|blood\w*|scratch\w*|graz\w+|bruis\w+)\b/i.test(etat);
+export const sansBlessures = <T extends Pick<Partie, "presents">>(p: T): T => ({ ...p, presents: p.presents.map((x) => (estBlessure(x.etat) ? { ...x, etat: "" } : x)) });
+
+export function consigneBlessures(p: Pick<Partie, "presents">, personnages: Personnage[]): string {
+  const n = p.presents.length;
+  const qui = p.presents.flatMap((x, i) => {
+    if (!estBlessure(x.etat)) return [];
+    const genre = personnages.find((y) => y.nom === x.nom)?.genre === "femme" ? "woman" : "man";
+    return [`the ${genre}${n === 1 ? "" : n === 2 ? (i ? " on the right" : " on the left") : ` in position ${i + 1} from the left`}: ${x.etat.trim().replace(/[.\s]+$/, "")}`];
+  });
+  return [
+    `Edit image 1 with one tiny change only: ${qui.join("; ")}.`,
+    "Unless the description says it is serious, it is one small shallow cut about two centimetres long, with a thin line of dark dried blood, on otherwise clean skin: no blood running down, nothing on the rest of the face, not a drawing, not engraved lines, not a tattoo.",
+    "Everything else stays exactly identical to image 1: faces, expressions, hair, clothes, shoes, posture, number of people, place, light and framing.",
+  ].join("\n");
 }
 
 // Place et posture de chacun à la première seconde, demandées à l'IA texte (le scénario est souvent en malgache)
@@ -253,7 +265,7 @@ export function consigneImage(
         ? `${x.nom}${place}: the person already in image ${base!.image}, completely unchanged`
         : photo
           ? `${x.nom}${place}: the ${f?.genre === "femme" ? "woman" : "man"} of image ${photo.image} and of no other image: the face, hairstyle, body, clothes and shoes of image ${photo.image}${f?.description ? ` (${f.description})` : ""}`
-          : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${etatVisible(x.etat)}` : "")
+          : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${x.etat}` : "")
     );
   });
   const n = p.presents.length;
@@ -286,7 +298,7 @@ export function consigneControle(p: Pick<Partie, "presents">, personnages: Perso
     qui.length ? `Expected people:\n${qui.join("\n")}` : "",
     'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false, "feet": true or false, "face": true or false, "state": true or false}]}',
     "true means the same garment type and colour, the same hairstyle, the same kind of shoes; small differences of light are fine; true when that part is hidden.",
-    '"feet" is true only when the feet or shoes of this person are inside the frame. "face" is false when a hand, a cloth or an object hides part of the face, or when the person is seen from behind. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin; true when there is no allowed change.',
+    '"feet" is true only when the feet or shoes of this person are inside the frame. "face" is false when a hand, a cloth or an object hides part of the face, or when the person is seen from behind. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin, or covers much more skin than described; true when there is no allowed change.',
   ]
     .filter(Boolean)
     .join("\n");

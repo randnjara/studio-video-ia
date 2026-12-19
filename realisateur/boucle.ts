@@ -12,7 +12,7 @@ import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, sansBlessures } from "@/lib/scenario";
 import { decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -143,7 +143,8 @@ async function controler(p: LignePartie, personnages: Personnage[], chemin: stri
   return ecartImage(r, p.presents.length);
 }
 
-async function imageDeDepart(film: Film, p: LignePartie, format: string): Promise<string> {
+async function imageDeDepart(film: Film, voulue: LignePartie, format: string): Promise<string> {
+  const p = sansBlessures(voulue);
   const refs = await refsDe(film.project_id);
   const personnages = film.fiches.personnages ?? [];
   const photoDe = (nom: string) => refs.find((r) => r.genre === "personnage" && memeNom(r.nom) === memeNom(nom))?.image_path;
@@ -199,7 +200,19 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
     film.fiches.images_lieux = { ...film.fiches.images_lieux, [cle]: lieu };
     await majFilm(film, { fiches: film.fiches });
   }
-  return meilleure;
+  if (!voulue.presents.some((x) => estBlessure(x.etat))) return meilleure;
+  // Les blessures, seules, sur l'image déjà juste ; trois essais, le meilleur est gardé
+  let blessee = "";
+  let mieux = Infinity;
+  for (let essai = 0; essai < 3 && mieux > 0; essai++) {
+    const chemin = `${film.project_id}/photos/partie-${p.id.slice(0, 8)}-${Date.now()}-b.jpg`;
+    await faireImage(consigneBlessures(voulue, personnages), [meilleure], format, chemin);
+    const vu = await controler(voulue, personnages, chemin);
+    if (vu?.defauts.length) noter(`Blessure de « ${p.titre} », essai ${essai + 1} : ${vu.defauts.join(", ")}`);
+    const e = vu?.ecart ?? 0.5;
+    if (e < mieux) [blessee, mieux] = [chemin, e];
+  }
+  return mieux <= ecart + 1 ? blessee : meilleure;
 }
 
 // ------------------------------------------------------------------ 3. une partie : image, écriture, vidéos
