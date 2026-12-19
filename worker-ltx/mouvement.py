@@ -79,18 +79,21 @@ def deplacement(images):
         except cv2.error:
             pass  # images trop différentes pour être calées : c'est que ça bouge
         ecarts.append(np.percentile(np.abs(a - b)[10:-10, 16:-16], 95) / (a.std() + 1) * 50)
-    return float(np.median(ecarts)) if ecarts else 99.0
+    if not ecarts:
+        return 99.0
+    # Un combat qui part puis garde la pose (deuxième moitié à 15, bons clips 27 et plus) compte aussi comme figé
+    return float(min(np.median(ecarts), 0.6 * np.median(ecarts[len(ecarts) // 2 :])))
 
 
 def fige(video, combat):
-    """Vrai si personne ne bouge. Combat : gestes amples attendus ; sinon un petit geste (bouche, main) suffit."""
+    """(figé, score) : personne ne bouge. Combat : gestes amples attendus ; sinon un petit geste (bouche, main) suffit."""
     if combat:
         m = deplacement(moyennes(video))
         print(f"Mouvement des corps : {m:.1f}", flush=True)
-        return m < FIGE_COMBAT
+        return m < FIGE_COMBAT, m
     g, d = gestes(images_reduites(video))
     print(f"Mouvement : {g:.2f} / {d:.2f}", flush=True)
-    return d < FIGE_CALME
+    return d < FIGE_CALME, d
 
 
 if __name__ == "__main__":

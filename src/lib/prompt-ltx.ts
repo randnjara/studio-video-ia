@@ -35,6 +35,9 @@ function sangApres(t: string): string {
 
 const CAMERA_QUI_BOUGE = /[,.]*\s*(?:handheld tracking camera following the action|slow camera push-in)\s*(?=[.,]|$)/gi;
 
+// « une explosion d'eau qui fige les gouttes en l'air » : LTX arrête tout le combat (plan 10 du 19/12/2026)
+const FIGE = /(?:\s*,\s*|\s+)(?:(?:and|that|which|while|as if|almost|seemingly)\s+)+(?:is\s+|are\s+)?(?:freez(?:e|es|ing)|frozen|suspend(?:s|ed|ing)|hang(?:s|ing)? in (?:the )?(?:mid-?)?air)\b[^.,;!?]*|,\s*(?:freezing|frozen|suspended)\b[^.,;!?]*/gi;
+
 const CAMERA = "The camera stays wide and still, showing the whole bodies.";
 export const LTX_MAX = 1200;
 // Sans consigne de son, LTX met une musique de tambours sur les combats et les coups ne s'entendent pas (18/12/2026).
@@ -47,7 +50,7 @@ export function promptLtx(action: string, personnages = ""): string {
   for (const r of REGLES) t = t.replace(r, " ");
   if (estCombat(t) || /\bcamera stays\b/i.test(t)) t = t.replace(CAMERA_QUI_BOUGE, "");
   t = t.replace(MISE_EN_PAGE, " ").replace(/\s+/g, " ").replace(/\s+([.,;])/g, "$1").replace(/\.{2,}/g, ".").trim();
-  if (estCombat(t)) t = sangApres(t);
+  if (estCombat(t)) t = sangApres(t.replace(FIGE, ""));
   if (t.length > LTX_MAX) {
     const coupe = t.slice(0, LTX_MAX);
     const fin = Math.max(coupe.lastIndexOf(". "), coupe.lastIndexOf("! "));

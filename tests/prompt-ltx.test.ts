@@ -48,4 +48,7 @@ vrai(vitesseLtx(foot, 5) === 1 && !promptLtx(foot).includes("smack") && coupsDe(
 vrai(vitesseLtx("The man retracts his kicking leg from mid-air.", 5) === 3 && vitesseLtx("He kicks the man on the left in the chest.", 5) === 3 && coupsDe("He kicks the man on the left.") === 1, "vrai coup : combat");
 vrai(["He follows up with an elbow strike to the face.", "He throws a quick jab that lands on the guard.", "A knee strike hits his ribs."].every((x) => vitesseLtx(x, 5) === 3), "jab, coude, genou : combat");
 vrai(vitesseLtx("She leans her elbow on the table and strikes a match.", 5) === 1, "coude posé : pas un combat");
+const gele = promptLtx("The high kick crosses the punch, causing a massive water explosion that freezes blood and droplets in the air. He steps back.");
+vrai(!/freez|droplets/.test(gele) && gele.includes("a massive water explosion. He steps back."), "combat : rien ne fige l'image");
+vrai(promptLtx("The lake is calm, frozen under the snow.").includes("frozen under the snow"), "hors combat : texte gardé");
 console.log("prompt-ltx : OK");
