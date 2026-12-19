@@ -1,7 +1,7 @@
 // Prompt court de LTX : l'action seule, sans les règles du studio. Lancer : npm run test:lipsync
 import { detecterGenre, GENRES } from "../src/lib/genres.ts";
 import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
-import { parleDeCombat } from "../src/lib/combat.ts";
+import { demandeUnCombat, parleDeCombat } from "../src/lib/combat.ts";
 import { appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
@@ -90,4 +90,5 @@ for (const t of ["Milomano ilay vehivavy", "Mandaka baolina ny ankizy", "Les pom
 for (const t of ["Miady ny lehilahy roa", "Mandaka ny lehilahy ankavanana", "Les deux hommes se battent", "Two boxers fight in the ring."]) vrai(parleDeCombat(t), `histoire de combat : ${t}`);
 vrai(!/FIGHTS|Blood/.test(consigneSerie(1, 5, [], { ltx: true, combat: false }).systeme) && /FIGHTS/.test(consigneSerie(1, 5, [], { ltx: true }).systeme), "règles de combat seulement pour un combat");
 vrai(!promptLtx("The man repairs the bike. The background of the workshop remains static. The camera stays still.").includes("static"), "décor figé retiré");
+vrai(demandeUnCombat("Miady ny lehilahy roa") && demandeUnCombat("Two men fight.") && !demandeUnCombat("Le boxeur lace ses chaussures") && !demandeUnCombat("Les pompiers combattent le feu"), "combat demandé");
 console.log("prompt-ltx : OK");
