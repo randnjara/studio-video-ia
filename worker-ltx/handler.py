@@ -129,13 +129,13 @@ def son_du_combat(chemin, vitesse, dossier):
         return None
 
 
-def accelerer(chemin, vitesse, dossier):
-    """Combat : LTX fait des gestes trop lents. Le clip est généré plus long puis joué plus vite, toutes les
+def accelerer(chemin, vitesse, dossier, combat=True):
+    """LTX fait les grands gestes au ralenti (un saut de chien : 1,4 s en l'air au lieu de 0,5). Le clip est généré plus long puis joué plus vite, toutes les
     images gardées (x3 : 72 images/s) ; la finition en tire 30 images/s régulières. Un échec rend le clip tel quel."""
     sortie = os.path.join(dossier, "rapide.mp4")
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
-    refait = son_du_combat(chemin, vitesse, dossier)
+    refait = son_du_combat(chemin, vitesse, dossier) if combat else None
     try:
         import imageio_ffmpeg
 
@@ -240,6 +240,7 @@ def generer(entree):
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["1080p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
     vitesse = max(1.0, min(3.0, float(entree.get("vitesse") or 1)))
+    combat = bool(entree.get("combat", vitesse > 1))  # un chien qui court est joué plus vite sans être un combat
     n = nombre_images(float(entree.get("duration") or 5) * vitesse)
     signaler("demarrage", None, f"LTX-2.3 : {n} images {largeur}x{hauteur}", forcer=True)
     with tempfile.TemporaryDirectory() as dossier:
@@ -260,7 +261,7 @@ def generer(entree):
                 print(f"Photo d'origine non rappelée : {e}", flush=True)
         photo.save(depart, quality=95)
         forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
-        essais = len(forces) if vitesse > 1 else 2  # plan calme : deux essais, comme avant
+        essais = len(forces) if combat else 2  # plan calme : deux essais, comme avant
         gardes = []
         for essai, force in enumerate(forces[:essais]):
             # Image posée juste avant le plan : LTX la regarde tout du long sans l'afficher
@@ -276,7 +277,7 @@ def generer(entree):
                 "--height", str(hauteur), "--width", str(largeur),
                 "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
                 "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
-                "--prompt", str(entree["prompt"])[:4000] + ((RELANCE if vitesse > 1 else RELANCE_CALME) if essai else ""),
+                "--prompt", str(entree["prompt"])[:4000] + ((RELANCE if combat else RELANCE_CALME) if essai else ""),
                 "--output-path", sortie,
             ] + lora_args()
             journal = []
@@ -296,8 +297,8 @@ def generer(entree):
                     return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
                 return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
             if vitesse > 1:
-                sortie = accelerer(sortie, vitesse, dossier)
-            immobile, score = clip_fige(sortie, vitesse > 1)
+                sortie = accelerer(sortie, vitesse, dossier, combat)
+            immobile, score = clip_fige(sortie, combat)
             if not immobile:
                 break
             gardes.append((score, sortie))
@@ -308,7 +309,7 @@ def generer(entree):
             # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
             meilleur, sortie = max(gardes)
             print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
-            if vitesse > 1 and meilleur < ARRETE:
+            if combat and meilleur < ARRETE:
                 return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
         if entree.get("voix_url"):
             try:

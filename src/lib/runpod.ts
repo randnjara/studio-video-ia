@@ -1,3 +1,4 @@
+import { estCombat } from "@/lib/combat";
 import { vitesseLtx } from "@/lib/prompt-ltx";
 import { mouvementFort } from "@/lib/risques";
 import "server-only";
@@ -417,7 +418,7 @@ export async function lancerGeneration(p: {
           ...(p.moteur === "ltx-720" && p.ancreUrl && p.garderPersonnes ? { garder_personnes: true } : {}),
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
           ...(p.moteur === "ltx-720" && vitesseLtx(p.prompt, p.duree, Boolean(p.audioUrl)) > 1
-            ? { vitesse: vitesseLtx(p.prompt, p.duree, Boolean(p.audioUrl)) }
+            ? { vitesse: vitesseLtx(p.prompt, p.duree, Boolean(p.audioUrl)), combat: estCombat(p.prompt) }
             : {}),
           // LTX : voix du studio (paroles du plan) mêlée au son du clip
           ...(p.moteur === "ltx-720" && p.audioUrl ? { voix_url: p.audioUrl } : {}),
