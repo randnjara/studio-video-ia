@@ -1,6 +1,6 @@
 """Film fini : les vidéos d'une création mises bout à bout en UN fichier, avec leurs voix, sur ce PC (gratuit).
 
-Chaque morceau est ramené au même format (taille du film, autant d'images/s que la vidéo la plus fluide, son stéréo 48 kHz ; silence pour une vidéo
+Chaque morceau est ramené au même format (taille du film, 30 images/s, son stéréo 48 kHz ; silence pour une vidéo
 muette), puis tout est enchaîné sans coupure ni décalage, le son mis au niveau des plateformes (-16 LUFS). Une
 musique de fond facultative passe sous les voix et baisse d'elle-même quand quelqu'un parle.
 
@@ -15,8 +15,7 @@ import sys
 import tempfile
 import urllib.request
 
-IMAGES_S = 25  # au moins ; les vidéos finies (48 ou 60 images/s) gardent leur fluidité
-IMAGES_S_MAX = 60
+IMAGES_S = 30  # toujours (choix de l'utilisateur, 19/12/2026) : les vidéos finies sont déjà à 30 images/s
 TAUX = 48000
 
 
@@ -37,16 +36,6 @@ def decrire(fichier):
         raise ValueError(f"vidéo illisible : {os.path.basename(fichier)}")
     duree = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
     return duree, bool(re.search(r"Stream #\S+.*Audio:", sortie))
-
-
-def cadence(fichiers):
-    """Images/s du film : celles de la vidéo la plus fluide (ramené à 25, un combat à 60 images/s saccadait)."""
-    lues = [IMAGES_S]
-    for f in fichiers:
-        sortie = subprocess.run([ffmpeg(), "-hide_banner", "-i", f], capture_output=True, text=True, errors="replace").stderr
-        m = re.search(r"Video:.*?([\d.]+) fps", sortie)
-        lues.append(float(m[1]) if m else IMAGES_S)
-    return min(IMAGES_S_MAX, round(max(lues)))
 
 
 def commande(morceaux, sortie, largeur, hauteur, musique=None, images_s=IMAGES_S):
@@ -94,7 +83,7 @@ def assembler(fichiers, sortie, largeur=1280, hauteur=720, musique=None):
     morceaux = [(f, *decrire(f)) for f in fichiers]
     if callable(musique):
         musique = musique(sum(d for _, d, _ in morceaux), os.path.dirname(sortie))
-    args, total = commande(morceaux, sortie, largeur, hauteur, musique, cadence(fichiers))
+    args, total = commande(morceaux, sortie, largeur, hauteur, musique)
     r = subprocess.run(args, capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg : {r.stderr.strip()[-400:]}")
