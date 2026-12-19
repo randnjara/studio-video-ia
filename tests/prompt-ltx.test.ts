@@ -2,7 +2,7 @@
 import { detecterGenre, GENRES } from "../src/lib/genres.ts";
 import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
 import { demandeUnCombat, parleDeCombat } from "../src/lib/combat.ts";
-import { sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
+import { gestesNets, sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -96,4 +96,12 @@ for (const [t, v] of [["The dog runs along the sand and jumps over a wave.", 2],
   vrai(vitesseLtx(t, 5) === v, `vitesse ${v} attendue : ${t} (${vitesseLtx(t, 5)})`);
 vrai(vitesseLtx("She runs.", 5, true) === 1 && vitesseLtx("She runs.", 8) === 1, "voix ou clip long : vitesse d'origine");
 vrai(sansRalenti("The cat slowly walks, gradually turning.", "Mandeha ny saka") === "The cat walks, turning." && sansRalenti("The cat slowly walks.", "Mandeha moramora ny saka").includes("slowly"), "ralenti seulement s'il est demandé");
+// Film du 19/12/2026 : jambe qui change pendant un demi-tour, bras mélangés
+const net3 = gestesNets("The man on the left charges forward and spins to deliver a back kick. His heel lands hard on the ribs.");
+vrai(!/spins|back kick/.test(net3) && /back leg/.test(net3) && /lands hard/.test(net3), `coup de pied sans demi-tour : ${net3}`);
+const net4 = gestesNets("The elbow lands hard on the face of the man on the right. The lip splits. He spits blood into the water while wiping his mouth with his forearm. He steps back.");
+vrai(!/wip/.test(net4) && /steps back/.test(net4), `celui qui est frappé ne s'essuie pas : ${net4}`);
+const net5 = gestesNets("The man on the right in orange shorts throws a jab-cross combo at full speed. The man on the left in black trousers dodges the first punch but the second lands hard on his nose. His head snaps back.");
+vrai(net5 === "The man on the right in orange shorts throws one fast straight punch at full speed. The fist lands hard on the nose of the man on the left in black trousers. His head snaps back.", `un seul coup : ${net5}`);
+vrai(gestesNets("The girl wipes her face with a towel.").includes("wipes"), "hors coup : le geste reste");
 console.log("prompt-ltx : OK");

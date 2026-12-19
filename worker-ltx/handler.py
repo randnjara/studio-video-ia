@@ -13,6 +13,7 @@ Poids dans le volume des modèles : /hf/ltx-2.3 (modèle distillé 22B, encodeur
 """
 
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -131,7 +132,8 @@ def son_du_combat(chemin, vitesse, dossier):
 
 def accelerer(chemin, vitesse, dossier, combat=True):
     """LTX fait les grands gestes au ralenti (un saut de chien : 1,4 s en l'air au lieu de 0,5). Le clip
-    est généré plus long puis joué plus vite, toutes les images gardées (x3 : 72 images/s) ; la finition en tire 30 images/s régulières. Un échec rend le clip tel quel."""
+    est généré plus long puis joué plus vite, toutes les images gardées (x3 : 72 images/s) ; la finition en tire
+    30 images/s régulières. Un échec rend le clip tel quel."""
     sortie = os.path.join(dossier, "rapide.mp4")
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
@@ -151,6 +153,38 @@ def accelerer(chemin, vitesse, dossier, combat=True):
     except Exception as e:
         print(f"Clip non accéléré : {e}", flush=True)
     return chemin
+
+
+SORTIE_VOULUE = re.compile(r"\b(?:leaves?|exits?|disappears?|vanish\w*|out of (?:the )?(?:frame|picture|view|sight)|walks? (?:away|off|out)|runs? (?:away|off|out)|drives? (?:away|off)|dives? (?:in|under)\w*|underwater|hides?)\b", re.I)
+
+
+def garder_visibles(chemin, prompt, dossier):
+    """(clip, vrai si quelqu'un manque trop tôt). Une personne cachée dans les dernières images : la fin est coupée avant."""
+    if SORTIE_VOULUE.search(prompt):
+        return chemin, False
+    try:
+        from personnes import PART_GARDEE, perdue
+
+        coupe, duree = perdue(chemin)
+        if coupe is None:
+            return chemin, False
+        if coupe < PART_GARDEE * duree:
+            print(f"Quelqu'un disparaît dès {coupe:.2f} s", flush=True)
+            return chemin, True
+        import imageio_ffmpeg
+
+        sortie = chemin[:-4] + "-visible.mp4"
+        r = subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", chemin, "-t", f"{coupe:.3f}", "-af", f"afade=t=out:st={max(0, coupe - 0.08):.3f}:d=0.08",
+             "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
+            capture_output=True, text=True, timeout=300)
+        if r.returncode == 0 and os.path.getsize(sortie) > 0:
+            print(f"Fin coupée à {coupe:.2f} s : quelqu'un n'était plus visible", flush=True)
+            return sortie, False
+        print(f"Fin non coupée : {r.stderr[-200:]}", flush=True)
+    except Exception as e:
+        print(f"Personnes non comptées : {e}", flush=True)
+    return chemin, False
 
 
 def meler_voix(chemin, voix_wav, dossier):
@@ -299,15 +333,19 @@ def generer(entree):
             if vitesse > 1:
                 sortie = accelerer(sortie, vitesse, dossier, combat)
             immobile, score = clip_fige(sortie, combat)
-            if not immobile:
+            manque = False
+            # Une voix est posée sur toute la durée : le clip n'est pas raccourci
+            if not immobile and not entree.get("voix_url"):
+                sortie, manque = garder_visibles(sortie, str(entree["prompt"]), dossier)
+            if not immobile and not manque:
                 break
-            gardes.append((score, sortie))
-            print(f"Clip figé (essai {essai + 1} sur {essais})", flush=True)
+            gardes.append((not immobile, score, sortie))
+            print(f"Clip {'figé' if immobile else 'où quelqu un disparaît'} (essai {essai + 1} sur {essais})", flush=True)
             if essai + 1 < essais:
-                signaler("calcul", None, "personne ne bouge : vidéo refaite toute seule", forcer=True)
+                signaler("calcul", None, f"{'personne ne bouge' if immobile else 'quelqu un disparaît'} : vidéo refaite toute seule", forcer=True)
         else:
             # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
-            meilleur, sortie = max(gardes)
+            _, meilleur, sortie = max(gardes)
             print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
             if combat and meilleur < ARRETE:
                 return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}

@@ -36,13 +36,17 @@ export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?
 const ECRITURE_LTX = [
   "HOW TO WRITE each \"action\" (these rules win over any other rule above):",
   "- 50 to 90 words of plain English in the present tense, events in chronological order. SHORT sentences, one event per sentence, each one starting with the full name of who does it. Never \"he\", \"his opponent\" or \"who\" when two people are visible. Never timecodes, lists or markdown.",
-  "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, with its colours and pattern (pattern to follow: \"the <man|woman|girl…> on the <left|right>, in <colour> <garment>\"; no side when the person is alone). When the user's text itself describes the clothes or their colour, the user's words win over the description of the photo. Write the name in full at least twice in every clip and the same in every clip.",
+  "- Name each person by side and by ONE main garment (trousers, shorts, dress, shirt; never the shoes) EXACTLY as the photo shows it, the main colour of the cloth first, then its pattern (\"black shorts with orange side stripes\", never \"orange striped shorts\" when the cloth is black). When the user's words give only a part of it (the stripes), write the full garment as the photo shows it (pattern to follow: \"the <man|woman|girl…> on the <left|right>, in <colour> <garment>\"; no side when the person is alone). When the user's text itself describes the clothes or their colour, the user's words win over the description of the photo. Write the name in full at least twice in every clip and the same in every clip.",
   "- The story can be about anything: people, children, animals, a product, a vehicle, food, a landscape. An animal or a thing is named by what it is and its colour. Take everything from THIS photo and THIS story; the examples in these rules are only examples, never copy their words, people, place or moves when the story does not have them.",
   "- The user's text may be a long brief with headings, numbered steps and rules: film ONLY its events, in their order. Rules, descriptions and quality demands are never written as an action. When the text leaves a choice (\"blocks or dodges\"), choose ONE. A vague line (\"they continue exchanging punches\") becomes precise moves.",
   "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo).",
   "- Not a fight: ONE main action per clip (two small ones at most), continuous from the first to the last sentence, with its natural result: which hand or part moves, what it touches, what changes. Nothing aggressive, nothing the story does not ask for.",
-  "- FIGHTS: then ONE exchange only: one attack (two at most) and its visible result. Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a third strike turns everything into a blur.",
-  "- FIGHTS, the most important rule: in EVERY clip one strike LANDS on the body or the face and its effect is seen (\"the fist lands on the jaw\", \"the head whips back\", \"the man stumbles two steps back\"). When a strike is blocked or dodged, the counter-attack comes in the same clip and LANDS. A fight where everything is blocked or dodged looks like two people posing. The attacker changes from clip to clip. Only if the user's text says that nobody is hit, or that a given strike is blocked and nothing follows, do you obey the text instead.",
+  "- FIGHTS: then ONE exchange only: ONE single strike and its visible result. A combo, or a first punch that is dodged and a second that lands, is written as the one strike that lands (the missed arm would stay stretched behind the neck and go through the body). Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a second strike turns everything into a blur.",
+  "- Arms and legs, any subject: one arm or one leg makes a whole move, the same one from its start to its end. Two people's arms never cross or tangle, unless the story makes them hold each other. Water, dust, smoke or a splash stays low and never hides anyone: everybody in the first image is still clearly seen in the last one.",
+  "- FIGHTS, kicks: say once which leg (\"his back leg\"); that same leg leaves the ground, lands and comes down. The body never spins around: a spinning kick or a back kick of the text is written as a strong side kick with the back leg.",
+  "- FIGHTS, distance: before the strike the two people are one arm's length apart; if the previous clip ended with the bodies touching, the first sentence makes one of them step back. The fist or foot comes from the front, stops ON the skin and comes straight back the way it came: never past the head, behind the neck, around or through the body.",
+  "- FIGHTS: after the contact the arm or leg comes back and one step separates the two bodies. The person who is hit never wipes or touches their own face in that clip, and spits nothing.",
+  "- FIGHTS, the most important rule: in EVERY clip one strike LANDS on the body or the face and its effect is seen (\"the fist lands on the jaw\", \"the head whips back\", \"the man stumbles two steps back\"). When a strike of the text is blocked or dodged, leave it out and write the counter-attack that LANDS. A fight where everything is blocked or dodged looks like two people posing. The attacker changes from clip to clip. Only if the user's text says that nobody is hit, or that a given strike is blocked and nothing follows, do you obey the text instead.",
   "- FIGHTS: a step of the story with no strike that lands (a leg coming down, a step back, a guard, a block, a dodge, a recovery) is NEVER a clip of its own: it is the first sentence of the clip where the next strike lands. This is true for the very first clip too. Only the last clip may show the end of the fight without a strike.",
   "- FIGHTS: except in the last clip, the last event keeps the fight alive: the two fighters are turned to each other, eyes on each other, one of them already moving in for the next strike. They never stop, never walk away, never turn to the camera.",
   "- Every clip is different: never the same strike by the same person on the same place as in an earlier clip. When you choose the number of clips, stop when the story is told: 4 to 6 clips for a fight, unless the text holds more distinct strikes. The last clip ALWAYS shows the ending the text gives (who wins, who falls or kneels, how it stops): leave out a middle strike rather than the ending. When the text gives no ending, do not invent a winner: the last clip is one more exchange with a strike that lands, and both stay on their feet.",
@@ -260,7 +264,7 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
 export async function decrireApparence(imageUrl: string, env: Env = process.env, avecLieu = true): Promise<string | null> {
   const r = await texteLocal(
     "You describe a photo for a video model. Plain English, no lists, no other text.",
-    `Describe exactly what each person wears, from head to feet (colours, type of garment, length: shorts or long trousers, shoes, accessories), and their hair, in one short sentence per person. If the photo has an animal, a vehicle, a product or another main thing, one short sentence for each: what it is, its colour, where it is and which way it faces. Never say that something is absent.${avecLieu ? " Then one short sentence describing the place." : " Do not describe the place or the background."}`,
+    `Describe exactly what each person wears, from head to feet (colours, the main colour of the cloth first, then the colour and place of any stripes or print; type of garment, length: shorts or long trousers, shoes, accessories), and their hair, in one short sentence per person. If the photo has an animal, a vehicle, a product or another main thing, one short sentence for each: what it is, its colour, where it is and which way it faces. Never say that something is absent.${avecLieu ? " Then one short sentence describing the place." : " Do not describe the place or the background."}`,
     env,
     imageUrl,
   );
@@ -400,6 +404,24 @@ export const sansRalenti = (action: string, histoire: string) =>
   LENTEUR_VOULUE.test(histoire)
     ? action
     : action.replace(/,?\s+in\s+(?:a\s+)?(?:graceful\s+|smooth\s+)?slow[\s-]?motion\b/gi, "").replace(/(^|\s)(?:(?:very\s+)?slowly|gradually|slow[\s-]?motion)(?=[\s,.;!?]|$)/gi, "").replace(/^\s+/, "");
+// LTX change de jambe quand le corps tourne sur lui-même, et mélange les bras quand celui qui est frappé s'essuie la bouche
+// pendant que l'autre le touche encore (film du 19/12/2026, plans 3 et 4)
+export const gestesNets = (action: string) => {
+  let t = action
+    .replace(/\b(?:and\s+)?(?:spins?|turns?|whirls?|rotates?)(?:\s+around)?\s+(?:to|and)\s+(?:deliver|throw|launch|land|unleash|execute|perform)s?\s+an?\s+(?:[\w-]+\s+){0,2}kick\b/gi, (m) => `${/^and/i.test(m) ? "and " : ""}drives the back leg into a strong side kick`)
+    .replace(/\ban?\s+(?:(?:fast|powerful|high|strong)\s+)?(?:(?:spinning|jumping|reverse)\s+)+(?:[\w-]+\s+)?kick\b|\ban?\s+back[\s-]kick\b/gi, "a strong side kick with the back leg");
+  // Deux coups dont un manqué : le bras manqué reste derrière la nuque et traverse le cou (plan 5)
+  t = t
+    .replace(/\ban?\s+(?:(?:fast|quick|rapid|powerful)\s+)?(?:jab[\s-]cross|one[\s-]two|punch(?:ing)?)(?:\s+(?:combo|combination))?(?=\s+(?:at|toward|to|with|in)\b|[,.])/gi, (m) => (/jab|one/i.test(m) ? "one fast straight punch" : m))
+    .replace(/(The (?:man|woman|boy|girl)\b[^.]*?)\s+(?:dodges|ducks|avoids|blocks|slips)\s+(?:under\s+)?the first[^.]*?\bbut the second\s+(?:\w+\s+)?lands\s+(hard\s+)?on\s+(?:his|her)\s+([\w-]+)/gi, "The fist lands $2on the $3 of $1")
+    .replace(/ of The (?=man|woman|boy|girl)/g, " of the ");
+  if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;
+  return t
+    .replace(/,?\s+(?:while|and|then)\s+wip(?:es|ing)\s[^.!?]*/gi, "")
+    .split(/(?<=[.!?])\s+/)
+    .filter((p, i) => i === 0 || !/\bwip(?:es|ing)\b[^.]*\b(?:mouth|face|nose|lips?|blood|chin)\b/i.test(p))
+    .join(" ");
+};
 export const histoireDeCombat = (plans: PlanCree[]) => plans.length > 0 && plans.filter((p) => coupsDe(p.action) > 0).length * 2 >= plans.length;
 const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
 
@@ -508,7 +530,7 @@ export async function planifier(
   }
   if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo)).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
-  if (mise.ltx && parIA) return { plans: reparerCombat(parIA, n).map((p) => ({ ...p, action: sansRalenti(p.action, histoire) })), parIA: true };
+  if (mise.ltx && parIA) return { plans: reparerCombat(parIA, n).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })), parIA: true };
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
   if (parIA) return { plans: parIA.map(avecTenue), parIA: true };
   const { reste, paroles } = parolesDuTexte(histoire);
