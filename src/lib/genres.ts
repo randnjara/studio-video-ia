@@ -41,7 +41,7 @@ export const GENRES: Record<Genre, Methode> = {
   action: {
     libelle: "Action / combat",
     icone: "🥋",
-    mots: /\b(miady|ady|kung[\s-]?fu|karat[ée]|boxe|boxing|combat|fight|fighting|bagarre|se battent|kapoka|mamely|mandaka|tifitra|poursuite|course|mihazakazaka|explos|baston|duel|martial)/i,
+    mots: /\b(miady|ady|kung[\s-]?fu|karat[ée]|boxe|boxing|combat(?!\w*\s+(?:contre\s+)?(?:l['’]|(?:le|la|les|un|une)\s+)?(?:feu|incendie|flamme|stress|froid|faim|maladie|fatigue|rides|taches|acn|mauvaises? odeur))|fight|fighting|bagarre|se battent|kapoka|mamely|mandaka|tifitra|baston|duel|martial)/i,
     mouvement: "dynamic martial arts fight choreography, tightly closed fists, punches and kicks that visibly hit the opponent's body on contact (or the guard that blocks them), real impact, quick dodges and blocks, full bodies visible, realistic weight and momentum, visible bruises and fresh blood on the wounds where strikes land",
     musique: "epic cinematic action score, driving percussion and taiko drums, tense staccato strings, fast tempo, instrumental",
     methode: [
