@@ -25,7 +25,8 @@ import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 // Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
 const MODELE_MAX_MO = 500;
 import { type ChoixGenre, GENRES, type Genre, detecterGenre } from "@/lib/genres";
-import { type RepliqueRapide, creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
+import type { RepliqueRapide } from "@/lib/serie-rapide";
+import { creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
 
 // Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
 // la caméra complète la phrase en anglais (le modèle vidéo comprend surtout l'anglais).

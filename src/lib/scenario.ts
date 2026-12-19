@@ -1,0 +1,256 @@
+// Film long : le scénario entier devient des scènes, puis des parties de 12 vidéos au plus (une partie = un projet du
+// studio, fait par le même chemin que la création rapide). L'IA du PC lit le texte par blocs numérotés et répond par des
+// numéros de lignes : aucune ligne ne peut être perdue ni réécrite. Sans import : testable seul (tests/scenario.test.ts).
+
+export const SCENARIO_MAX = 400_000;
+export const CLIPS_PAR_PARTIE = 12;
+const BLOC_MAX = 7000; // caractères lus à la fois
+const LIGNE_MAX = 400;
+
+export type Personnage = { nom: string; genre: "homme" | "femme"; description: string };
+// État d'un personnage au début d'une scène : tenue, blessures, objets portés (suivi d'une scène à l'autre)
+export type Present = { nom: string; etat: string };
+export type Scene = { de: number; a: number; titre: string; lieu: string; decor: string; moment: string; presents: Present[] };
+export type Partie = { titre: string; lieu: string; decor: string; moment: string; presents: Present[]; texte: string; clips: number; suite: boolean };
+export type Analyse = { personnages: Personnage[]; scenes: Scene[] };
+
+export const memeNom = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+// Le texte en lignes courtes : une ligne très longue est coupée à ses fins de phrase
+export function lignesDuScenario(texte: string): string[] {
+  const sortie: string[] = [];
+  for (const brut of texte.slice(0, SCENARIO_MAX).replace(/\r/g, "").split("\n")) {
+    const ligne = brut.trim();
+    if (!ligne) continue;
+    if (ligne.length <= LIGNE_MAX) {
+      sortie.push(ligne);
+      continue;
+    }
+    let morceau = "";
+    for (const phrase of ligne.match(/[^.!?…]+[.!?…]*["»”]?\s*|[.!?…]+/g) ?? [ligne]) {
+      if (morceau && (morceau + phrase).length > LIGNE_MAX) {
+        sortie.push(morceau.trim());
+        morceau = "";
+      }
+      morceau += phrase;
+    }
+    if (morceau.trim()) sortie.push(morceau.trim());
+  }
+  return sortie;
+}
+
+// Blocs lus un par un (bornes comprises, numéros à partir de 1)
+export function blocs(lignes: string[], max = BLOC_MAX): [number, number][] {
+  const sortie: [number, number][] = [];
+  let de = 1;
+  let taille = 0;
+  lignes.forEach((l, i) => {
+    if (taille && taille + l.length > max) {
+      sortie.push([de, i]);
+      de = i + 1;
+      taille = 0;
+    }
+    taille += l.length;
+  });
+  if (lignes.length) sortie.push([de, lignes.length]);
+  return sortie;
+}
+
+export function consigneAnalyse(lignes: string[], [de, a]: [number, number], connus: Personnage[], lieux: string[], precedente?: Scene) {
+  const systeme = [
+    "You are the first assistant director of a film. You read one block of a screenplay, whose lines are numbered, and cut it into scenes.",
+    "A new scene starts when the place changes, when time jumps, or when the people present change completely. A continuous conversation, fight or action in one place is ONE scene.",
+    "Answer with ONLY one JSON object:",
+    '{"characters":[{"name":"…","gender":"man|woman","look":"age, hair, build, usual clothes, in English"}],',
+    '"scenes":[{"from":first line number,"to":last line number,"title":"short title in the language of the screenplay","place":"short place name","set":"the place in one English sentence: what is seen, indoor or outdoor","time":"day|night|dawn|dusk","continues":true or false,"present":[{"name":"…","state":"clothes if changed, wounds, dirt, objects held, in English; empty if nothing special"}]}]}',
+    "Rules:",
+    "- Scenes follow each other without any gap: every line number of the block belongs to exactly one scene.",
+    "- Character names: exactly the known names below when it is the same person (also when the text uses a nickname, \"he\", \"the father\"…). Add only people who are visible on screen; never a narrator, never a crowd.",
+    "- Same thing for places: reuse the exact known place name when it is the same place.",
+    "- \"present\": every person visible in the scene, the most important first. \"state\" carries on from scene to scene: a wound, torn or wet clothes, a bandage or an object stay until the text heals, changes or drops them. Never invent a wound.",
+    "- \"continues\" is true only for the first scene of the block, when it is the rest of the previous scene.",
+  ].join("\n");
+  const demande = [
+    connus.length ? `Known characters: ${connus.map((p) => `${p.nom} (${p.genre === "femme" ? "woman" : "man"}${p.description ? `, ${p.description}` : ""})`).join("; ")}.` : "No known character yet.",
+    lieux.length ? `Known places: ${lieux.join("; ")}.` : "No known place yet.",
+    precedente
+      ? `Previous scene: "${precedente.titre}", place ${precedente.lieu}. State of the people at that moment: ${precedente.presents.map((p) => `${p.nom}: ${p.etat || "as usual"}`).join("; ") || "nobody"}.`
+      : "This is the beginning of the film.",
+    "",
+    "Block:",
+    ...lignes.slice(de - 1, a).map((l, i) => `${de + i}. ${l}`),
+  ].join("\n");
+  return { systeme, demande };
+}
+
+const texteDe = (v: unknown, max = 300) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+// Réponse de l'IA pour un bloc, remise d'aplomb : scènes triées, sans trou ni recouvrement, noms connus gardés
+export function lireAnalyse(reponse: string, [de, a]: [number, number], connus: Personnage[]): (Analyse & { suite: boolean }) | null {
+  const debut = reponse.indexOf("{");
+  const fin = reponse.lastIndexOf("}");
+  if (debut < 0 || fin <= debut) return null;
+  let brut: { characters?: unknown; scenes?: unknown };
+  try {
+    brut = JSON.parse(reponse.slice(debut, fin + 1));
+  } catch {
+    return null;
+  }
+  const objets = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object") : []);
+  const personnages = [...connus];
+  const nomConnu = (nom: string) => personnages.find((p) => memeNom(p.nom) === memeNom(nom))?.nom;
+  for (const c of objets(brut.characters)) {
+    const nom = texteDe(c.name, 60);
+    if (!memeNom(nom)) continue;
+    const deja = personnages.find((p) => memeNom(p.nom) === memeNom(nom));
+    const description = texteDe(c.look);
+    if (deja) deja.description ||= description;
+    else personnages.push({ nom, genre: /^(?:wom|fem|girl)/i.test(texteDe(c.gender)) ? "femme" : "homme", description });
+  }
+  const lues = objets(brut.scenes)
+    .map((s) => ({
+      de: Math.round(Number(s.from)),
+      suite: s.continues === true,
+      titre: texteDe(s.title, 90),
+      lieu: texteDe(s.place, 60),
+      decor: texteDe(s.set),
+      moment: texteDe(s.time, 20).toLowerCase(),
+      presents: objets(s.present).flatMap((p) => {
+        const nom = nomConnu(texteDe(p.name, 60));
+        return nom ? [{ nom, etat: texteDe(p.state) }] : [];
+      }),
+    }))
+    .filter((s) => Number.isFinite(s.de) && s.de >= de && s.de <= a)
+    .sort((x, y) => x.de - y.de)
+    .filter((s, i, l) => i === 0 || s.de > l[i - 1].de);
+  if (!lues.length) return null;
+  lues[0].de = de;
+  const scenes = lues.map(({ suite: _, ...s }, i) => ({
+    ...s,
+    titre: s.titre || s.lieu || `Scène ${i + 1}`,
+    a: i + 1 < lues.length ? lues[i + 1].de - 1 : a,
+    presents: s.presents.filter((p, k, l) => l.findIndex((q) => q.nom === p.nom) === k),
+  }));
+  return { personnages, scenes, suite: lues[0].suite };
+}
+
+// Toutes les scènes du film, bloc après bloc ; la première scène d'un bloc peut prolonger la dernière du précédent
+export function ajouterBloc(scenes: Scene[], bloc: Analyse & { suite: boolean }): Scene[] {
+  const [premiere, ...reste] = bloc.scenes;
+  const derniere = scenes[scenes.length - 1];
+  if (!bloc.suite || !derniere || !premiere) return [...scenes, ...bloc.scenes];
+  const nouveaux = premiere.presents.filter((p) => !derniere.presents.some((q) => q.nom === p.nom));
+  return [...scenes.slice(0, -1), { ...derniere, a: premiere.a, presents: [...derniere.presents, ...nouveaux] }, ...reste];
+}
+
+// Nombre de vidéos de 5 s d'un texte : les paroles à leur vitesse, les gestes à environ 16 mots par vidéo
+export function clipsDuTexte(texte: string): number {
+  const dits = [...texte.matchAll(/[«“"]([^»”"]+)[»”"]/g)].map((m) => m[1]);
+  // Format scénario : « NOM : réplique »
+  const apresNom = texte.split("\n").flatMap((l) => l.match(/^[\p{L}][\p{L}' .-]{0,30}\s*:\s*(.+)$/u)?.[1] ?? []).filter((l) => !/[«“"]/.test(l));
+  const mots = (l: string[]) => l.join(" ").split(/\s+/).filter(Boolean).length;
+  const parles = mots(dits) + mots(apresNom);
+  const total = mots([texte]);
+  return Math.max(1, Math.ceil(parles / 11 + Math.max(0, total - parles) / 16));
+}
+
+// Les scènes deviennent des parties de 12 vidéos au plus. Durée demandée : les vidéos sont partagées selon la place de
+// chaque scène dans le texte ; sinon la longueur du texte décide.
+export function partiesDuFilm(lignes: string[], scenes: Scene[], secondes?: number): Partie[] {
+  const texte = (s: Scene) => lignes.slice(s.de - 1, s.a).join("\n");
+  const naturels = scenes.map((s) => clipsDuTexte(texte(s)));
+  const somme = naturels.reduce((x, y) => x + y, 0);
+  const voulu = secondes ? Math.max(scenes.length, Math.round(secondes / 5)) : somme;
+  // Plus forts restes : la somme tombe juste, et chaque scène garde au moins une vidéo
+  const exacts = naturels.map((n) => (n * voulu) / somme);
+  const clips = exacts.map((x) => Math.max(1, Math.floor(x)));
+  const ordre = exacts.map((x, i) => [x - Math.floor(x), i]).sort((x, y) => y[0] - x[0]);
+  for (let reste = voulu - clips.reduce((x, y) => x + y, 0), k = 0; reste > 0 && ordre.length; reste--, k++) clips[ordre[k % ordre.length][1]]++;
+  return scenes.flatMap((s, i) => {
+    const l = lignes.slice(s.de - 1, s.a);
+    // Pas plus de morceaux que de lignes : un texte d'une ligne ne se coupe pas
+    const n = Math.min(Math.ceil(clips[i] / CLIPS_PAR_PARTIE), l.length);
+    const poids = l.map((x) => x.length);
+    const total = poids.reduce((x, y) => x + y, 0);
+    const morceaux: string[][] = Array.from({ length: n }, () => []);
+    let vu = 0;
+    l.forEach((x, k) => {
+      const restantes = l.length - k;
+      let m = Math.min(n - 1, Math.floor((vu / total) * n));
+      // Chaque morceau reçoit au moins une ligne
+      const vides = morceaux.findIndex((y) => !y.length);
+      if (vides >= 0 && (m > vides || n - vides >= restantes)) m = vides;
+      morceaux[m].push(x);
+      vu += poids[k];
+    });
+    const base = Math.floor(clips[i] / n);
+    return morceaux.map((x, m) => ({
+      titre: n > 1 ? `${s.titre} (${m + 1}/${n})` : s.titre,
+      lieu: s.lieu,
+      decor: s.decor,
+      moment: s.moment,
+      presents: s.presents,
+      texte: x.join("\n"),
+      clips: Math.min(CLIPS_PAR_PARTIE, base + (m < clips[i] % n ? 1 : 0)),
+      suite: m > 0,
+    }));
+  });
+}
+
+// Ce que l'IA des vidéos reçoit avant le texte de la partie : qui est là, où, et dans quel état
+export function contexteDePartie(p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">, personnages: Personnage[]): string {
+  const qui = p.presents.map((x) => {
+    const f = personnages.find((y) => y.nom === x.nom);
+    return `${x.nom} (${f?.genre === "femme" ? "woman" : "man"})${x.etat ? `, now: ${x.etat}` : ""}`;
+  });
+  const cotes = ["on the left", "on the right"];
+  return [
+    `[Scene notes, do not say aloud. Place: ${p.lieu}${p.decor ? `, ${p.decor}` : ""}${p.moment ? `, ${p.moment}` : ""}.`,
+    qui.length === 2 ? `On the photo: ${qui.map((q, i) => `${q}, stands ${cotes[i]}`).join("; ")}.` : qui.length ? `On the photo, from left to right: ${qui.join("; ")}.` : "Nobody is on the photo.",
+    "Wounds, clothes and objects stay the same during the whole scene unless the text changes them.]",
+  ].join(" ");
+}
+
+// Image de départ d'une partie, faite avec les photos d'origine : personnages (2 par passe), puis lieu
+export function consigneImage(
+  p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">,
+  personnages: Personnage[],
+  avecPhoto: { nom: string; image: number }[],
+  imageLieu: number | null,
+  format: string,
+  base?: { image: number; noms: string[] },
+): string {
+  const ligne = p.presents.map((x, i) => {
+    const photo = avecPhoto.find((y) => y.nom === x.nom);
+    const f = personnages.find((y) => y.nom === x.nom);
+    const place = p.presents.length === 1 ? "" : p.presents.length === 2 ? (i ? " on the right" : " on the left") : ` in position ${i + 1} from the left`;
+    const deja = base?.noms.includes(x.nom);
+    return (
+      (deja
+        ? `${x.nom}${place}: the person already in image ${base!.image}, completely unchanged`
+        : photo
+          ? `${x.nom}${place}: exactly the person of image ${photo.image}, same face, hair, body, clothes and shoes`
+          : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${x.etat}` : "")
+    );
+  });
+  const n = p.presents.length;
+  return [
+    `Photorealistic cinematic film still, ${format} frame.`,
+    n ? `Exactly ${n} ${n > 1 ? "people" : "person"} in the image: ${ligne.join("; ")}.` : "No person in the image.",
+    imageLieu
+      ? `The place is exactly the one of image ${imageLieu}: same architecture, furniture, objects, colours and light. Ignore any person in image ${imageLieu}.`
+      : `The place: ${p.lieu}${p.decor ? `, ${p.decor}` : ""}. Do not keep the background of the photos of the people.`,
+    p.moment ? `Time: ${p.moment}.` : "",
+    n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit, standing naturally as at the start of the scene." : "",
+    "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers.",
+    avecPhoto.length ? "Keep every face exactly as in its reference photo: do not beautify, rejuvenate or mix the faces." : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

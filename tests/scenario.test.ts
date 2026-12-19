@@ -1,0 +1,36 @@
+import { ajouterBloc, blocs, clipsDuTexte, consigneImage, contexteDePartie, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
+
+const long = "Rabe miditra ao an-trano. ".repeat(60);
+const lignes = lignesDuScenario(`SÈNE 1\n\n${long}\nRasoa : « Salama e! »`);
+vrai(lignes.every((l) => l.length <= 400) && lignes.join(" ").replace(/\s+/g, "") === `SÈNE 1${long}Rasoa : « Salama e! »`.replace(/\s+/g, ""), "rien n'est perdu en coupant");
+const b = blocs(lignes, 900);
+vrai(b[0][0] === 1 && b.at(-1)![1] === lignes.length && b.every((x, i) => i === 0 || x[0] === b[i - 1][1] + 1), "blocs sans trou");
+
+const connus: Personnage[] = [{ nom: "Rabé", genre: "homme", description: "" }];
+const rep = `Voici : {"characters":[{"name":"rabe","gender":"man","look":"tall"},{"name":"Rasoa","gender":"woman","look":"blue dress"}],
+"scenes":[{"from":6,"to":7,"title":"B","place":"Tsena","present":[{"name":"Rasoa","state":""},{"name":"Inconnu"}]},{"from":2,"to":4,"title":"A","place":"Trano","continues":true,"present":[{"name":"RABE","state":"cut on left cheek"}]}]}`;
+const r = lireAnalyse(rep, [1, 9], connus)!;
+vrai(r.personnages.length === 2 && r.personnages[0].nom === "Rabé" && r.personnages[0].description === "tall" && r.personnages[1].genre === "femme", "personnages réunis");
+vrai(r.scenes[0].de === 1 && r.scenes[0].a === 5 && r.scenes[1].de === 6 && r.scenes[1].a === 9, "scènes sans trou");
+vrai(r.scenes[0].presents[0].nom === "Rabé" && r.scenes[1].presents.length === 1 && r.suite, "noms connus, blessure gardée");
+vrai(lireAnalyse("désolé", [1, 2], []) === null && lireAnalyse('{"scenes":[]}', [1, 2], []) === null, "réponse illisible refusée");
+const avant: Scene = { de: 1, a: 3, titre: "Z", lieu: "Trano", decor: "", moment: "", presents: [{ nom: "Rasoa", etat: "" }] };
+const suite = ajouterBloc([avant], { ...r, scenes: r.scenes.map((s) => ({ ...s, de: s.de + 3, a: s.a + 3 })) });
+vrai(suite.length === 2 && suite[0].a === 8 && suite[0].presents.length === 2, "scène prolongée d'un bloc à l'autre");
+
+const texte = Array.from({ length: 200 }, (_, i) => `Ligne ${i} : il marche vers la porte et regarde dehors longtemps.`);
+const scenes: Scene[] = [{ ...avant, de: 1, a: 150 }, { ...avant, de: 151, a: 200 }];
+for (const s of [undefined, 60, 600, 3600]) {
+  const p = partiesDuFilm(texte, scenes, s);
+  vrai(p.map((x) => x.texte).join("\n") === texte.join("\n"), `texte entier (${s})`);
+  vrai(p.every((x) => x.clips >= 1 && x.clips <= 12 && x.texte), `12 vidéos au plus (${s})`);
+  if (s) vrai(Math.abs(p.reduce((t, x) => t + x.clips, 0) - s / 5) <= 1, `durée demandée (${s})`);
+}
+vrai(partiesDuFilm(texte, scenes, 600).some((x) => x.suite) && !partiesDuFilm(texte, scenes, 600)[0].suite, "parties qui se suivent");
+vrai(clipsDuTexte("« Salama tompoko, manao ahoana ianareo »") === 1 && clipsDuTexte("") === 1, "estimation");
+const ctx = contexteDePartie(r.scenes[0], r.personnages);
+vrai(ctx.includes("Rabé (man), now: cut on left cheek"), "état transmis");
+const img = consigneImage({ ...r.scenes[0], presents: [{ nom: "Rabé", etat: "cut" }, { nom: "Rasoa", etat: "" }] }, r.personnages, [{ nom: "Rabé", image: 1 }], 2, "16:9");
+vrai(img.includes("Exactly 2 people") && img.includes("image 1") && img.includes("exactly the one of image 2") && img.includes("blue dress"), "image de départ");
+console.log("scenario : OK");
