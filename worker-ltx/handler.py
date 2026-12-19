@@ -134,7 +134,7 @@ def accelerer(chemin, vitesse, dossier, combat=True):
     """LTX fait les grands gestes au ralenti (un saut de chien : 1,4 s en l'air au lieu de 0,5). Le clip
     est généré plus long puis joué plus vite, toutes les images gardées (x3 : 72 images/s) ; la finition en tire
     30 images/s régulières. Un échec rend le clip tel quel."""
-    sortie = os.path.join(dossier, "rapide.mp4")
+    sortie = chemin[:-4] + "-rapide.mp4"  # un fichier par essai : le meilleur est gardé à la fin
     # Au-delà de x2, atempo saute des morceaux de son : deux passages
     son = f"atempo={vitesse}" if vitesse <= 2 else f"atempo=2,atempo={vitesse / 2}"
     refait = son_du_combat(chemin, vitesse, dossier) if combat else None
@@ -279,6 +279,16 @@ def clip_fige(video, combat):
         return False, 99.0
 
 
+def saut_au_depart(video):
+    try:
+        from mouvement import depart_saute
+
+        return depart_saute(video)[0]
+    except Exception as e:
+        print(f"Départ non mesuré : {e}", flush=True)
+        return False
+
+
 def generer(entree):
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -350,12 +360,15 @@ def generer(entree):
             # Une voix est posée sur toute la durée : le clip n'est pas raccourci
             if not immobile and not entree.get("voix_url"):
                 sortie, manque = garder_visibles(sortie, str(entree["prompt"]), dossier, combat)
-            if not immobile and not manque:
+            saute = not immobile and not manque and saut_au_depart(sortie)
+            if not immobile and not manque and not saute:
                 break
-            gardes.append((not immobile, score, sortie))
-            print(f"Clip {'figé' if immobile else 'où quelqu un disparaît'} (essai {essai + 1} sur {essais})", flush=True)
+            # Le moins mauvais d'abord : départ brusque, puis personne cachée, puis clip figé
+            gardes.append((0 if immobile else 1 if manque else 2, score, sortie))
+            defaut = "personne ne bouge" if immobile else "quelqu'un disparaît" if manque else "départ brusque"
+            print(f"Clip refusé, {defaut} (essai {essai + 1} sur {essais})", flush=True)
             if essai + 1 < essais:
-                signaler("calcul", None, f"{'personne ne bouge' if immobile else 'quelqu un disparaît'} : vidéo refaite toute seule", forcer=True)
+                signaler("calcul", None, f"{defaut} : vidéo refaite toute seule", forcer=True)
         else:
             # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
             _, meilleur, sortie = max(gardes)

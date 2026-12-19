@@ -15,6 +15,7 @@ FIGE_CALME = 0.2
 # Tout autre sujet : les 0,3 % de l'image qui changent le plus, eau et feuillage effacés. Figés devant une cascade 2 à 4,3
 # (combattants, voiture) ; 13 personnes qui parlent 32 à 68 ; 13 clips d'action (chien, danse, cuisine, jus versé…) 73 à 127
 FIGE_PARTOUT = 12
+SAUT = 18
 COTE = 256
 
 
@@ -88,6 +89,31 @@ def deplacement(images, part=95):
         return float(np.median(ecarts))
     # Un combat qui part puis garde la pose (deuxième moitié à 15, bons clips 27 et plus) compte aussi comme figé
     return float(min(np.median(ecarts), 0.6 * np.median(ecarts[len(ecarts) // 2 :])))
+
+
+def ecart(a, b):
+    return float((np.abs(a - b) > 25).mean() * 100)
+
+
+def depart_saute(video, pas=3):
+    """(saut, départ, habituel) : les personnes changent de place d'un coup dans les 3 premières images, au lieu d'y aller.
+    Plans enchaînés du 19/12/2026 : sauts 25 à 36 % de l'image, bons départs 0 à 8."""
+    import cv2
+
+    c, images = cv2.VideoCapture(video), []
+    while len(images) < 400:
+        lu, image = c.read()
+        if not lu:
+            break
+        grise = cv2.cvtColor(cv2.resize(image, (320, 180), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        images.append(cv2.GaussianBlur(grise.astype("f4"), (0, 0), 2))
+    c.release()
+    if len(images) < 4 * pas + 2:
+        return False, 0.0, 0.0
+    debut = ecart(images[0], images[pas])
+    habituel = float(np.percentile([ecart(images[i], images[i + pas]) for i in range(2 * pas, len(images) - pas)], 98))
+    print(f"Départ : {debut:.1f} (habituel {habituel:.1f})", flush=True)
+    return debut > SAUT and debut > 1.3 * habituel, debut, habituel
 
 
 def fige(video, combat):

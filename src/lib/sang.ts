@@ -1,12 +1,13 @@
 // Le sang comme dans la vraie vie (demande du 19/12/2026) : il sort de l'endroit touché, après le coup, en petite quantité, et
 // coule vers le bas. Un coup au corps, au bras ou à la jambe n'en fait pas sortir. Rien n'est ajouté si l'action n'en parle pas.
 // « a thin line of blood runs down » donnait un fil rouge pendu en l'air devant le visage (essai du 19/12/2026) : le sang est
-// décrit comme une trace sur la peau. Sans import : testable seul.
+// décrit comme une trace sur la peau. Dans la bouche il devenait une langue rouge : la marque est sur la joue, tout près.
+// Sans import : testable seul.
 
 const SANG = /\b(?:blood\w*|bleed\w*)\b/i;
 const ZONES: [RegExp, string | null][] = [
-  [/nose|nostrils?/, "a little red blood stains the skin under the nose of X"],
-  [/mouth|lips?|jaw|chin|teeth/, "the lower lip of X is cut and a little red blood stains the skin of the chin"],
+  [/nose|nostrils?/, "the skin just under the nose of X is red with a little blood"],
+  [/mouth|lips?|jaw|chin|teeth/, "a small red cut shows on the cheek of X, close to the mouth"],
   [/eyebrows?|brow|eyes?|forehead|temple/, "a small cut shows on the eyebrow of X and a little red blood stains the skin of the cheek"],
   [/cheek(?:bone)?|face|head|ear/, "a small cut shows on the cheekbone of X and a little red blood stains the skin of the cheek"],
   [/./, null],

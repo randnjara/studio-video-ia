@@ -441,16 +441,29 @@ export const gestesNets = (action: string) => {
   // « staggers backward » : LTX le faisait tomber, et il se relevait d'un coup dans le clip suivant
   if (!/\b(?:falls?|falling|collapses?|drops?|knocked down|to the ground|kneels?|one knee|knees)\b/i.test(t))
     t = t.replace(/\b(?:staggers|stumbles)\s+(?:(?:one|two|a few|several)\s+steps?\s+)?(?:backwards?|back|away)\b,?/i, "takes two quick steps back, still on both feet,");
+  // Penché en avant, il tombait dans les bras de l'autre : les deux finissaient serrés et le clip suivant ne bougeait plus
+  t = t.replace(/(?:,?\s+and)?\s+(?:the|his|her)\s+(?:body|torso|upper body)\s+(?:bends|leans|folds|doubles)\s+(?:forward|over)\b[^.,!?]*/gi, "").replace(/\b(?:bends|leans|doubles)\s+(?:forward|over)\b/gi, "leans back");
   // Une grande gerbe d'eau cache celui qui recule : il disparaît à la fin du clip (plans 3 du 19/12/2026)
   t = t.replace(/\b(?:an?\s+)?(?:huge|big|large|massive|giant|enormous|great)\s+(?:water\s+)?(?:splash(?:es)?|explosions? of water|water explosion|wave of water|cloud of (?:dust|smoke|sand))\b/gi, (m) => (/dust|smoke|sand/i.test(m) ? "a little dust at their feet" : "a low splash around their legs"));
   if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;
-  return sangPossible(t
+  t = sangPossible(t
     .replace(/,?\s+(?:while|and|then)\s+wip(?:es|ing)\s[^.!?]*/gi, "")
     // Du sang craché devient une tige rouge qui reste accrochée à la bouche (essai du 19/12/2026)
     .replace(/(^|[.!?]\s+)[^.!?]*\b(?:spits?|coughs?)\b[^.!?]*\bblood\b[^.!?]*[.!?]/gi, (m, d: string) => `${d}A thin line of blood runs from the corner of the mouth.`)
     .split(/(?<=[.!?])\s+/)
     .filter((p, i) => i === 0 || !/\bwip(?:es|ing)\b[^.]*\b(?:mouth|face|nose|lips?|blood|chin)\b/i.test(p))
     .join(" "));
+  // Les clips finissent à deux pas l'un de l'autre : sans un pas en avant écrit, LTX sautait d'un coup au contact (plan 4 du
+  // 19/12/2026). Pas pour un coup de pied, qui part de loin
+  t = t.replace(/^[^.!?]*/, (p) =>
+    /\b(?:kick\w*|steps?|stepping|charg\w*|lung\w*|rush\w*|clos\w*|mov\w*|runs?|jump\w*|leap\w*|grab\w*|hold\w*|ground)\b/i.test(p)
+      ? p
+      : p.replace(/\b(throws|launches|swings|fires|drives|delivers)\b/i, "takes one quick step in and $1"));
+  t = t.replace(/\s+(?:Both|The two|They)\b[^.!?]*\bfacing each other[^.!?]*[.!?]/gi, "");
+  // Fin du clip : séparés, sinon le suivant part de deux corps serrés. Pas quand l'un tombe ou tient l'autre
+  if (!/\b(?:falls?|collapses?|kneels?|(?:his|her|one) knees?|ground|floor|grabs?|holds?|clinch\w*|wrestl\w*|chok\w*|apart|step(?:s|ped)? forward)\b/i.test(t) && (t.match(/\bthe (?:\w+ )?(?:man|woman|boy|girl|fighter)\b/gi)?.length ?? 0) > 1)
+    t = t.replace(/(?:\s+The camera\b|$)/, (m) => ` Then they are two steps apart, facing each other.${m}`);
+  return t;
 };
 export const histoireDeCombat = (plans: PlanCree[]) => plans.length > 0 && plans.filter((p) => coupsDe(p.action) > 0).length * 2 >= plans.length;
 const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
