@@ -158,7 +158,10 @@ def accelerer(chemin, vitesse, dossier, combat=True):
 SORTIE_VOULUE = re.compile(r"\b(?:leaves?|exits?|disappears?|vanish\w*|out of (?:the )?(?:frame|picture|view|sight)|walks? (?:away|off|out)|runs? (?:away|off|out)|drives? (?:away|off)|dives? (?:in|under)\w*|underwater|hides?)\b", re.I)
 
 
-def garder_visibles(chemin, prompt, dossier):
+CHUTE_VOULUE = re.compile(r"\b(?:falls?|falling|fell|collaps\w*|drops?|knocked|knees?|kneel\w*|ground|floor|lies|lying|crouch\w*|sits?|bends?|ducks?|rolls?)\b", re.I)
+
+
+def garder_visibles(chemin, prompt, dossier, combat=False):
     """(clip, vrai si quelqu'un manque trop tôt). Une personne cachée dans les dernières images : la fin est coupée avant."""
     if SORTIE_VOULUE.search(prompt):
         return chemin, False
@@ -166,9 +169,16 @@ def garder_visibles(chemin, prompt, dossier):
         from personnes import PART_GARDEE, perdue
 
         coupe, duree = perdue(chemin)
+        if coupe is None and combat and not CHUTE_VOULUE.search(prompt):
+            coupe, duree = perdue(chemin, debout=True)
+            if coupe is not None and coupe < 0.5 * duree:
+                coupe = None  # tombé tôt : le clip est gardé entier
+            part = 0.5
+        else:
+            part = PART_GARDEE
         if coupe is None:
             return chemin, False
-        if coupe < PART_GARDEE * duree:
+        if coupe < part * duree:
             print(f"Quelqu'un disparaît dès {coupe:.2f} s", flush=True)
             return chemin, True
         import imageio_ffmpeg
@@ -339,7 +349,7 @@ def generer(entree):
             manque = False
             # Une voix est posée sur toute la durée : le clip n'est pas raccourci
             if not immobile and not entree.get("voix_url"):
-                sortie, manque = garder_visibles(sortie, str(entree["prompt"]), dossier)
+                sortie, manque = garder_visibles(sortie, str(entree["prompt"]), dossier, combat)
             if not immobile and not manque:
                 break
             gardes.append((not immobile, score, sortie))

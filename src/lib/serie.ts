@@ -55,7 +55,7 @@ const ECRITURE_LTX = [
   "- FIGHTS, first clip: if the photo already shows a kick or a punch in the air, do not write it again: the first sentence finishes it (it passes, the leg comes down), and the other one strikes back at once.",
   "- Fights are FAST: \"at full speed\", \"instantly\", \"snaps\", \"whips back\". Never slow, never slow motion.",
   "- FIGHTS, order inside the strike: the fist or foot moves, it lands, THEN the body reacts. Never describe the reaction or the wound before the contact.",
-  "- Blood, only in a fight and only if the user's text does not refuse it: never in the sentence of the strike, never \"spray\" or \"splatter\" (the model would show it before the hit). One short separate sentence after the reaction, naming the exact place: \"After the hit, a little blood appears under the nose of the man on the left, on his upper lip.\" A strike that is blocked or dodged leaves no blood. Blood behaves as in real life: only from the place that was hit, only a thin line, running DOWN along the skin (nose to upper lip, lip to chin, eyebrow to cheek). A hit on the chest, ribs, stomach, arm or leg draws no blood at all. Never blood that flies, spurts, is spat, hangs in the air, covers the body or colours the water.",
+  "- Blood, only in a fight and only if the user's text does not refuse it: never in the sentence of the strike, never \"spray\" or \"splatter\" (the model would show it before the hit). One short separate sentence after the reaction, naming the exact place: \"After the hit, a little blood appears under the nose of the man on the left, on his upper lip.\" A strike that is blocked or dodged leaves no blood. Blood behaves as in real life: only from the place that was hit, only a small red stain ON the skin just below it (nose to upper lip, lip to chin, eyebrow to cheek), never a line, a thread or a drop in the air. A hit on the chest, ribs, stomach, arm or leg draws no blood at all. Never blood that flies, spurts, is spat, hangs in the air, covers the body or colours the water.",
   "- More moves in the user's text than the clips can hold: keep the most important ones in order and leave out the others. When you choose the number of clips, give each exchange or main action its own clip.",
   "- FIGHTS: both people stay on their own side and stay standing, unless the user's text makes one fall; a fall is the only event of its clip.",
   "- The last move leads into the next clip: the next clip starts from that exact position and goes on.",
@@ -431,11 +431,16 @@ export const gestesNets = (action: string) => {
     const suivant = phrases[i + 1];
     if (LUI.test(suivant) && COUP.test(suivant)) phrases[i + 1] = suivant.replace(LUI, p.match(NOM)![0]);
     else if (!phrases.slice(i + 1).some((s) => qui(s) === qui(p) && COUP.test(s))) continue;
+    // « Immediately, the man on the right… » : le nom complet, avec ses vêtements
+    if (qui(suivant) === qui(p)) phrases[i + 1] = suivant.replace(NOM, () => p.match(NOM)![0]);
     phrases.splice(i--, 1);
   }
   t = phrases
     .join(" ")
     .replace(/\bfollows (?:up )?(?:immediately |instantly |at once )?with (an? )/gi, "throws $1");
+  // « staggers backward » : LTX le faisait tomber, et il se relevait d'un coup dans le clip suivant
+  if (!/\b(?:falls?|falling|collapses?|drops?|knocked down|to the ground|kneels?|one knee|knees)\b/i.test(t))
+    t = t.replace(/\b(?:staggers|stumbles)\s+(?:(?:one|two|a few|several)\s+steps?\s+)?(?:backwards?|back|away)\b,?/i, "takes two quick steps back, still on both feet,");
   // Une grande gerbe d'eau cache celui qui recule : il disparaît à la fin du clip (plans 3 du 19/12/2026)
   t = t.replace(/\b(?:an?\s+)?(?:huge|big|large|massive|giant|enormous|great)\s+(?:water\s+)?(?:splash(?:es)?|explosions? of water|water explosion|wave of water|cloud of (?:dust|smoke|sand))\b/gi, (m) => (/dust|smoke|sand/i.test(m) ? "a little dust at their feet" : "a low splash around their legs"));
   if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;

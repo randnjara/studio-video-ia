@@ -11,6 +11,7 @@ MODELE = os.environ.get("YOLOX", "/app/modeles/dwpose/yolox_l.onnx")
 COTE = 640
 PART_GARDEE = 0.6  # fin coupée seulement si au moins 60 % du clip reste, sinon le clip est refait
 BIEN_VUE = 0.5  # part de sa taille de départ : en dessous (la tête seule hors de l'eau), le clip suivant la réinventerait
+DEBOUT = 0.65  # part de sa hauteur de départ : en dessous, la personne est tombée ou à genoux
 _reseau = None
 
 
@@ -68,8 +69,9 @@ def fin_visible(nombres, instants, entieres):
     return max(vus) if vus else 0.0
 
 
-def perdue(video):
-    """(seconde de coupe, durée) si quelqu'un a disparu à la fin, sinon (None, durée)."""
+def perdue(video, debout=False):
+    """(seconde de coupe, durée) si quelqu'un a disparu à la fin, sinon (None, durée).
+    debout : quelqu'un de tombé sans que l'action le demande compte comme disparu (il se relevait d'un coup au clip suivant)."""
     import cv2
 
     c = cv2.VideoCapture(video)
@@ -83,10 +85,13 @@ def perdue(video):
         if lu:
             # Au départ, tout le monde compte ; ensuite une personne à moitié cachée ou couchée compte aussi
             cadres = personnes(image)
+            if debout and nombres:
+                cadres = [b for b in cadres if b[3] - b[1] > DEBOUT * hauteur]
             aires = sorted(((b[2] - b[0]) * (b[3] - b[1]) for b in cadres), reverse=True)
             if not nombres:
                 nombres.append(int(principales(cadres)))
                 petite = aires[nombres[0] - 1] if nombres[0] else 0
+                hauteur = sorted((b[3] - b[1] for b in cadres), reverse=True)[nombres[0] - 1] if nombres[0] else 0
             else:
                 nombres.append(sum(bool(a > 0.008) for a in aires))
             entieres.append(sum(bool(a > BIEN_VUE * petite) for a in aires))

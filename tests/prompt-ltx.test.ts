@@ -111,17 +111,18 @@ vrai(gestesNets("The man on the left throws a jab but the man on the right ducks
 const p2 = (action: string) => ({ action, paroles: [] });
 vrai(reparerCombat([p2("The man on the left drives an elbow strike into the face of the man on the right."), p2("The man on the right throws a punch. His fist lands on the nose of the man on the left.")], 2).length === 2, "un coup de coude dans le visage porte");
 const net7 = gestesNets("The elbow lands on the face of the man on the right. After the hit, a split appears on his lower lip and he spits red blood into the water. He steps back.");
-vrai(!/spits/.test(net7) && /blood runs down the cheek/.test(net7) && /steps back/.test(net7), `sang craché retiré : ${net7}`);
-vrai(gestesNets("The fist lands on his jaw. He spits blood into the river. He steps back.") === "The fist lands on his jaw. He steps back. After the hit, a small split opens on the lower lip and a thin line of blood runs down to the chin.", "sang craché seul");
-vrai(/staggers backward through the water with a low splash around their legs/.test(gestesNets("The kick lands on the torso, and the man staggers backward through the water with a big splash.")), "l'eau ne cache personne");
+vrai(!/spits/.test(net7) && /blood stains the skin of the cheek/.test(net7) && /steps back/.test(net7), `sang craché retiré : ${net7}`);
+vrai(gestesNets("The fist lands on his jaw. He spits blood into the river. He steps back.") === "The fist lands on his jaw. He steps back. After the hit, the lower lip is cut and a little red blood stains the skin of the chin.", "sang craché seul");
+vrai(/takes two quick steps back, still on both feet, through the water with a low splash around their legs/.test(gestesNets("The kick lands on the torso, and the man staggers backward through the water with a big splash.")), "l'eau ne cache personne");
+vrai(!/both feet/.test(gestesNets("The kick lands on the chest. The man staggers backward and falls to the ground.")), "chute demandée : gardée");
 // Sang comme dans la vraie vie : de l'endroit touché, vers le bas, jamais d'un coup au corps
 for (const [t, attendu, interdit] of [
   ["The man on the left throws a kick that lands on the ribs of the man on the right. After the hit, blood runs down his chest. He steps back.", /steps back/, /blood/],
-  ["The man on the right throws a cross that lands on the nose of the man on the left. Blood sprays into the air. The camera stays still.", /from the nose of the man on the left to the upper lip\. The camera/, /sprays/],
+  ["The man on the right throws a cross that lands on the nose of the man on the left. Blood sprays into the air. The camera stays still.", /under the nose of the man on the left\. The camera/, /sprays/],
   ["The fist lands hard above the eye of the man on the right, while blood covers his face.", /eyebrow of the man on the right/, /covers/],
-  ["The man on the right kneels with blood on his face. The man on the left throws a kick that lands on his chest.", /kneels with blood on his face/, /runs down/],
+  ["The man on the right kneels with blood on his face. The man on the left throws a kick that lands on his chest.", /kneels with blood on his face/, /stains/],
   ["The woman cuts the man with a sword and blood runs down his arm. The blade lands on his shield.", /blood runs down his arm/, /After the hit/],
-  ["The man on the right throws a cross that lands on the nose of the man on the left. The head snaps back. After the hit, blood appears under his nose.", /nose of the man on the left to/, /nose of the man on the right/],
+  ["The man on the right throws a cross that lands on the nose of the man on the left. The head snaps back. After the hit, blood appears under his nose.", /under the nose of the man on the left\./, /nose of the man on the right/],
   ["The fist lands on the jaw of the woman on the left. She steps back.", /steps back/, /blood/],
 ] as const) {
   const r = gestesNets(t);
