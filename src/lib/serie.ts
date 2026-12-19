@@ -2,7 +2,7 @@
 // de la précédente (prise unique, voir photoDeDepart) ; ici, seul le texte de chaque vidéo est écrit : par l'IA du PC
 // (LM Studio, via la passerelle), sinon par un découpage simple de l'histoire. Testable seul
 // (tests/serie.test.ts).
-import { parleDeCombat, sansObjets } from "./combat.ts";
+import { demandeUnCombat, parleDeCombat, sansObjets } from "./combat.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -68,6 +68,7 @@ const ECRITURE_LTX_CALME = ECRITURE_LTX.split("\n")
       ? "- Every clip is different: never the same action twice. When you choose the number of clips, stop when the story is told. The last clip ALWAYS shows the ending the text gives; when the text gives none, do not invent one."
       : l.replace("- Not a fight: ", "- ").replace("Never \"he\", \"his opponent\" or \"who\"", "Never \"he\", \"she\" or \"who\"").replace("A fight or big movements", "Big movements").replace("showing both full bodies", "showing the whole bodies"),
   )
+  .concat("- Something or someone that travels (a vehicle, a runner, an animal, a boat): say from which side of the picture to which side, or towards what, how fast (it goes the way its front or face points in the photo), and that it is STILL moving in the last sentence, unless the user's text makes it stop. Even in the last clip nothing freezes into a final pose: the last image is still alive.")
   .concat("- Nobody hits, pushes or hurts anyone. Never write that the place, the background or a person \"remains static\", \"stays still\" or \"does not move\".")
   .join("\n");
 
@@ -258,12 +259,12 @@ export async function texteLocal(systeme: string, demande: string, env: Env = pr
 export async function decrireApparence(imageUrl: string, env: Env = process.env, avecLieu = true): Promise<string | null> {
   const r = await texteLocal(
     "You describe a photo for a video model. Plain English, no lists, no other text.",
-    `Describe exactly what each person wears, from head to feet (colours, type of garment, length: shorts or long trousers, shoes, accessories), and their hair, in one short sentence per person.${avecLieu ? " Then one short sentence describing the place." : " Do not describe the place or the background."}`,
+    `Describe exactly what each person wears, from head to feet (colours, type of garment, length: shorts or long trousers, shoes, accessories), and their hair, in one short sentence per person. If the photo has an animal, a vehicle, a product or another main thing, one short sentence for each: what it is, its colour, where it is and which way it faces. Never say that something is absent.${avecLieu ? " Then one short sentence describing the place." : " Do not describe the place or the background."}`,
     env,
     imageUrl,
   );
   const t = r?.replace(/\s+/g, " ").trim();
-  return t && t.length > 20 ? t.slice(0, 700) : null;
+  return t && t.length > 20 ? t.slice(0, 900) : null;
 }
 
 // LTX : ce qui se perd d'un clip à l'autre (chaussures, bijoux, marque d'un produit, collier d'un animal…), en
@@ -473,7 +474,8 @@ export async function planifier(
     const ou = (l: PlanCree[], garde: (p: PlanCree) => boolean) => l.flatMap((p, i) => (garde(p) ? [i] : []));
     const defauts = (l: PlanCree[]) => ({
       trop: ou(l, (p) => coupsDe(p.action) > COUPS_MAX),
-      vides: sansCoup(l),
+      // Un combat demandé où personne ne frappe (« they stare at each other ») : toutes les vidéos sont à reprendre
+      vides: demandeUnCombat(histoire) && l.every((p) => !coupsDe(p.action)) ? l.map((_, i) => i) : sansCoup(l),
       mous: ou(l, (p) => combatMou(p.action)).filter((i) => !sansCoup(l).includes(i)),
       doubles: repetees(l),
     });

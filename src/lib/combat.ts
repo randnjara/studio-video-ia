@@ -33,3 +33,6 @@ export const estCombat = (texte: string) => MOT_DE_COUP.test(sansObjets(texte));
 const HISTOIRE_DE_COMBAT =
   /\b(?:mi(?:ady|famely|fandaka|fanoto|totohondry)|mpiady|ady(?!\s+hevitra)|mamely|mandaka(?!\s+(?:ny\s+)?baolina)|daka|totohondry|tehamaina|kapoka|kung[\s-]?fu|karat[ée]|judo|taekwondo|box(?:e|eurs?|ers?|ing)|mma|bagarr\w*|duels?|arts?\s+martia\w+|martial|combat(?:s|tants?|tre)?(?!\w*\s+(?:contre\s+)?(?:l['’]|(?:le|la|les|un|une)\s+)?(?:feu|incendie|flamme|stress|froid|faim|maladie|fatigue|rides|taches))|se\s+batt\w+|battent|frapp\w+|coups?\s+de\s+(?:poing|pied|tête|genou|coude)|gifl\w+|slaps?)\b/i;
 export const parleDeCombat = (histoire: string) => HISTOIRE_DE_COMBAT.test(histoire) || estCombat(histoire);
+// Le texte demande qu'on se batte (verbe), pas seulement un boxeur dans l'image : au moins un coup doit alors être écrit
+export const demandeUnCombat = (histoire: string) =>
+  /\b(?:mi(?:ady|famely|fandaka)|mamely|se\s+batt\w+|battent|combattent|fight(?:s|ing)?)\b/i.test(histoire) && parleDeCombat(histoire);
