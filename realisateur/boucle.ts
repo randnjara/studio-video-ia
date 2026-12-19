@@ -96,7 +96,7 @@ async function analyser(film: Film) {
     for (let i = 0; i < 3 && !lu; i++) {
       const r = await texteLocal(systeme, i ? `${demande}\n\nAnswer with ONLY the JSON object.` : demande);
       if (r === null) throw new Attente("L'IA du PC est occupée : la lecture reprendra toute seule.");
-      lu = lireAnalyse(r, borne, fiches.personnages);
+      lu = lireAnalyse(r, borne, fiches.personnages, lignes);
     }
     if (!lu) return majFilm(film, { etat: "erreur", erreur: "L'IA n'a pas réussi à lire le scénario. Cliquez sur « Relire »." });
     fiches.personnages = lu.personnages;

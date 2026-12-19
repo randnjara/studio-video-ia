@@ -14,6 +14,8 @@ const r = lireAnalyse(rep, [1, 9], connus)!;
 vrai(r.personnages.length === 2 && r.personnages[0].nom === "Rabé" && r.personnages[0].description === "tall" && r.personnages[1].genre === "femme", "personnages réunis");
 vrai(r.scenes[0].de === 1 && r.scenes[0].a === 5 && r.scenes[1].de === 6 && r.scenes[1].a === 9, "scènes sans trou");
 vrai(r.scenes[0].presents[0].nom === "Rabé" && r.scenes[1].presents.length === 1 && r.suite, "noms connus, blessure gardée");
+const preuve = (proof: string) => lireAnalyse(JSON.stringify({ scenes: [{ from: 1, present: [{ name: "Rabe", proof, state: "x" }] }] }), [1, 2], connus, ["Lavo i Rabe.", "Maratra ny handriny!"])!.scenes[0].presents[0].etat;
+vrai(preuve("maratra ny handriny") === "x" && preuve("shirt torn") === "" && preuve("") === "", "état sans preuve dans le texte : refusé");
 vrai(lireAnalyse("désolé", [1, 2], []) === null && lireAnalyse('{"scenes":[]}', [1, 2], []) === null, "réponse illisible refusée");
 const avant: Scene = { de: 1, a: 3, titre: "Z", lieu: "Trano", decor: "", moment: "", presents: [{ nom: "Rasoa", etat: "" }] };
 const suite = ajouterBloc([avant], { ...r, scenes: r.scenes.map((s) => ({ ...s, de: s.de + 3, a: s.a + 3 })) });

@@ -68,12 +68,14 @@ export function consigneAnalyse(lignes: string[], [de, a]: [number, number], con
     "A new scene starts when the place changes, when time jumps, or when the people present change completely. A continuous conversation, fight or action in one place is ONE scene.",
     "Answer with ONLY one JSON object:",
     '{"characters":[{"name":"…","gender":"man|woman","look":"age, hair, build, usual clothes, in English"}],',
-    '"scenes":[{"from":first line number,"to":last line number,"title":"short title in the language of the screenplay","place":"short place name","set":"the place in one English sentence: what is seen, indoor or outdoor","time":"day|night|dawn|dusk","continues":true or false,"present":[{"name":"…","state":"clothes if changed, wounds, dirt, objects held, in English; empty if nothing special"}]}]}',
+    '"scenes":[{"from":first line number,"to":last line number,"title":"short title in the language of the screenplay","place":"short place name","set":"the place in one English sentence: what is seen, indoor or outdoor","time":"morning|day|evening|night","continues":true or false,"present":[{"name":"…","proof":"the exact words of the screenplay that say it, copied; empty if none","state":"what those words change on this person, in English: wound and where, other clothes, dirt, object carried; empty if no proof"}]}]}',
     "Rules:",
     "- Scenes follow each other without any gap: every line number of the block belongs to exactly one scene.",
     "- Character names: exactly the known names below when it is the same person (also when the text uses a nickname, \"he\", \"the father\"…). Add only people who are visible on screen; never a narrator, never a crowd.",
     "- Same thing for places: reuse the exact known place name when it is the same place.",
-    "- \"present\": every person visible in the scene, the most important first. \"state\" carries on from scene to scene: a wound, torn or wet clothes, a bandage or an object stay until the text heals, changes or drops them. Never invent a wound.",
+    "- \"present\": every person visible in the scene, the most important first.",
+    "- \"state\" is how the person looks at the very START of the scene, before its events: what happens during the scene shows from the next scene on. It carries on from scene to scene: a wound, other clothes, a bandage stay until the text heals, changes or removes them. Translate the proof word for word: never guess (a fall does not tear a shirt, a fight does not always wound).",
+    "- The screenplay may be in Malagasy: maraina = morning, atoandro = day, hariva = evening, alina = night; ratra, maratra = wound, wounded; ra = blood; handrina = forehead, takolaka = cheek, loha = head, tanana = hand, sandry = arm, tongotra = leg or foot, molotra = lip, maso = eye; rovitra = torn; akanjo = clothes; lena = wet; mbola = still; lavo = falls.",
     "- \"continues\" is true only for the first scene of the block, when it is the rest of the previous scene.",
   ].join("\n");
   const demande = [
@@ -92,7 +94,7 @@ export function consigneAnalyse(lignes: string[], [de, a]: [number, number], con
 const texteDe = (v: unknown, max = 300) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 // Réponse de l'IA pour un bloc, remise d'aplomb : scènes triées, sans trou ni recouvrement, noms connus gardés
-export function lireAnalyse(reponse: string, [de, a]: [number, number], connus: Personnage[]): (Analyse & { suite: boolean }) | null {
+export function lireAnalyse(reponse: string, [de, a]: [number, number], connus: Personnage[], lignes: string[] = []): (Analyse & { suite: boolean }) | null {
   const debut = reponse.indexOf("{");
   const fin = reponse.lastIndexOf("}");
   if (debut < 0 || fin <= debut) return null;
@@ -113,6 +115,9 @@ export function lireAnalyse(reponse: string, [de, a]: [number, number], connus: 
     if (deja) deja.description ||= description;
     else personnages.push({ nom, genre: /^(?:wom|fem|girl)/i.test(texteDe(c.gender)) ? "femme" : "homme", description });
   }
+  // Un état n'est gardé que si sa preuve est vraiment dans le scénario : l'IA inventait une chemise déchirée (19/12/2026)
+  const texteLu = ` ${memeNom(lignes.slice(0, a).join(" "))} `;
+  const prouve = (preuve: string) => !lignes.length || (memeNom(preuve).length > 2 && texteLu.includes(memeNom(preuve)));
   const lues = objets(brut.scenes)
     .map((s) => ({
       de: Math.round(Number(s.from)),
@@ -123,7 +128,7 @@ export function lireAnalyse(reponse: string, [de, a]: [number, number], connus: 
       moment: texteDe(s.time, 20).toLowerCase(),
       presents: objets(s.present).flatMap((p) => {
         const nom = nomConnu(texteDe(p.name, 60));
-        return nom ? [{ nom, etat: texteDe(p.state) }] : [];
+        return nom ? [{ nom, etat: prouve(texteDe(p.proof)) ? texteDe(p.state) : "" }] : [];
       }),
     }))
     .filter((s) => Number.isFinite(s.de) && s.de >= de && s.de <= a)
