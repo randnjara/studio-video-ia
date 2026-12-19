@@ -113,6 +113,7 @@ vrai(reparerCombat([p2("The man on the left drives an elbow strike into the face
 const net7 = gestesNets("The elbow lands on the face of the man on the right. After the hit, a split appears on his lower lip and he spits red blood into the water. He steps back.");
 vrai(!/spits/.test(net7) && /blood runs down the cheek/.test(net7) && /steps back/.test(net7), `sang craché retiré : ${net7}`);
 vrai(gestesNets("The fist lands on his jaw. He spits blood into the river. He steps back.") === "The fist lands on his jaw. He steps back. After the hit, a small split opens on the lower lip and a thin line of blood runs down to the chin.", "sang craché seul");
+vrai(/staggers backward through the water with a low splash around their legs/.test(gestesNets("The kick lands on the torso, and the man staggers backward through the water with a big splash.")), "l'eau ne cache personne");
 // Sang comme dans la vraie vie : de l'endroit touché, vers le bas, jamais d'un coup au corps
 for (const [t, attendu, interdit] of [
   ["The man on the left throws a kick that lands on the ribs of the man on the right. After the hit, blood runs down his chest. He steps back.", /steps back/, /blood/],

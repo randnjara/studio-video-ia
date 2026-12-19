@@ -9,7 +9,7 @@ import numpy as np
 
 MODELE = os.environ.get("YOLOX", "/app/modeles/dwpose/yolox_l.onnx")
 COTE = 640
-PART_GARDEE = 0.7  # fin coupée seulement si au moins 70 % du clip reste
+PART_GARDEE = 0.6  # fin coupée seulement si au moins 60 % du clip reste, sinon le clip est refait
 BIEN_VUE = 0.5  # part de sa taille de départ : en dessous (la tête seule hors de l'eau), le clip suivant la réinventerait
 _reseau = None
 
@@ -60,11 +60,11 @@ def fin_visible(nombres, instants, entieres):
     """Seconde où couper, ou None. nombres : personnes vues à chaque instant, la première mesure est celle du départ ;
     entieres : celles vues en assez grand pour que le clip suivant parte de là."""
     attendu = nombres[0]
-    if not 1 <= attendu <= 4 or min(nombres[-2:]) >= attendu:
-        return None  # foule : le compte n'est pas sûr
-    if max(nombres[-2:]) >= attendu:
-        return None  # vue par moments à la fin : elle est là
-    vus = [t for n, t in zip(entieres, instants) if n >= attendu]
+    # Foule : le compte n'est pas sûr. La plupart des dernières images la montrent : elle est là
+    if not 1 <= attendu <= 4 or sorted(nombres[-3:])[1] >= attendu:
+        return None
+    # Deux mesures de suite : la même personne est parfois comptée deux fois sur une image (plan 3 refait, 19/12/2026)
+    vus = [instants[i] for i in range(1, len(entieres)) if min(entieres[i - 1 : i + 1]) >= attendu]
     return max(vus) if vus else 0.0
 
 
@@ -106,5 +106,6 @@ if __name__ == "__main__":
     assert fin_visible([2, 2, 2, 1, 1], t, [2, 2, 1, 1, 1]) == 1, "disparue à la fin : coupe quand elle est encore bien vue"
     assert fin_visible([2, 1, 2, 1, 2], t, [2, 1, 2, 1, 2]) is None, "cachée un instant"
     assert fin_visible([9, 9, 9, 3, 3], t, [9, 9, 9, 3, 3]) is None, "foule"
+    assert fin_visible([2, 2, 2, 1, 1, 2, 1, 1], [*t, 5, 6, 7], [2, 2, 2, 1, 1, 2, 1, 1]) == 2, "comptée deux fois un instant"
     assert fin_visible([0, 0, 1, 0, 0], t, [0, 0, 1, 0, 0]) is None, "pas de personne"
     print("personnes : OK")

@@ -436,6 +436,8 @@ export const gestesNets = (action: string) => {
   t = phrases
     .join(" ")
     .replace(/\bfollows (?:up )?(?:immediately |instantly |at once )?with (an? )/gi, "throws $1");
+  // Une grande gerbe d'eau cache celui qui recule : il disparaît à la fin du clip (plans 3 du 19/12/2026)
+  t = t.replace(/\b(?:an?\s+)?(?:huge|big|large|massive|giant|enormous|great)\s+(?:water\s+)?(?:splash(?:es)?|explosions? of water|water explosion|wave of water|cloud of (?:dust|smoke|sand))\b/gi, (m) => (/dust|smoke|sand/i.test(m) ? "a little dust at their feet" : "a low splash around their legs"));
   if (!/\b(?:lands?|hits?|strikes?|connects?|slams?|smash\w*)\b/i.test(t)) return t;
   return sangPossible(t
     .replace(/,?\s+(?:while|and|then)\s+wip(?:es|ing)\s[^.!?]*/gi, "")
