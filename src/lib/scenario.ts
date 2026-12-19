@@ -223,6 +223,17 @@ export function contexteDePartie(p: Pick<Partie, "lieu" | "decor" | "moment" | "
 }
 
 // Image de départ d'une partie, faite avec les photos d'origine : personnages (2 par passe), puis lieu
+// Essai du 20/12/2026 : « Wound on the forehead » donnait des traits gravés sur la peau, comme un tatouage
+export function etatVisible(etat: string): string {
+  return /\b(?:wound\w*|cuts?|injur\w+|bleed\w*|blood\w*|scratch\w*|graz\w+|bruis\w+)\b/i.test(etat)
+    ? `${etat.trim().replace(/[.\s]+$/, "")} (one small real injury of broken skin, about two centimetres long, slightly swollen, with a little dark red dried blood, as after a real fall; never a drawing, a pattern, engraved lines or a tattoo; the rest of the skin is clean)`
+    : etat;
+}
+
+// Place et posture de chacun à la première seconde, demandées à l'IA texte (le scénario est souvent en malgache)
+export const consignePose = (p: Pick<Partie, "texte" | "presents">) =>
+  `${p.texte.slice(0, 1500)}\n\nPeople who must ALL be visible in the first frame, from left to right: ${p.presents.map((x) => x.nom).join(", ")}.\nIn ONE English sentence of at most 40 words, say the posture and position of each of them at the very FIRST second of this scene, before anything happens (standing, sitting on what, kneeling, what they hold). Use their names. Never mention clothes, hair, injuries or feelings.`;
+
 export function consigneImage(
   p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">,
   personnages: Personnage[],
@@ -230,6 +241,7 @@ export function consigneImage(
   imageLieu: number | null,
   format: string,
   base?: { image: number; noms: string[] },
+  pose?: string | null,
 ): string {
   const ligne = p.presents.map((x, i) => {
     const photo = avecPhoto.find((y) => y.nom === x.nom);
@@ -241,7 +253,7 @@ export function consigneImage(
         ? `${x.nom}${place}: the person already in image ${base!.image}, completely unchanged`
         : photo
           ? `${x.nom}${place}: the ${f?.genre === "femme" ? "woman" : "man"} of image ${photo.image} and of no other image: the face, hairstyle, body, clothes and shoes of image ${photo.image}${f?.description ? ` (${f.description})` : ""}`
-          : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${x.etat}` : "")
+          : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${etatVisible(x.etat)}` : "")
     );
   });
   const n = p.presents.length;
@@ -249,12 +261,13 @@ export function consigneImage(
     `Photorealistic cinematic film still, ${format} frame.`,
     n ? `Exactly ${n} ${n > 1 ? "people" : "person"} in the image: ${ligne.join("; ")}.` : "No person in the image.",
     imageLieu
-      ? `The place is exactly the one of image ${imageLieu}: same architecture, furniture, objects, colours and light. Ignore any person in image ${imageLieu}.`
+      ? `The place is exactly the one of image ${imageLieu}: same architecture, ground, plants, furniture, objects and colours${p.moment ? `, but lit as at this time of day: ${p.moment}, the people and the place still clearly readable` : " and light"}. Ignore any person in image ${imageLieu}.`
       : `The place: ${p.lieu}${p.decor ? `, ${p.decor}` : ""}. Do not keep the background of the photos of the people.`,
     p.moment ? `Time: ${p.moment}.` : "",
     // Essai du 19/12/2026 : la femme en robe jaune portait la chemise et le pantalon de l'homme d'à côté
     n > 1 ? "Each person keeps their OWN outfit and hairstyle: never give one person's clothes, shoes or hair to another, never dress two people alike." : "",
-    n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit, standing naturally as at the start of the scene." : "",
+    n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit. The feet and shoes of everyone are inside the frame." : "",
+    n ? `Opening moment: ${pose || "everyone stands naturally, as at the start of the scene."} This is about posture and position only, never about clothes.` : "",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers.",
     avecPhoto.length ? "Keep every face exactly as in its reference photo: do not beautify, rejuvenate or mix the faces." : "",
   ]
@@ -271,8 +284,9 @@ export function consigneControle(p: Pick<Partie, "presents">, personnages: Perso
   return [
     "Look at this film still and compare it with what was asked.",
     qui.length ? `Expected people:\n${qui.join("\n")}` : "",
-    'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false}]}',
+    'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false, "feet": true or false, "state": true or false}]}',
     "true means the same garment type and colour, the same hairstyle, the same kind of shoes; small differences of light are fine; true when that part is hidden.",
+    '"feet" is true only when the feet or shoes of this person are inside the frame. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin; true when there is no allowed change.',
   ]
     .filter(Boolean)
     .join("\n");
@@ -284,6 +298,6 @@ export function ecartImage(reponse: string | null, attendus: number): { ecart: n
   if (!reponse || n === undefined) return null;
   const defauts: string[] = Number(n) === attendus ? [] : [`${n} personne(s) au lieu de ${attendus}`];
   for (const m of reponse.matchAll(/\{[^{}]*"name"\s*:\s*"([^"]*)"[^{}]*\}/g))
-    for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
+    for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"], ["feet", "cadrage"], ["state", "blessure ou état"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
   return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
 }

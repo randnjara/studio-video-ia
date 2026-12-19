@@ -1,4 +1,4 @@
-import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, etatVisible, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -38,4 +38,6 @@ vrai(img.includes("Exactly 2 people") && img.includes("image 1") && img.includes
 vrai(img.includes("never give one person's clothes") && consigneControle(r.scenes[1], r.personnages).includes("Rasoa, number 1 from the left: blue dress"), "chacun sa tenue");
 vrai(ecartImage('{"people": 2, "check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true},{"name":"Rasoa","seen":"khaki shirt","hair":false,"clothes":false,"shoes":true}]}', 2)?.defauts.join() === "Rasoa : cheveux,Rasoa : tenue", "tenue échangée repérée");
 vrai(ecartImage('{"people":3,"check":[]}', 2)?.ecart === 4 && ecartImage('{"people":2}', 2)?.ecart === 0 && ecartImage(null, 2) === null, "nombre de personnes");
+vrai(etatVisible("Wound on the forehead.").includes("never a drawing") && etatVisible("Carrying a basket.") === "Carrying a basket.", "blessure réaliste, autres états inchangés");
+vrai(ecartImage('{"people":1,"check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true,"feet":false,"state":false}]}', 1)?.defauts.join() === "Rabe : cadrage,Rabe : blessure ou état", "cadrage et blessure contrôlés");
 console.log("scenario : OK");

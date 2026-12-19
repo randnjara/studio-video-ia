@@ -12,7 +12,7 @@ import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneControle, consigneImage, contexteDePartie, ecartImage, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm } from "@/lib/scenario";
 import { decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -153,6 +153,9 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
   // Le moteur d'images demande au moins une image en entrée : sans photo pour cette scène, une autre sert de départ
   const secours = refs[0]?.image_path;
   if (!avec.length && !photoLieu && !secours) throw new Pause("Ajoutez au moins une photo de personnage ou de lieu.");
+  const pose = p.presents.length
+    ? (await texteLocal("You prepare film stills. Answer with one plain English sentence, no other text.", consignePose(p), process.env).catch(() => null))?.replace(/\s+/g, " ").trim().slice(0, 350)
+    : null;
   let meilleure = "";
   let ecart = Infinity;
   let defauts: string[] = [];
@@ -173,7 +176,7 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
       const maintenant = [...faits, ...lot.map((x) => x.nom)];
       // Les personnes sans photo ne sont demandées qu'à la dernière passe
       const visibles = i === passes.length - 1 ? p : { ...p, presents: p.presents.filter((x) => maintenant.includes(x.nom)) };
-      const prompt = consigneImage(visibles, personnages, lot.map((x, k) => ({ nom: x.nom, image: k + (chemin ? 2 : 1) })), imageLieu, format, base);
+      const prompt = consigneImage(visibles, personnages, lot.map((x, k) => ({ nom: x.nom, image: k + (chemin ? 2 : 1) })), imageLieu, format, base, pose);
       const suivant = `${racine}-${i}.jpg`;
       await faireImage(vide ? `${prompt}\nA completely new image: keep nothing from image 1, neither its people nor its background.` : prompt, images, format, suivant);
       chemin = suivant;
@@ -185,7 +188,7 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
     if (e < ecart) [meilleure, ecart, defauts] = [chemin, e, vu?.defauts ?? []];
   }
   // Mieux vaut une partie à revoir que des vidéos avec la mauvaise personne ou la mauvaise tenue
-  if (defauts.some((d) => !d.endsWith("chaussures"))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
+  if (defauts.some((d) => !/(?:chaussures|cadrage|état)$/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
   // Lieu sans photo : la première image, vidée de ses personnes, devient sa référence pour les scènes suivantes
   if (!photoLieu && cle) {
     let lieu = meilleure;
@@ -327,7 +330,16 @@ async function dureeDe(fichier: string) {
 // son est réécrit, pour rester calé même après des dizaines de parties.
 export async function mettreBoutABout(fichiers: string[], dossier: string, sortie: string) {
   const liste = join(dossier, "liste.txt");
-  await writeFile(liste, fichiers.map((f) => `file '${f.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`).join("\n"));
+  // Le son d'une partie dépasse ses images de quelques centièmes : sans « outpoint », l'image restait figée à chaque
+  // raccord (essai du 20/12/2026 : 4 images, puis 2) et le film n'était plus à 30 images/s constantes
+  const lignes: string[] = [];
+  for (const f of fichiers) {
+    const { stderr } = await lancer(await ffmpeg(), ["-hide_banner", "-i", f, "-map", "0:v:0", "-c", "copy", "-f", "null", "-"], { maxBuffer: 1e8 });
+    const images = Number([...stderr.matchAll(/frame=\s*(\d+)/g)].pop()?.[1]);
+    if (!images) throw new Error("Une partie du film est illisible.");
+    lignes.push(`file '${f.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`, `outpoint ${(images / 30).toFixed(6)}`);
+  }
+  await writeFile(liste, lignes.join("\n"));
   await lancer(await ffmpeg(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", liste, "-c:v", "copy", "-af", "aresample=async=1000", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", sortie], { maxBuffer: 1e8 });
 }
 
