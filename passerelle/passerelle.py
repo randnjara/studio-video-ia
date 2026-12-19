@@ -119,7 +119,7 @@ def montages_code(groupe):
         return []
     args = []
     for nom in sorted(os.listdir(dossier)):
-        if nom.endswith(".py") and not nom.startswith("test_"):
+        if nom.endswith((".py", ".npz")) and not nom.startswith("test_"):
             args += ["-v", f"{os.path.join(dossier, nom)}:/app/{nom}:ro"]
     return args
 
