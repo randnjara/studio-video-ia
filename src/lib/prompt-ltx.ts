@@ -1,6 +1,7 @@
 // Prompt envoyé à LTX-2.3 : seulement l'action, en un court paragraphe (voir ECRITURE_LTX dans serie.ts).
 // Testable seul (tests/prompt-ltx.test.ts).
 import { estCombat, MOT_DE_COUP } from "./combat.ts";
+import { enMotsClairs } from "./mouvements.ts";
 
 // Règles que le studio ajoutait à chaque vidéo, encore écrites dans les plans déjà créés : elles figeaient LTX
 const REGLES = [
@@ -79,6 +80,8 @@ function poingsFermes(t: string): string {
 export function promptLtx(action: string, personnages = ""): string {
   let t = action;
   for (const r of REGLES) t = t.replace(r, " ");
+  // « throws a teep » : LTX ne connaît pas ce nom, il reçoit des mots clairs (mouvements.ts)
+  if (estCombat(enMotsClairs(t))) t = enMotsClairs(t);
   if (estCombat(t) || /\bcamera stays\b/i.test(t)) t = t.replace(CAMERA_QUI_BOUGE, "");
   t = t.replace(MISE_EN_PAGE, " ").replace(/\s+/g, " ").replace(/\s+([.,;])/g, "$1").replace(/,+(?=[.!?])/g, "").replace(/\.{2,}/g, ".").trim();
   t = t.replace(DECOR_FIGE, (p) => (/\bcamera\b/i.test(p) ? p : "")).replace(/\s+/g, " ").trim();

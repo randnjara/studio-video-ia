@@ -3,7 +3,8 @@
 // (LM Studio, via la passerelle), sinon par un découpage simple de l'histoire. Testable seul
 // (tests/serie.test.ts).
 import { sangPossible } from "./sang.ts";
-import { demandeUnCombat, parleDeCombat, sansObjets } from "./combat.ts";
+import { demandeUnCombat, estCombat, parleDeCombat, sansObjets } from "./combat.ts";
+import { consigneMouvements, ecarts, enMotsClairs, montre, mouvementsDe, nommerLeCoup, repartition } from "./mouvements.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -28,7 +29,7 @@ export const TENUE_SERIE =
 // ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
 // combat : faux quand l'histoire n'en parle pas (voir planifier) ; les règles de combat ne sont alors pas données
 // photo : ce que montre la photo de départ (decrireApparence), lu par l'IA qui écrit, pour nommer les bonnes personnes
-export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean };
+export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean; gestes?: string };
 
 // Prompt court pour LTX-2.3 (essai du 18/12/2026, même photo, même graine) : le long prompt plein de règles (« no zoom,
 // no cut, same face… ») donnait des poses figées, des sauts et un gros plan ; un court paragraphe anglais qui raconte
@@ -81,7 +82,7 @@ const ECRITURE_LTX_CALME = ECRITURE_LTX.split("\n")
 
 // Le malgache est mal compris par l'IA texte : les mots d'action courants, traduits d'avance
 const LEXIQUE_MALGACHE =
-  "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, fasika = sand, vato = stone, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = go, move (a person walks, a vehicle drives), mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other, mamboatra / manamboatra = repair, make, hoho = nail, maka = take, pick up, mametraka = put down, put in, manainga = lift, manome = give, mandray = receive, take, mitondra = carry (a vehicle: drive), manokatra = open, manidy = close, mandraraka = pour, misotro = drink, mihinana = eat, mahandro = cook, manasa = wash, mamafa = wipe, sweep, manoratra = write, mamaky = read, mamihina = hug, manoroka = kiss, milomano = swim, manidina = fly, matory = sleep, miasa = work, milalao = play, mivarotra = sell, mividy = buy, fiara / tomobila = car, vehicle (the one in the photo), kamiao = truck, moto = motorbike, bisikileta = bicycle, sambo / lakana = boat, lalana = road, tsena = market, trano = house, lakozia = kitchen, varavarana = door, latabatra = table, seza = chair, harona = basket, kitapo = bag, vilany = pot, lovia = plate, vera = glass, sotro = spoon, antsy = knife, boky = book, finday = phone, baolina = ball, voasary = orange (the fruit), paoma = apple, akondro = banana, voankazo = fruit, vary = rice, mofo = bread, hena = meat, sakafo = food, alika = dog, saka = cat, omby = zebu, cow, akoho = chicken, vorona = bird, soavaly = horse, trondro = fish, hazo = tree, ravina = leaf, voninkazo = flower, vovoka = dust, afo = fire, setroka = smoke, orana = rain, ranomasina = sea, tendrombohitra = mountain, mena = red, manga = blue (as a fruit: mango), maitso = green, mavo = yellow, fotsy = white, mainty = black. The thing named in the text stays that thing, even if the photo shows others next to it.";
+  "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, fasika = sand, vato = stone, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, takolaka = cheek, saoka = chin, orona = nose, vava = mouth, maso = eye, handrina = forehead, tenda = throat, hatoka = nape, tehezana = ribs, fe = thigh, kiho = elbow, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = go, move (a person walks, a vehicle drives), mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other, mamboatra / manamboatra = repair, make, hoho = nail, maka = take, pick up, mametraka = put down, put in, manainga = lift, manome = give, mandray = receive, take, mitondra = carry (a vehicle: drive), manokatra = open, manidy = close, mandraraka = pour, misotro = drink, mihinana = eat, mahandro = cook, manasa = wash, mamafa = wipe, sweep, manoratra = write, mamaky = read, mamihina = hug, manoroka = kiss, milomano = swim, manidina = fly, matory = sleep, miasa = work, milalao = play, mivarotra = sell, mividy = buy, fiara / tomobila = car, vehicle (the one in the photo), kamiao = truck, moto = motorbike, bisikileta = bicycle, sambo / lakana = boat, lalana = road, tsena = market, trano = house, lakozia = kitchen, varavarana = door, latabatra = table, seza = chair, harona = basket, kitapo = bag, vilany = pot, lovia = plate, vera = glass, sotro = spoon, antsy = knife, boky = book, finday = phone, baolina = ball, voasary = orange (the fruit), paoma = apple, akondro = banana, voankazo = fruit, vary = rice, mofo = bread, hena = meat, sakafo = food, alika = dog, saka = cat, omby = zebu, cow, akoho = chicken, vorona = bird, soavaly = horse, trondro = fish, hazo = tree, ravina = leaf, voninkazo = flower, vovoka = dust, afo = fire, setroka = smoke, orana = rain, ranomasina = sea, tendrombohitra = mountain, mena = red, manga = blue (as a fruit: mango), maitso = green, mavo = yellow, fotsy = white, mainty = black. The thing named in the text stays that thing, even if the photo shows others next to it.";
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
 // qui : homme ou femme (pour la voix) ; nom : la personne qui parle, toujours le même d'une vidéo à l'autre (une voix
@@ -114,6 +115,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
       : `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
     ...(mise.methode ? [mise.methode] : []),
     ...(mise.ltx ? [mise.combat === false ? ECRITURE_LTX_CALME : ECRITURE_LTX] : []),
+    ...(mise.gestes ? [mise.gestes] : []),
     "Lines:",
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
     "- Each line: {\"speaker\": who says it, a short name kept the same in every clip (their name if the text gives one, else \"the old man\", \"the girl\", \"man 2\"…), \"gender\": \"man\" or \"woman\", \"position\": \"left\", \"right\" or \"alone\" (where that person stands in the image; \"alone\" when nobody else is visible), \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
@@ -321,7 +323,7 @@ export async function decrireLieu(imageUrl: string, env: Env = process.env): Pro
 // Les vidéos de la création (actions et paroles), et si l'IA du PC les a écrites. Sans elle : les phrases réparties
 // dans l'ordre, et les paroles entre guillemets posées sur les vidéos dans l'ordre aussi.
 // Coups portés dans une action : au-delà de deux en 5 s, LTX les mélange (film du 18/12/2026 : 4 à 6 par vidéo)
-const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|headbutts?|slaps?|blows?)\b/gi;
+const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|(?:palm|hand|forearm) strikes?|backfists?|hammer fists?|headbutts?|slaps?|blows?)\b/gi;
 export const COUPS_MAX = 2;
 export function coupsDe(texte: string): number {
   const action = sansObjets(texte);
@@ -374,9 +376,9 @@ export function appliquerRelecture(plans: PlanCree[], reponse: string): { plans:
   return { plans: sortie, corrigees };
 }
 
-export async function relire(histoire: string, plans: PlanCree[], suiteDe: string[] = [], env: Env = process.env, photo?: string) {
+export async function relire(histoire: string, plans: PlanCree[], suiteDe: string[] = [], env: Env = process.env, photo?: string, gestes = "") {
   const reponse = await texteLocal(
-    RELECTURE,
+    gestes ? `${RELECTURE}\n${gestes}` : RELECTURE,
     [
       photo ? `The photo (first frame of the first clip): ${photo}` : "",
       suiteDe.length ? `Previous episode, already filmed:\n${suiteDe.map((p, i) => `${i + 1}. ${p}`).join("\n")}` : "",
@@ -472,8 +474,8 @@ export const gestesNets = (action: string) => {
   if (!/\b(?:falls?|collapses?|kneels?|(?:his|her|one) knees?|ground|floor|grabs?|holds?|clinch\w*|wrestl\w*|chok\w*|apart|step(?:s|ped)? forward)\b/i.test(t) && (t.match(/\bthe (?:\w+ )?(?:man|woman|boy|girl|fighter)\b/gi)?.length ?? 0) > 1)
     {
       // Le bras ou la jambe qui a touché restait tendu, posé sur l'autre : le geste est dit jusqu'au bout
-      const dernier = [...t.matchAll(/\b(?:(kick\w*|foot|heel|sole)|(punch\w*|jab|cross|hook|uppercut|fist))\b/gi)].pop();
-      const retour = !dernier ? "" : dernier[1] ? " The foot comes straight back down right after the hit." : " The fist comes straight back to the chin right after the hit.";
+      const dernier = [...t.matchAll(/\b(?:(kick\w*|foot|heel(?! of (?:his|her|the|an?) (?:open )?(?:hand|palm))|sole)|(punch\w*|jab|cross|hook|uppercut|fist|palm|hand strike))\b/gi)].pop();
+      const retour = !dernier ? "" : dernier[1] ? " The foot comes straight back down right after the hit." : /palm|hand/i.test(dernier[0]) ? " The hand comes straight back to the chin right after the hit." : " The fist comes straight back to the chin right after the hit.";
       t = t.replace(/(?:\s+After the hit,|\s+The camera\b|$)/, (m) => `${retour}${m}`).replace(/(?:\s+The camera\b|$)/, (m) => ` Then they are two steps apart, facing each other.${m}`);
     }
   return t;
@@ -510,9 +512,10 @@ const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
 
 // Vidéos d'un combat où aucun coup ne touche (18/12/2026 : le plan 1 ne montrait que la jambe qui redescend). La dernière
 // peut montrer la fin du combat ; celles qui ont des paroles, un lieu ou une tenue à elles restent.
-export function sansCoup(plans: PlanCree[]): number[] {
+// « gardes » : vidéos qui montrent le coup que l'histoire y met (un « teep » écrit sans le mot « kick »), jamais fondues.
+export function sansCoup(plans: PlanCree[], gardes: number[] = []): number[] {
   if (!histoireDeCombat(plans)) return [];
-  return plans.flatMap((p, i) => (i < plans.length - 1 && libre(p) && !porte(p) ? [i] : []));
+  return plans.flatMap((p, i) => (i < plans.length - 1 && libre(p) && !porte(p) && !gardes.includes(i) ? [i] : []));
 }
 
 // Vidéos qui refont une vidéo d'avant (mêmes suites de mots aux deux tiers)
@@ -534,13 +537,14 @@ export function repetees(plans: PlanCree[]): number[] {
 
 // Ce que l'IA n'a pas corrigé elle-même : une vidéo sans coup devient la première phrase de la suivante ; une répétition
 // est retirée quand le nombre de vidéos est libre.
-export function reparerCombat(plans: PlanCree[], n: Longueur): PlanCree[] {
+export function reparerCombat(plans: PlanCree[], n: Longueur, gardes: number[] = []): PlanCree[] {
   let liste = plans;
   if (n === "auto") {
     const r = repetees(liste);
     liste = liste.filter((_, i) => !r.includes(i));
   }
-  for (let vides = sansCoup(liste); vides.length; vides = sansCoup(liste)) {
+  // Une vidéo gardée (coup prévu par l'histoire) ne se fond jamais dans la suivante
+  for (let vides = sansCoup(liste, gardes); vides.length; vides = sansCoup(liste, gardes)) {
     const i = vides[vides.length - 1];
     const debut = liste[i].action.split(/(?<=[.!?])\s+/)[0];
     const suite = { ...liste[i + 1], action: porte(liste[i + 1]) ? `${debut} ${liste[i + 1].action}` : liste[i + 1].action };
@@ -558,11 +562,13 @@ export async function planifier(
   mise: Mise = {},
 ): Promise<{ plans: PlanCree[]; parIA: boolean }> {
   // Une méthode de combat choisie à l'écran, la suite d'un combat ou un combat sur la photo comptent aussi
-  const combat = parleDeCombat([histoire, ...suiteDe].join("\n")) || /GENRE: ACTION/.test(mise.methode ?? "") || /\bfight/i.test(mise.photo ?? "");
-  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat });
+  const combat = parleDeCombat([histoire, ...suiteDe].join("\n")) || /GENRE: ACTION/.test(mise.methode ?? "") || /\bfight/i.test(mise.photo ?? "") ||
+    mouvementsDe(histoire).some((m) => m.famille === "style" && m.nom !== "wrestling");
+  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat, gestes: consigneMouvements(histoire, combat, n) });
   // Une « action » d'un mot (« woman ») n'est pas une vidéo : redemandée comme une réponse illisible
   const lire = (r: string, combien: Longueur) => {
-    const p = partiesDeReponse(r, combien);
+    // Combat : les noms techniques que les moteurs vidéo ne connaissent pas, en mots clairs (mouvements.ts)
+    const p = partiesDeReponse(r, combien)?.map((x) => (combat ? { ...x, action: enMotsClairs(x.action) } : x)) ?? null;
     return mise.ltx && p?.some((x) => x.action.split(" ").length < 8) ? null : p;
   };
   let reponse = await texteLocal(systeme, demande + histoire, env);
@@ -580,6 +586,8 @@ export async function planifier(
   }
   // Toujours pas le nombre demandé, mais de vraies vidéos écrites : gardées, plutôt que rien
   if (mise.ltx && reponse && !parIA) parIA = lire(reponse, "auto");
+  // Vidéos qui montrent le coup que l'histoire leur donne (mouvements.ts)
+  const gardes = (l: PlanCree[]) => repartition(histoire, n).flatMap((m, i) => (l[i] && montre(m, l[i].action) ? [i] : []));
   // LTX : l'IA met souvent trop de coups dans une vidéo, ou un combat où personne n'est touché ; on lui rend sa copie une fois
   if (mise.ltx && parIA && combat) {
     const liste = (l: number[]) => l.map((i) => i + 1).join(", ");
@@ -587,19 +595,22 @@ export async function planifier(
     const defauts = (l: PlanCree[]) => ({
       trop: ou(l, (p) => coupsDe(p.action) > COUPS_MAX),
       // Un combat demandé où personne ne frappe (« they stare at each other ») : toutes les vidéos sont à reprendre
-      vides: demandeUnCombat(histoire) && l.every((p) => !coupsDe(p.action)) ? l.map((_, i) => i) : sansCoup(l),
-      mous: ou(l, (p) => combatMou(p.action)).filter((i) => !sansCoup(l).includes(i)),
+      vides: demandeUnCombat(histoire) && l.every((p) => !coupsDe(p.action)) ? l.map((_, i) => i) : sansCoup(l, gardes(l)),
+      mous: ou(l, (p) => combatMou(p.action)).filter((i) => !sansCoup(l, gardes(l)).includes(i)),
       doubles: repetees(l),
+      // Le coup que l'histoire met dans cette vidéo n'y est pas (tassé dans une autre, ou remplacé par un coup inventé)
+      manquants: ecarts(histoire, n, l.map((p) => p.action)),
     });
-    const poids = (l: PlanCree[]) => { const d = defauts(l); return (d.trop.length + d.mous.length + 2 * d.vides.length + 2 * d.doubles.length) / l.length; };
+    const poids = (l: PlanCree[]) => { const d = defauts(l); return (d.trop.length + d.mous.length + 2 * d.vides.length + 2 * d.doubles.length + 2 * d.manquants.length) / l.length; };
     let texte = reponse;
     for (let tour = 0; tour < 2 && poids(parIA) > 0; tour++) {
-      const { trop, vides, mous, doubles } = defauts(parIA);
+      const { trop, vides, mous, doubles, manquants } = defauts(parIA);
       const corrigee = await texteLocal(
         systeme,
         `${demande}${histoire}\n\nYour previous answer:\n${texte}\n\n` +
           (trop.length ? `Too many strikes in clip ${liste(trop)}: at most ${COUPS_MAX} per clip. ` : "") +
           (vides.length ? `No strike lands in clip ${liste(vides)}: nobody fights there. Put what it shows in the first sentence of a clip, then in the SAME clip one strike lands on the other person, with the reaction. ` : "") +
+          (manquants.length ? `${manquants.map((e) => e.texte).join("; ")}. One move of the story per clip, in its order, done by the person the story names. ` : "") +
           (doubles.length ? `Clip ${liste(doubles)} repeats an earlier clip: ${n === "auto" ? "remove it, or " : ""}write a different strike, by the other person or on another part of the body. ` : "") +
           (mous.length ? `Nobody is hit, or the people hold a pose, in clip ${liste(mous)}: in each of them one strike lands (a block or a dodge is followed at once by a counter that lands), with the reaction of the body that is hit, unless the user's text forbids it. ` : "") +
           `Rewrite the whole JSON array${n === "auto" ? " (you may add or remove clips)" : ` with exactly ${n} clips`}: short sentences, keep the lines, scenes and outfits unchanged.`,
@@ -611,10 +622,12 @@ export async function planifier(
       texte = corrigee;
     }
   }
-  if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo)).plans;
+  if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo, consigneMouvements(histoire, combat, n))).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
   if (mise.ltx && parIA) {
-    const plans = seRelever(reparerCombat(parIA, n).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })));
+    const prevus = repartition(histoire, n);
+    const nommes = combat ? parIA.map((p, i) => (prevus[i] && montre(prevus[i], p.action) ? { ...p, action: nommerLeCoup(prevus[i], p.action, estCombat) } : p)) : parIA;
+    const plans = seRelever(reparerCombat(nommes, n, gardes(nommes)).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })));
     return { plans: combat ? garderVivants(plans) : plans, parIA: true };
   }
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
