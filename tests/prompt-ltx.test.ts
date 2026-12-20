@@ -157,4 +157,9 @@ for (const t of ["The man on the left slaps the man on the right on the cheek.",
   vrai(!/clenched/.test(promptLtx(t)), `pas de poing ajouté : ${t}`);
 vrai(/^Both fighters keep their hands clenched/.test(promptLtx("The man on the left punches the man on the right on the jaw.")), "« punches » : poing fermé aussi");
 vrai(/^The boxer throws a jab with a tightly clenched fist/.test(promptLtx("The boxer throws a jab at the heavy bag.")), "seul : pas de « both fighters »");
+const teep = promptLtx("The man on the left, in black long trousers, lifts his right knee high and drives his sole flat into the belly of the man on the right, in black shorts with orange side stripes, a fast push kick. The impact drives the man on the right back one step. The camera stays wide and still, showing the whole bodies.");
+vrai(/a fast push kick\. Only the man on the left lifts a leg; the man on the right keeps both feet on the ground\. The impact/.test(teep), "daka : ilay mandaka ihany no manangana tongotra");
+vrai(!/Only the/.test(promptLtx("The man on the right swings his leg low in a sweep kick and the man on the left falls into the water.")), "balayage : ilay lavo tsy voatery hijanona");
+vrai(!/Only the/.test(promptLtx("The man on the left kicks the man on the right in the belly. The man on the right kicks back at the thigh of the man on the left.")), "samy mandaka : tsy kitihina");
+vrai(!/Only the/.test(promptLtx("The man on the left punches the man on the right on the jaw.")), "totohondry : tsy kitihina");
 console.log("prompt-ltx : OK");

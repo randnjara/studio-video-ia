@@ -77,6 +77,28 @@ function poingsFermes(t: string): string {
     : dit;
 }
 
+// Un seul pied se lève : sur un « teep » du gauche, LTX levait aussi la jambe de celui qui reçoit et les deux se
+// donnaient un coup de pied (essai du 21/12/2026). La phrase du coup est suivie de qui garde les deux pieds au sol.
+// Pas quand l'autre tombe, saute ou balaie aussi, ni quand les deux frappent du pied dans la même vidéo.
+const DU_PIED = /\b(?:kick\w*|soles?|stamps?|lifts? (?:his|her) (?:right |left |front |back )?(?:knee|leg))\b/i;
+const QUI = /\bthe ((?:[\w-]+ )?(?:man|woman|boy|girl|fighter))\b(?:,? in [^,.;]{1,60}?,?)? on the (left|right)\b|\bthe ((?:[\w-]+ )?(?:man|woman|boy|girl|fighter)) on the (left|right)\b/gi;
+const PIEDS_EN_L_AIR = /\b(?:sweep\w*|trips?|takedown|falls?|jumps?|leaps?|both feet|both (?:men|women|fighters) kick|flying|in the air)\b/i;
+function unSeulPied(t: string): string {
+  if (PIEDS_EN_L_AIR.test(t)) return t;
+  const phrases = t.split(/(?<=[.!?])\s+/);
+  const coups = phrases.flatMap((p, i) => (DU_PIED.test(p) ? [i] : []));
+  if (!coups.length) return t;
+  const cote = (p: string) => [...p.matchAll(QUI)].map((m) => ({ nom: (m[1] ?? m[3]).toLowerCase(), cote: (m[2] ?? m[4]).toLowerCase() }));
+  // Qui frappe : la première personne nommée dans chaque phrase du coup ; deux tireurs différents, on ne touche à rien
+  const tireurs = new Set(coups.map((i) => cote(phrases[i])[0]?.cote).filter(Boolean));
+  if (tireurs.size !== 1) return t;
+  const lui = cote(phrases[coups[0]])[0];
+  const autre = cote(t).find((x) => x.cote !== lui.cote);
+  if (!autre) return t;
+  phrases[coups[0]] += ` Only the ${lui.nom} on the ${lui.cote} lifts a leg; the ${autre.nom} on the ${autre.cote} keeps both feet on the ground.`;
+  return phrases.join(" ");
+}
+
 export function promptLtx(action: string, personnages = ""): string {
   let t = action;
   for (const r of REGLES) t = t.replace(r, " ");
@@ -85,7 +107,7 @@ export function promptLtx(action: string, personnages = ""): string {
   if (estCombat(t) || /\bcamera stays\b/i.test(t)) t = t.replace(CAMERA_QUI_BOUGE, "");
   t = t.replace(MISE_EN_PAGE, " ").replace(/\s+/g, " ").replace(/\s+([.,;])/g, "$1").replace(/,+(?=[.!?])/g, "").replace(/\.{2,}/g, ".").trim();
   t = t.replace(DECOR_FIGE, (p) => (/\bcamera\b/i.test(p) ? p : "")).replace(/\s+/g, " ").trim();
-  if (estCombat(t)) t = poingsFermes(sangApres(t.replace(FIGE, "")));
+  if (estCombat(t)) t = unSeulPied(poingsFermes(sangApres(t.replace(FIGE, ""))));
   if (t.length > LTX_MAX) {
     const coupe = t.slice(0, LTX_MAX);
     const fin = Math.max(coupe.lastIndexOf(". "), coupe.lastIndexOf("! "));
