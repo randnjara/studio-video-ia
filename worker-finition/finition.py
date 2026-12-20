@@ -50,19 +50,26 @@ def sonde(chemin):
     }
 
 
-# Au-delà, la vidéo est rendue plus nette par tranches : 90 s en une fois rempliraient la mémoire du PC. Les vidéos de
-# 5 ou 10 s restent faites d'un bloc, comme avant.
+# Au-delà, la vidéo est rendue plus nette par tranches, un programme par tranche : 60 s en une fois ont rempli la mémoire du
+# PC et fait tomber Docker, avec la base du studio (20/12/2026). Les vidéos de 5 ou 10 s restent faites d'un bloc, comme avant.
 TRANCHE = int(os.environ.get("SEEDVR_TRANCHE", "330"))
+ELAN = 4  # images d'avant la tranche, calculées puis jetées : pas de saut au raccord
 
 
-def seedvr(entree, sortie, cote, images=0):
+def tranches(images, taille=300):
+    """(première image, nombre) de chaque tranche, toutes presque égales : pas de dernière tranche minuscule."""
+    n = max(1, -(-images // taille))
+    bornes = [round(k * images / n) for k in range(n + 1)]
+    return [(a, b - a) for a, b in zip(bornes, bornes[1:])]
+
+
+def seedvr(entree, sortie, cote):
     """SeedVR2 3B : le petit côté de la vidéo est porté à `cote` pixels (même taille : seulement plus net)."""
     cmd = [
         sys.executable, "/opt/seedvr2/inference_cli.py", entree, "--output", sortie, "--output_format", "mp4",
         "--model_dir", SEEDVR_DOSSIER, "--dit_model", SEEDVR_DIT, "--resolution", str(cote),
         "--batch_size", os.environ.get("SEEDVR_LOT", "33"), "--uniform_batch_size", "--temporal_overlap", "3",
         "--color_correction", "lab", "--vae_encode_tiled", "--vae_decode_tiled", "--video_backend", "ffmpeg",
-        *(["--chunk_size", str(TRANCHE)] if images > TRANCHE else []),
     ]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     queue = []
@@ -70,6 +77,29 @@ def seedvr(entree, sortie, cote, images=0):
         queue = (queue + [ligne.rstrip()])[-40:]
     if p.wait() != 0 or not os.path.exists(sortie):
         raise RuntimeError("SeedVR2 : " + " | ".join(queue[-8:]))
+
+
+def seedvr_long(entree, sortie, cote, images, fps, tmp):
+    """Longue vidéo : tranche par tranche, puis remises bout à bout, au même nombre d'images."""
+    plan, fichiers = tranches(images), []
+    for k, (debut, nombre) in enumerate(plan):
+        etape("nettete", 100 * k / len(plan))
+        elan = min(ELAN, debut)
+        brut, net, pret = (os.path.join(tmp, f"{nom}{k}.mp4") for nom in ("t", "n", "p"))
+        for source, cible, de, combien in ((entree, brut, debut - elan, nombre + elan), (net, pret, elan, nombre)):
+            if source == net:
+                seedvr(brut, net, cote)
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", source, "-an", "-vf",
+                 f"trim=start_frame={de}:end_frame={de + combien},setpts=N/({fps:.6f}*TB)", "-r", f"{fps:.6f}",
+                 "-c:v", "libx264", "-preset", "fast", "-crf", "10", "-pix_fmt", "yuv420p", cible], check=True)
+        os.remove(brut)
+        os.remove(net)
+        fichiers.append(pret)
+    liste = os.path.join(tmp, "liste.txt")
+    with open(liste, "w") as f:
+        f.writelines(f"file '{x}'\n" for x in fichiers)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", liste, "-c", "copy", sortie], check=True)
 
 
 def plan_images(n, fps, vers=IMAGES_S):
@@ -208,7 +238,10 @@ def finir(entree, sortie, hauteur=1080, avec_seedvr=True, avec_rife=True):
             lecture = cv2.VideoCapture(courant)
             images = int(lecture.get(cv2.CAP_PROP_FRAME_COUNT))
             lecture.release()
-            seedvr(courant, net, min(hauteur, 2160), images)
+            if images > TRANCHE:
+                seedvr_long(courant, net, min(hauteur, 2160), images, fps, tmp)
+            else:
+                seedvr(courant, net, min(hauteur, 2160))
             courant = net
             torch.cuda.empty_cache()
         etape("fluidite", 0)

@@ -100,7 +100,7 @@ DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worke
 
 # Mémoire maximale d'un conteneur : LongCat a pris jusqu'à 25 Go du PC pendant son chargement, et la base du studio
 # (même Docker) ne répondait plus. Plafonné, il s'arrête au lieu de bloquer les comptes et le site.
-MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g")}
+MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g"), "finition": os.environ.get("MEMOIRE_FINITION", "26g")}
 
 # Place légère : la voix et la musique (quelques Go) n'arrêtent plus le gros moteur chargé (LTX arrêté pour 37 s de
 # musique puis rechargé pendant plusieurs minutes, 16/12) : elles tournent à côté s'il reste la place, mesurée.
