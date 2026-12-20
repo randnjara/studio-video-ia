@@ -11,8 +11,9 @@ import { promisify } from "node:util";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
+import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, repliquesManquantes, sansBlessures } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
 import { decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -30,7 +31,7 @@ const attendre = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const lancer = promisify(execFile);
 
 type Reglages = { secondes?: number; personnages?: { nom: string; genre: "homme" | "femme"; voix?: string }[] };
-type Fiches = { personnages?: Personnage[]; lieux?: string[]; lu?: { bloc: number; scenes: Scene[] }; images_lieux?: Record<string, string> };
+type Fiches = { personnages?: Personnage[]; lieux?: string[]; lu?: { bloc: number; scenes: Scene[] }; images_lieux?: Record<string, string>; voix?: Record<string, string> };
 type Film = { project_id: string; etat: string; etape: string; erreur: string; reglages: Reglages; fiches: Fiches; created_by: string };
 type LignePartie = Partie & { id: string; film_id: string; position: number; etat: string; erreur: string; essais: number; image_path: string | null; projet_id: string | null };
 
@@ -226,6 +227,24 @@ async function aUneDerniereImage(projet: string | null | undefined) {
   return Boolean(data?.length);
 }
 
+// Les voix du film, fixées une fois et gardées dans sa fiche : Rabe a la même de la première à la dernière scène
+async function voixDesPersonnages(film: Film, scenario: string) {
+  const gens = film.fiches.personnages ?? [];
+  const { data } = await supabase.from("voix").select("id, nom, langue, genre, reglages").order("par_defaut", { ascending: false });
+  const langue = langueParlee(repliquesDuTexte(scenario, gens).map((x) => x.texte).join(" ") || scenario.slice(0, 2000));
+  const liste = (data ?? []) as { id: string; nom: string; langue: string; genre: string; reglages: { naturelle?: boolean } | null }[];
+  // Naturelles d'abord ; enfants et grands-parents en dernier
+  const rang = (v: (typeof liste)[number]) => (v.reglages?.naturelle ? 0 : /grand-|enfant|fillette/i.test(v.nom) ? 2 : 1);
+  const voixListe = liste.map((v) => ({ id: v.id, genre: v.genre, autreLangue: v.langue !== langue && !v.langue.startsWith(`${langue}-`), rang: rang(v) })).sort((a, b) => a.rang - b.rang);
+  const choisies = Object.fromEntries((film.reglages.personnages ?? []).flatMap((x) => (x.voix ? [[x.nom.trim().toLowerCase(), x.voix]] : [])));
+  const voix = voixDuFilm(gens, choisies, film.fiches.voix ?? {}, voixListe);
+  if (JSON.stringify(voix) !== JSON.stringify(film.fiches.voix ?? {})) {
+    film.fiches.voix = voix;
+    await majFilm(film, { fiches: film.fiches });
+  }
+  return voix;
+}
+
 async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie | undefined, total: number, relance = 0): Promise<void> {
   const ou = `Partie ${p.position} / ${total}`;
   const projet = await projetDe(film.project_id);
@@ -261,7 +280,8 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     const { error } = await supabase.storage.from(BUCKET).copy(p.image_path!, photo);
     if (error) throw new Error(`Image de départ : ${error.message}`);
   }
-  const voixDe = Object.fromEntries((film.reglages.personnages ?? []).flatMap((x) => (x.voix ? [[x.nom.trim().toLowerCase(), x.voix]] : [])));
+  const gens = film.fiches.personnages ?? [];
+  const voixDe = await voixDesPersonnages(film, projet.scenario_text ?? p.texte);
   const r = await creerSerie(supabase, film.created_by, id, {
     photo,
     suiteDe: continuer ? precedente!.projet_id! : undefined,
@@ -273,6 +293,15 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     duree: 5,
     genre: "auto",
     voixDe,
+    quiDit: (l) => {
+      const x = quiDit(l.texte, l.nom, p.texte, gens);
+      if (!x) return l;
+      const place = p.presents.findIndex((y) => memeNom(y.nom) === memeNom(x.nom));
+      // Côté donné par l'IA gardé si elle avait la bonne personne (elle suit les déplacements), sinon la place de départ
+      const juste = memeNom(l.nom ?? "") === memeNom(x.nom) && l.qui === x.genre && l.cote;
+      const cote = juste || p.presents.length < 2 || place < 0 ? l.cote : place < p.presents.length / 2 ? ("gauche" as const) : ("droite" as const);
+      return { ...l, nom: x.nom.trim().toLowerCase(), qui: x.genre, ...(cote ? { cote } : {}) };
+    },
   });
   if ("erreur" in r) {
     if (/Plafond/.test(r.erreur)) throw new Pause(r.erreur);
@@ -280,7 +309,7 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     throw new Error(r.erreur);
   }
   // Une réplique oubliée : la partie est réécrite tout de suite, avant que ses vidéos ne passent sur la carte
-  const oubliees = repliquesManquantes(p.texte, r.paroles.map((x) => x.parole.texte));
+  const oubliees = repliquesManquantes(p.texte, r.paroles.map((x) => x.parole.texte), gens);
   if (oubliees.length) {
     noter(`${ou} : réplique(s) oubliée(s) par l'IA : ${oubliees.join(" / ")}${relance < 2 ? ", partie réécrite" : ""}`);
     if (relance < 2) return ecrirePartie(film, p, precedente, total, relance + 1);

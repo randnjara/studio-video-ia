@@ -1,4 +1,4 @@
-import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, repliquesManquantes, sansBlessures, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -44,4 +44,18 @@ vrai(consigneBlessures(blesse, [], [{ nom: "Rabe", image: 2 }]).includes("on the
 vrai(ecartImage('{"people":1,"check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true,"feet":false,"state":false}]}', 1)?.defauts.join() === "Rabe : cadrage,Rabe : blessure ou état", "cadrage et blessure contrôlés");
 vrai(repliquesManquantes("Rabe : « Misaotra anao, Rasoa. »\nRasoa : « Eny! »", ["Eny !"]).join() === "Misaotra anao, Rasoa.", "réplique oubliée repérée");
 vrai(repliquesManquantes("Mitsiky izy roa.", []).length === 0 && repliquesManquantes("« Salama, e! »", ["Salama e!\nEny"]).length === 0, "aucune fausse alerte");
+// Qui dit quoi vient du scénario, et chacun garde sa voix jusqu'à la fin
+const deux = [{ nom: "Rabe", genre: "homme" as const, description: "" }, { nom: "Rasoa", genre: "femme" as const, description: "" }];
+const seho = "Tonga i Rasoa.\nRasoa : « Salama e! Efa maraina be ianao vao miasa. »\nRabe : « Salama Rasoa. Avia hisakafo aloha. »\n« Andao ary », hoy Rasoa.\nRABE (mitsiky): Eny tokoa.";
+vrai(repliquesDuTexte(seho, deux).map((x) => x.nom).join() === "Rasoa,Rabe,Rasoa,Rabe", "personnes lues dans le scénario");
+vrai(quiDit("Salama e! Efa maraina be ianao vao miasa.", "Rabe", seho, deux)?.genre === "femme", "réplique rendue à Rasoa");
+vrai(quiDit("Salama Rasoa.", "the man", seho, deux)?.nom === "Rabe" && quiDit("Avia hisakafo aloha.", undefined, seho, deux)?.nom === "Rabe", "réplique coupée en deux");
+vrai(quiDit("Tsy ao", "rasoa", seho, deux)?.nom === "Rasoa" && quiDit("Tsy ao", "olona", seho, deux) === null, "réplique absente du scénario");
+const vx = [{ id: "h1", genre: "homme" }, { id: "f1", genre: "femme" }, { id: "h2", genre: "homme" }, { id: "en", genre: "femme", autreLangue: true }];
+const v1 = voixDuFilm(deux, {}, {}, vx);
+vrai(v1.rabe === "h1" && v1.rasoa === "f1", "une voix de son genre");
+const trois = [{ nom: "Koto", genre: "homme" as const, description: "" }, ...deux, { nom: "Soa", genre: "femme" as const, description: "" }];
+const v2 = voixDuFilm(trois, {}, v1, vx);
+vrai(v2.rabe === "h1" && v2.rasoa === "f1" && v2.koto === "h2" && v2.soa === "f1", "voix gardées quand un personnage arrive, jamais une autre langue");
+vrai(voixDuFilm(deux, { rabe: "h2" }, v1, vx).rabe === "h2", "voix choisie respectée");
 console.log("scenario : OK");

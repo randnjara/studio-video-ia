@@ -6,7 +6,7 @@ PixVerse), sans clip VACE intermédiaire. Une ou deux personnes : à deux, chacu
 Entrée (mode « lipsync », mêmes champs que le serveur lip-sync InfiniteTalk) :
 - image_url : photo de départ du plan (ou dernière image du plan précédent) ;
 - audio_url : voix du plan (WAV) ; duration (facultatif) : durée voulue du clip si elle dépasse la voix ;
-- parties : dialogue à deux, [{"cote": "gauche" | "droite", "segments": [[début, fin], …]}] ;
+- parties : dialogue à deux, [{"visage" (ou "cote"): "gauche" | "droite", "segments": [[début, fin], …]}] ;
 - visage : « gauche » ou « droite » si une seule des deux personnes parle ;
 - prompt, negative_prompt, format (16:9, 9:16, 1:1 : taille Full HD finale), seed, avec_son ;
 - video_path / upload_url, last_frame_path / last_frame_upload_url.
@@ -294,7 +294,9 @@ def generer(entree):
         if parties:
             pistes = {"gauche": np.zeros_like(voix), "droite": np.zeros_like(voix)}
             for p in parties:
-                c = "droite" if p.get("cote") == "droite" else "gauche"
+                # Le studio envoie « visage » (comme au serveur InfiniteTalk) : lu sous le seul nom « cote », la personne de
+                # gauche disait aussi les répliques de celle de droite (film d'essai du 19/12/2026)
+                c = "droite" if (p.get("cote") or p.get("visage")) == "droite" else "gauche"
                 pistes[c] = pistes[c] + voix_de_la_partie(voix, p["segments"])
         elif cote:
             pistes = {"gauche": voix if cote == "gauche" else np.zeros_like(voix), "droite": voix if cote == "droite" else np.zeros_like(voix)}
