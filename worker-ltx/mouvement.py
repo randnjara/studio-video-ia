@@ -116,10 +116,11 @@ def depart_saute(video, pas=3):
     return debut > SAUT and debut > 1.3 * habituel, debut, habituel
 
 
-def fige(video, combat):
+def fige(video, combat, vitesse=3):
     """(figé, score) : personne ne bouge. Combat : gestes amples attendus ; sinon un petit geste (bouche, main) suffit."""
     if combat:
-        m = deplacement(moyennes(video))
+        # Seuil mesuré sur des clips joués x3 (0,4 s = 1,2 s générées) : le même geste est regardé à toute vitesse
+        m = deplacement(moyennes(video, 1.2 / vitesse, 5 * vitesse))
         print(f"Mouvement des corps : {m:.1f}", flush=True)
         return m < FIGE_COMBAT, m
     g, d = gestes(images_reduites(video))
