@@ -327,7 +327,64 @@ export const mouvementsDe = (histoire: string): Mouvement[] => reperer(histoire)
 // Ce qui part à l'IA qui écrit : seulement les mouvements nommés. Trop nombreux, ils noieraient l'histoire.
 // Hors combat : seulement les acrobaties (« cross », « guard » ou « roll » y veulent dire autre chose).
 export const GESTES_MAX = 16;
-export function consigneMouvements(histoire: string, combat: boolean): string {
+// Les coups que l'histoire nomme, dans son ordre. Avec assez de vidéos, chacun a la sienne : sans cette répartition,
+// l'IA tassait deux coups dans la première vidéo et en inventait un autre pour la suivante (essai teep + coude, 20/12).
+const FAMILLES_DE_COUP: Famille[] = ["pied", "saute", "poing", "coude", "genou", "main", "lutte"];
+const SIGNE: Partial<Record<Famille, RegExp>> = {
+  pied: /\b(?:kick\w*|sole|foot|feet|heel|shin|stamp\w*|sweep\w*)\b/i,
+  saute: /\b(?:kick\w*|sole|foot|feet|heel|shin|knee|jump\w*|leap\w*)\b/i,
+  poing: /\b(?:punch\w*|fists?|jabs?|hooks?|uppercuts?|cross|backfists?)\b/i,
+  coude: /\belbows?\b/i,
+  genou: /\bknees?\b/i,
+  main: /\b(?:palms?|hands?|slap\w*|chops?|fingers?|backfists?|forearms?)\b/i,
+  lutte: /\b(?:throw\w*|sweep\w*|takedown|lifts?|tackl\w*|grab\w*|clinch\w*|chok\w*|locks?|slams?|trips?|pins?|falls?|ground)\b/i,
+};
+export const coupsNommes = (histoire: string): Mouvement[] => mouvementsDe(histoire).filter((m) => FAMILLES_DE_COUP.includes(m.famille));
+// La vidéo montre-t-elle ce coup ? Le mot de sa famille ou un de ses noms suffit (l'IA écrit « push kick » pour « teep »).
+export const montre = (m: Mouvement, texte: string) => SIGNE[m.famille]!.test(texte) || motif(m.noms, "(?:e?s)?", "i").test(simple(texte));
+// Vidéo par vidéo : le coup que l'histoire y met. Rien si un seul coup, ou plus de coups que de vidéos.
+export function repartition(histoire: string, n: number | "auto"): Mouvement[] {
+  const c = coupsNommes(histoire);
+  return c.length >= 2 && c.length <= GESTES_MAX && (n === "auto" || c.length <= n) ? c : [];
+}
+
+// Un coup qui appartient à une autre vidéo, dit sans ambiguïté (« feet » ou « fists raised » ne comptent pas)
+const NET: Partial<Record<Famille, RegExp>> = {
+  pied: /\b(?:kick\w*|soles?)\b/i,
+  saute: /\b(?:kick\w*|soles?)\b/i,
+  poing: /\bpunch\w*/i,
+  coude: /\belbows?\b/i,
+  genou: /\bknee strikes?\b|\bknees? (?:lands?|drives?|slams?|into)\b/i,
+  main: /\b(?:palm strikes?|slap\w*|chop\w*)\b/i,
+  lutte: /\b(?:throws? (?:him|her|the)\b|sweep\w*|takedown)/i,
+};
+// Ce qui manque ou déborde, vidéo par vidéo : le coup prévu absent, ou le coup d'une autre vidéo tassé dedans
+export function ecarts(histoire: string, n: number | "auto", actions: string[]): { i: number; texte: string }[] {
+  const r = repartition(histoire, n);
+  return r.flatMap((m, i) => {
+    const a = actions[i];
+    if (a === undefined) return [];
+    if (!montre(m, a)) return [{ i, texte: `clip ${i + 1} must show the ${m.nom} of the story, not another strike` }];
+    const autre = r.find((x, j) => j !== i && x.famille !== m.famille && NET[x.famille]!.test(a));
+    return autre ? [{ i, texte: `clip ${i + 1} shows only the ${m.nom}; the ${autre.nom} goes in clip ${r.indexOf(autre) + 1}` }] : [];
+  });
+}
+
+// Le coup écrit sans son mot (« drives his sole into the stomach ») : la vidéo partait à vitesse normale et sans bruit
+// de coup, car le studio reconnaît un combat à ses mots. Le nom simple du coup est ajouté à la phrase qui le montre.
+const MOT_SIMPLE: Partial<Record<Famille, string>> = { pied: "kick", saute: "kick", poing: "punch", coude: "elbow strike", genou: "knee strike", main: "palm strike" };
+export function nommerLeCoup(m: Mouvement, action: string, reconnu: (t: string) => boolean): string {
+  const mot = MOT_SIMPLE[m.famille];
+  if (!mot || reconnu(action)) return action;
+  const nom = /\b(?:kick|punch|strike)\b/i.test(m.nom) ? m.nom : mot;
+  const phrases = action.split(/(?<=[.!?])\s+/);
+  const i = phrases.findIndex((p) => SIGNE[m.famille]!.test(p));
+  if (i < 0) return action;
+  phrases[i] = phrases[i].replace(/[.!?]?$/, `, a fast ${nom}.`);
+  return phrases.join(" ");
+}
+
+export function consigneMouvements(histoire: string, combat: boolean, n: number | "auto" = "auto"): string {
   const ligne = ({ m: x, mot }: { m: Mouvement; mot: string }) => `  ${mot.replace(/s$/, "") === x.nom.replace(/s$/, "") ? "" : `"${mot}" in the story = `}${x.nom}: ${x.geste}.`;
   const m = reperer(histoire).filter(({ m: x }) => combat || (x.famille === "acrobatie" && x.nom !== "vault"));
   const gestes = m.filter((x) => x.m.famille !== "style").slice(0, GESTES_MAX);
@@ -337,6 +394,11 @@ export function consigneMouvements(histoire: string, combat: boolean): string {
       ? [
           "- MOVES named in this story, and what the body does. Write each one in the clip where the story puts it, in the story's order, done by the person the story names, with the left or the right the story gives. In every clip write the plain word of the strike once (\"kick\", \"punch\", \"elbow strike\", \"knee strike\", \"slap\"…), then in a few words what the body does. A strike lands unless the story says it misses or is stopped. Every strike of the story that lands is filmed, each in its own clip when there are enough clips, on the part of the body the story gives. This list adds no move: use only what the story asks for.",
           ...gestes.map(ligne),
+        ]
+      : []),
+    ...(combat && repartition(histoire, n).length
+      ? [
+          `- ONE CLIP PER MOVE, in the story's order: ${repartition(histoire, n).map((x, i) => `clip ${i + 1} = the ${x.nom}`).join(", ")}. Each of these clips shows only its own move, done by the person the story names; never two of these moves in one clip, never another strike in their place.`,
         ]
       : []),
     ...(styles.length

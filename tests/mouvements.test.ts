@@ -1,6 +1,6 @@
 // Bibliothèque des mouvements : chaque nom de la liste de l'utilisateur (20/12/2026) est reconnu. Lancer : npm run test:lipsync
-import { consigneMouvements, enMotsClairs, GESTES_MAX, MOUVEMENTS, mouvementsDe, type Famille } from "../src/lib/mouvements.ts";
-import { coupsDe, consigneSerie, gestesNets } from "../src/lib/serie.ts";
+import { consigneMouvements, ecarts, enMotsClairs, GESTES_MAX, montre, nommerLeCoup, MOUVEMENTS, mouvementsDe, repartition, type Famille } from "../src/lib/mouvements.ts";
+import { coupsDe, consigneSerie, gestesNets, reparerCombat } from "../src/lib/serie.ts";
 import { promptLtx } from "../src/lib/prompt-ltx.ts";
 import { estCombat } from "../src/lib/combat.ts";
 
@@ -66,4 +66,22 @@ vrai(/clenched fist/.test(promptLtx("The man on the left throws a corkscrew punc
 vrai(promptLtx(p) === p, "relu, le texte ne change plus");
 
 vrai(/The hand comes straight back/.test(gestesNets("The man on the left throws a palm strike. The heel of his open hand lands on the chest of the man on the right. The man on the right stumbles back.")), "paume : la main revient, pas le pied");
+const H2 = "Ilay lehilahy ankavia manao teep amin'ny kibon'ilay havanana. Avy eo ilay havanana mamaly amin'ny coup de coude amin'ny takolak'ilay ankavia.";
+vrai(repartition(H2, 2).map((m) => m.famille).join() === "pied,coude", "teep puis coude : une vidéo chacun, dans l'ordre");
+vrai(/clip 1 = the push kick, clip 2 = the elbow strike/.test(consigneMouvements(H2, true, 2)), "répartition écrite pour l'IA");
+vrai(repartition(H2, 1).length === 0 && repartition("The man throws a teep.", 3).length === 0, "pas de répartition : un seul coup, ou trop peu de vidéos");
+vrai(!/ONE CLIP PER MOVE/.test(consigneMouvements(H2, true, 1)), "une seule vidéo : rien d'imposé");
+const [teep, coude] = repartition(H2, 2);
+vrai(montre(teep, "The sole of the foot lands flat on the belly.") && montre(coude, "The point of the elbow lands on the cheek."), "le coup demandé est reconnu");
+vrai(!montre(coude, "The man on the left throws a fast closed-fist punch that lands on the jaw."), "un coup de poing inventé à la place du coude est vu");
+const T1 = "The man on the left lifts his right knee high and drives his sole flat into the belly of the man on the right. The man on the right steps two steps back.";
+const T2 = "The man on the right folds his left arm and drives his elbow hard into the cheek of the man on the left. The head of the man on the left snaps sideways.";
+vrai(ecarts(H2, 2, [T1, T2]).length === 0, "teep puis coude bien répartis : rien à redire");
+vrai(ecarts(H2, 2, [`${T1} He folds his left arm and drives his elbow into the cheek of the man on the left.`, T2])[0]?.i === 0, "coude tassé dans la vidéo du teep : vu");
+vrai(ecarts(H2, 2, [T1, "The man on the left throws a fast closed-fist punch that lands squarely on the jaw of the man on the right."])[0]?.i === 1, "coup inventé à la place du coude : vu");
+const avec = (a: string) => ({ action: a, paroles: [] });
+vrai(reparerCombat([avec(T1), avec(T2)], 2, [0, 1]).length === 2, "un teep écrit sans « kick » n'est pas fondu dans la vidéo suivante");
+vrai(/belly of the man on the right, a fast push kick\. The man/.test(nommerLeCoup(teep, T1, estCombat)) && estCombat(nommerLeCoup(teep, T1, estCombat)), "teep sans « kick » : le mot est ajouté, la vidéo reste un combat");
+vrai(/elbow strike/.test(nommerLeCoup(coude, T2, estCombat)), "coude sans « strike » : nommé");
+vrai(nommerLeCoup(teep, "The man on the left kicks the belly of the man on the right.", estCombat) === "The man on the left kicks the belly of the man on the right.", "déjà nommé : rien ne change");
 console.log(`mouvements : OK (${total} noms demandés, ${MOUVEMENTS.length} mouvements, ${noms.length} noms)`);

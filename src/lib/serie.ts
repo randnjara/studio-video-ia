@@ -3,8 +3,8 @@
 // (LM Studio, via la passerelle), sinon par un découpage simple de l'histoire. Testable seul
 // (tests/serie.test.ts).
 import { sangPossible } from "./sang.ts";
-import { demandeUnCombat, parleDeCombat, sansObjets } from "./combat.ts";
-import { consigneMouvements, enMotsClairs, mouvementsDe } from "./mouvements.ts";
+import { demandeUnCombat, estCombat, parleDeCombat, sansObjets } from "./combat.ts";
+import { consigneMouvements, ecarts, enMotsClairs, montre, mouvementsDe, nommerLeCoup, repartition } from "./mouvements.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -512,9 +512,10 @@ const libre = (p: PlanCree) => p.paroles.length === 0 && !p.lieu && !p.tenue;
 
 // Vidéos d'un combat où aucun coup ne touche (18/12/2026 : le plan 1 ne montrait que la jambe qui redescend). La dernière
 // peut montrer la fin du combat ; celles qui ont des paroles, un lieu ou une tenue à elles restent.
-export function sansCoup(plans: PlanCree[]): number[] {
+// « gardes » : vidéos qui montrent le coup que l'histoire y met (un « teep » écrit sans le mot « kick »), jamais fondues.
+export function sansCoup(plans: PlanCree[], gardes: number[] = []): number[] {
   if (!histoireDeCombat(plans)) return [];
-  return plans.flatMap((p, i) => (i < plans.length - 1 && libre(p) && !porte(p) ? [i] : []));
+  return plans.flatMap((p, i) => (i < plans.length - 1 && libre(p) && !porte(p) && !gardes.includes(i) ? [i] : []));
 }
 
 // Vidéos qui refont une vidéo d'avant (mêmes suites de mots aux deux tiers)
@@ -536,13 +537,14 @@ export function repetees(plans: PlanCree[]): number[] {
 
 // Ce que l'IA n'a pas corrigé elle-même : une vidéo sans coup devient la première phrase de la suivante ; une répétition
 // est retirée quand le nombre de vidéos est libre.
-export function reparerCombat(plans: PlanCree[], n: Longueur): PlanCree[] {
+export function reparerCombat(plans: PlanCree[], n: Longueur, gardes: number[] = []): PlanCree[] {
   let liste = plans;
   if (n === "auto") {
     const r = repetees(liste);
     liste = liste.filter((_, i) => !r.includes(i));
   }
-  for (let vides = sansCoup(liste); vides.length; vides = sansCoup(liste)) {
+  // Une vidéo gardée (coup prévu par l'histoire) ne se fond jamais dans la suivante
+  for (let vides = sansCoup(liste, gardes); vides.length; vides = sansCoup(liste, gardes)) {
     const i = vides[vides.length - 1];
     const debut = liste[i].action.split(/(?<=[.!?])\s+/)[0];
     const suite = { ...liste[i + 1], action: porte(liste[i + 1]) ? `${debut} ${liste[i + 1].action}` : liste[i + 1].action };
@@ -562,7 +564,7 @@ export async function planifier(
   // Une méthode de combat choisie à l'écran, la suite d'un combat ou un combat sur la photo comptent aussi
   const combat = parleDeCombat([histoire, ...suiteDe].join("\n")) || /GENRE: ACTION/.test(mise.methode ?? "") || /\bfight/i.test(mise.photo ?? "") ||
     mouvementsDe(histoire).some((m) => m.famille === "style" && m.nom !== "wrestling");
-  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat, gestes: consigneMouvements(histoire, combat) });
+  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat, gestes: consigneMouvements(histoire, combat, n) });
   // Une « action » d'un mot (« woman ») n'est pas une vidéo : redemandée comme une réponse illisible
   const lire = (r: string, combien: Longueur) => {
     // Combat : les noms techniques que les moteurs vidéo ne connaissent pas, en mots clairs (mouvements.ts)
@@ -584,6 +586,8 @@ export async function planifier(
   }
   // Toujours pas le nombre demandé, mais de vraies vidéos écrites : gardées, plutôt que rien
   if (mise.ltx && reponse && !parIA) parIA = lire(reponse, "auto");
+  // Vidéos qui montrent le coup que l'histoire leur donne (mouvements.ts)
+  const gardes = (l: PlanCree[]) => repartition(histoire, n).flatMap((m, i) => (l[i] && montre(m, l[i].action) ? [i] : []));
   // LTX : l'IA met souvent trop de coups dans une vidéo, ou un combat où personne n'est touché ; on lui rend sa copie une fois
   if (mise.ltx && parIA && combat) {
     const liste = (l: number[]) => l.map((i) => i + 1).join(", ");
@@ -591,19 +595,22 @@ export async function planifier(
     const defauts = (l: PlanCree[]) => ({
       trop: ou(l, (p) => coupsDe(p.action) > COUPS_MAX),
       // Un combat demandé où personne ne frappe (« they stare at each other ») : toutes les vidéos sont à reprendre
-      vides: demandeUnCombat(histoire) && l.every((p) => !coupsDe(p.action)) ? l.map((_, i) => i) : sansCoup(l),
-      mous: ou(l, (p) => combatMou(p.action)).filter((i) => !sansCoup(l).includes(i)),
+      vides: demandeUnCombat(histoire) && l.every((p) => !coupsDe(p.action)) ? l.map((_, i) => i) : sansCoup(l, gardes(l)),
+      mous: ou(l, (p) => combatMou(p.action)).filter((i) => !sansCoup(l, gardes(l)).includes(i)),
       doubles: repetees(l),
+      // Le coup que l'histoire met dans cette vidéo n'y est pas (tassé dans une autre, ou remplacé par un coup inventé)
+      manquants: ecarts(histoire, n, l.map((p) => p.action)),
     });
-    const poids = (l: PlanCree[]) => { const d = defauts(l); return (d.trop.length + d.mous.length + 2 * d.vides.length + 2 * d.doubles.length) / l.length; };
+    const poids = (l: PlanCree[]) => { const d = defauts(l); return (d.trop.length + d.mous.length + 2 * d.vides.length + 2 * d.doubles.length + 2 * d.manquants.length) / l.length; };
     let texte = reponse;
     for (let tour = 0; tour < 2 && poids(parIA) > 0; tour++) {
-      const { trop, vides, mous, doubles } = defauts(parIA);
+      const { trop, vides, mous, doubles, manquants } = defauts(parIA);
       const corrigee = await texteLocal(
         systeme,
         `${demande}${histoire}\n\nYour previous answer:\n${texte}\n\n` +
           (trop.length ? `Too many strikes in clip ${liste(trop)}: at most ${COUPS_MAX} per clip. ` : "") +
           (vides.length ? `No strike lands in clip ${liste(vides)}: nobody fights there. Put what it shows in the first sentence of a clip, then in the SAME clip one strike lands on the other person, with the reaction. ` : "") +
+          (manquants.length ? `${manquants.map((e) => e.texte).join("; ")}. One move of the story per clip, in its order, done by the person the story names. ` : "") +
           (doubles.length ? `Clip ${liste(doubles)} repeats an earlier clip: ${n === "auto" ? "remove it, or " : ""}write a different strike, by the other person or on another part of the body. ` : "") +
           (mous.length ? `Nobody is hit, or the people hold a pose, in clip ${liste(mous)}: in each of them one strike lands (a block or a dodge is followed at once by a counter that lands), with the reaction of the body that is hit, unless the user's text forbids it. ` : "") +
           `Rewrite the whole JSON array${n === "auto" ? " (you may add or remove clips)" : ` with exactly ${n} clips`}: short sentences, keep the lines, scenes and outfits unchanged.`,
@@ -615,10 +622,12 @@ export async function planifier(
       texte = corrigee;
     }
   }
-  if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo, consigneMouvements(histoire, combat))).plans;
+  if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo, consigneMouvements(histoire, combat, n))).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
   if (mise.ltx && parIA) {
-    const plans = seRelever(reparerCombat(parIA, n).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })));
+    const prevus = repartition(histoire, n);
+    const nommes = combat ? parIA.map((p, i) => (prevus[i] && montre(prevus[i], p.action) ? { ...p, action: nommerLeCoup(prevus[i], p.action, estCombat) } : p)) : parIA;
+    const plans = seRelever(reparerCombat(nommes, n, gardes(nommes)).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })));
     return { plans: combat ? garderVivants(plans) : plans, parIA: true };
   }
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });
