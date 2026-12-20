@@ -312,32 +312,35 @@ const PAR_NOM = new Map(MOUVEMENTS.flatMap((m) => m.noms.map((n) => [n, m] as co
 const TOUS = motif([...PAR_NOM.keys()], "(?:e?s)?");
 
 // Mouvements nommés par une histoire, dans l'ordre où elle les dit, chacun une fois
-export function mouvementsDe(histoire: string): Mouvement[] {
-  const trouves: Mouvement[] = [];
+// « mot » : le nom tel que l'histoire l'écrit. Sans lui, l'IA ne savait pas que « teep » était le « push kick » de la liste
+function reperer(histoire: string): { m: Mouvement; mot: string }[] {
+  const trouves: { m: Mouvement; mot: string }[] = [];
   for (const [mot] of simple(histoire).matchAll(TOUS)) {
     const n = mot.replace(/\s+/g, " ");
     const m = PAR_NOM.get(n) ?? PAR_NOM.get(n.replace(/s$/, "")) ?? PAR_NOM.get(n.replace(/es$/, ""));
-    if (m && !trouves.includes(m)) trouves.push(m);
+    if (m && !trouves.some((x) => x.m === m)) trouves.push({ m, mot: n });
   }
   return trouves;
 }
+export const mouvementsDe = (histoire: string): Mouvement[] => reperer(histoire).map((x) => x.m);
 
 // Ce qui part à l'IA qui écrit : seulement les mouvements nommés. Trop nombreux, ils noieraient l'histoire.
 // Hors combat : seulement les acrobaties (« cross », « guard » ou « roll » y veulent dire autre chose).
 export const GESTES_MAX = 16;
 export function consigneMouvements(histoire: string, combat: boolean): string {
-  const m = mouvementsDe(histoire).filter((x) => combat || (x.famille === "acrobatie" && x.nom !== "vault"));
-  const gestes = m.filter((x) => x.famille !== "style").slice(0, GESTES_MAX);
-  const styles = m.filter((x) => x.famille === "style").slice(0, 3);
+  const ligne = ({ m: x, mot }: { m: Mouvement; mot: string }) => `  ${mot.replace(/s$/, "") === x.nom.replace(/s$/, "") ? "" : `"${mot}" in the story = `}${x.nom}: ${x.geste}.`;
+  const m = reperer(histoire).filter(({ m: x }) => combat || (x.famille === "acrobatie" && x.nom !== "vault"));
+  const gestes = m.filter((x) => x.m.famille !== "style").slice(0, GESTES_MAX);
+  const styles = m.filter((x) => x.m.famille === "style").slice(0, 3);
   return [
     ...(gestes.length
       ? [
-          "- MOVES named in this story, and what the body does. Write each one in the clip where the story puts it, in the story's order, done by the person the story names, with the left or the right the story gives. Say in a few words what the body does, not only the technical name. This list adds no move: use only what the story asks for.",
-          ...gestes.map((x) => `  ${x.nom}: ${x.geste}.`),
+          "- MOVES named in this story, and what the body does. Write each one in the clip where the story puts it, in the story's order, done by the person the story names, with the left or the right the story gives. In every clip write the plain word of the strike once (\"kick\", \"punch\", \"elbow strike\", \"knee strike\", \"slap\"…), then in a few words what the body does. A strike lands unless the story says it misses or is stopped. Every strike of the story that lands is filmed, each in its own clip when there are enough clips, on the part of the body the story gives. This list adds no move: use only what the story asks for.",
+          ...gestes.map(ligne),
         ]
       : []),
     ...(styles.length
-      ? ["- FIGHTING STYLE asked by the story: it shapes the stance and the way to move, and never replaces a move the story names.", ...styles.map((x) => `  ${x.nom}: ${x.geste}.`)]
+      ? ["- FIGHTING STYLE asked by the story: it shapes the stance and the way to move, and never replaces a move the story names.", ...styles.map(ligne)]
       : []),
   ].join("\n");
 }

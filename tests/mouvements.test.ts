@@ -1,6 +1,6 @@
 // Bibliothèque des mouvements : chaque nom de la liste de l'utilisateur (20/12/2026) est reconnu. Lancer : npm run test:lipsync
 import { consigneMouvements, enMotsClairs, GESTES_MAX, MOUVEMENTS, mouvementsDe, type Famille } from "../src/lib/mouvements.ts";
-import { coupsDe, consigneSerie } from "../src/lib/serie.ts";
+import { coupsDe, consigneSerie, gestesNets } from "../src/lib/serie.ts";
 import { promptLtx } from "../src/lib/prompt-ltx.ts";
 import { estCombat } from "../src/lib/combat.ts";
 
@@ -49,7 +49,7 @@ vrai(consigneMouvements("The security guard crosses the road with a duck on a le
 vrai(/backflip: /.test(consigneMouvements("The dancer does a backflip on the beach.", false)), "hors combat : une acrobatie nommée est décrite");
 vrai(consigneSerie(2, 5, [], { ltx: true, combat: true }).systeme === consigneSerie(2, 5, [], { ltx: true, combat: true, gestes: "" }).systeme, "sans mouvement nommé : consigne inchangée");
 const c = consigneMouvements("Muay Thai: the man on the left throws a teep, the woman answers with an elbow strike.", true);
-vrai(/MOVES named/.test(c) && /push kick: .*sole/.test(c) && /elbow strike: /.test(c) && /FIGHTING STYLE/.test(c) && !/hook:/.test(c), "combat : seulement ce que l'histoire nomme, et son style");
+vrai(/MOVES named/.test(c) && /"teep" in the story = push kick: .*sole/.test(c) && /elbow strike: /.test(c) && /FIGHTING STYLE/.test(c) && !/hook:/.test(c), "combat : seulement ce que l'histoire nomme, et son style");
 vrai(consigneMouvements(DEMANDE.map((d) => d[1]).join(", "), true).split("\n").length <= GESTES_MAX + 5, "une très longue liste ne noie pas l'histoire");
 
 // Pour les moteurs : des mots clairs à la place d'un nom inconnu, le reste intact
@@ -65,4 +65,5 @@ vrai(/open hand strike with the edge/.test(p) && !/clenched/.test(p), "main ouve
 vrai(/clenched fist/.test(promptLtx("The man on the left throws a corkscrew punch at the jaw of the man on the right.")), "coup de poing technique : poing fermé");
 vrai(promptLtx(p) === p, "relu, le texte ne change plus");
 
+vrai(/The fist comes straight back/.test(gestesNets("The man on the left throws a palm strike. The heel of his open hand lands on the chest of the man on the right. The man on the right stumbles back.")), "paume : la main revient, pas le pied");
 console.log(`mouvements : OK (${total} noms demandés, ${MOUVEMENTS.length} mouvements, ${noms.length} noms)`);
