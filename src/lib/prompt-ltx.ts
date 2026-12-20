@@ -57,13 +57,32 @@ export const LTX_MAX = 1200;
 const SON_COMBAT =
   "Live sound recorded on location: a loud heavy smack at the instant the fist or the foot hits the body, short grunts of effort, hard breathing, and the natural sounds of the place around them.";
 
+// « throws a left straight punch » sans un mot sur la main, depuis une photo aux mains ouvertes : LTX frappait paume ouverte
+// (plan 1 du 20/12/2026). Le poing fermé est dit dès le début et à chaque coup de poing. Une gifle, une paume ou une arme
+// demandée reste comme elle est écrite ; un coup de pied seul ne change rien.
+const COUP_DE_POING =
+  /\b(?:(?:throws?|launch(?:es)?|swings?|fires?|drives?|delivers?|lands?|snaps?|unleash(?:es)?|counters? with|answers? with|strikes? with|hits? with)\s+)(?:an?|one|his|her|the)\s+(?:(?!(?:kick|knee|elbow|palm|slap|chop)\b)[\w-]+\s+){0,4}?(?:punch|jab|cross|hook|uppercut)\b(?!\s+kick)/gi;
+const MAIN_OUVERTE =
+  /\b(?:slap\w*|palms?|open[\s-]hand\w*|chops?|knife[\s-]hand|sword|knife|blade|machete|dagger|axe|spear|stick|staff|club|bat|gun|pistol|rifle|bottle|hammer|grabs?|wrestl\w*|clinch\w*|holds?|holding|carr(?:y|ies|ying))\b/i;
+const FRAPPE_DU_POING = /\bpunches\s+(?:the (?:[\w-]+ )?(?:man|woman|boy|girl|fighter|person|jaw|face|chest|chin|cheek|nose|stomach|ribs)|him|her|his)\b/i;
+const POING_DIT = /\b(?:clenched|closed|tight)\b[^.]{0,20}\bfists?\b|\bfists?\b[^.]{0,20}\b(?:clenched|closed|tight)\b/i;
+function poingsFermes(t: string): string {
+  if (POING_DIT.test(t) || !(t.match(COUP_DE_POING) || FRAPPE_DU_POING.test(t))) return t;
+  // Phrase par phrase : une main qui tient ou saisit quelque chose ailleurs n'empêche pas de fermer le poing qui frappe
+  const dit = t.split(/(?<=[.!?])\s+/).map((p) => (MAIN_OUVERTE.test(p) ? p : p.replace(COUP_DE_POING, "$& with a tightly clenched fist"))).join(" ");
+  if (MAIN_OUVERTE.test(t)) return dit;
+  return /\bthe (?:[\w-]+ )?(?:man|woman|boy|girl|fighter|person)\b[\s\S]*\bthe (?:[\w-]+ )?(?:man|woman|boy|girl|fighter|person)\b/i.test(t)
+    ? `Both fighters keep their hands clenched into tight fists from the first moment. ${dit[0].toUpperCase()}${dit.slice(1)}`
+    : dit;
+}
+
 export function promptLtx(action: string, personnages = ""): string {
   let t = action;
   for (const r of REGLES) t = t.replace(r, " ");
   if (estCombat(t) || /\bcamera stays\b/i.test(t)) t = t.replace(CAMERA_QUI_BOUGE, "");
   t = t.replace(MISE_EN_PAGE, " ").replace(/\s+/g, " ").replace(/\s+([.,;])/g, "$1").replace(/,+(?=[.!?])/g, "").replace(/\.{2,}/g, ".").trim();
   t = t.replace(DECOR_FIGE, (p) => (/\bcamera\b/i.test(p) ? p : "")).replace(/\s+/g, " ").trim();
-  if (estCombat(t)) t = sangApres(t.replace(FIGE, ""));
+  if (estCombat(t)) t = poingsFermes(sangApres(t.replace(FIGE, "")));
   if (t.length > LTX_MAX) {
     const coupe = t.slice(0, LTX_MAX);
     const fin = Math.max(coupe.lastIndexOf(". "), coupe.lastIndexOf("! "));

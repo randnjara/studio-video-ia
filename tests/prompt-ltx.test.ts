@@ -147,4 +147,14 @@ for (const [a, b] of [[tombe, "The man on the right kneels in the water."], [tom
 vrai(seRelever([p2(tombe), { ...p2("The two men stand apart."), lieu: "a beach" }])[1].action === "The two men stand apart.", "autre lieu : rien");
 vrai(/rise and fall/.test(garderVivants([p2("The man on the left and the man on the right stand apart and stare at each other.")])[0].action), "deux hommes qui se regardent respirent");
 vrai(garderVivants([p2(tombe)])[0].action === tombe, "plan avec un coup : inchangé");
+// Coup de poing : toujours poing fermé (plan 1 du 20/12/2026, frappé paume ouverte)
+const P1 = "the man on the left, in black long trousers, takes one quick step in and throws a left straight punch at full speed toward the chest of the man on the right, in black shorts. The arm stops against his raised forearm. Immediately after, the man on the right, in black shorts, swings a right hook that lands hard on the jaw of the man on the left.";
+const p1 = promptLtx(P1);
+vrai(/^Both fighters keep their hands clenched into tight fists/.test(p1) && (p1.match(/tightly clenched fist/g) ?? []).length === 2, "coups de poing : poing fermé dit au début et à chaque coup");
+vrai(promptLtx(p1) === p1, "poing fermé : dit une seule fois");
+vrai(/right hook with a tightly clenched fist that lands hard on the jaw/.test(p1), "poing fermé : la cible reste");
+for (const t of ["The man on the left slaps the man on the right on the cheek.", "The man on the left throws a palm strike at the man on the right.", "The man on the left throws a roundhouse kick at the man on the right.", "The man on the left throws a right hook kick at the man on the right.", "The woman drinks a glass of fruit punch.", "She walks along the beach."])
+  vrai(!/clenched/.test(promptLtx(t)), `pas de poing ajouté : ${t}`);
+vrai(/^Both fighters keep their hands clenched/.test(promptLtx("The man on the left punches the man on the right on the jaw.")), "« punches » : poing fermé aussi");
+vrai(/^The boxer throws a jab with a tightly clenched fist/.test(promptLtx("The boxer throws a jab at the heavy bag.")), "seul : pas de « both fighters »");
 console.log("prompt-ltx : OK");
