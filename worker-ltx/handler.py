@@ -280,11 +280,11 @@ RELANCE_CALME = " The action starts at once and goes on without a pause."
 ARRETE = 4  # sous ce score, même le meilleur essai est une image fixe
 
 
-def clip_fige(video, combat):
+def clip_fige(video, combat, vitesse=3):
     try:
         from mouvement import fige
 
-        return fige(video, combat)
+        return fige(video, combat, vitesse)
     except Exception as e:
         print(f"Mouvement non mesuré : {e}", flush=True)
         return False, 99.0
@@ -366,7 +366,7 @@ def generer(entree):
                 return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
             if vitesse > 1:
                 sortie = accelerer(sortie, vitesse, dossier, combat, str(entree["prompt"]), int(entree.get("seed", 0)) + essai, not entree.get("voix_url"))
-            immobile, score = clip_fige(sortie, combat)
+            immobile, score = clip_fige(sortie, combat, vitesse)
             manque = False
             # Une voix est posée sur toute la durée : le clip n'est pas raccourci
             if not immobile and not entree.get("voix_url"):
