@@ -223,6 +223,35 @@ export function contexteDePartie(p: Pick<Partie, "lieu" | "decor" | "moment" | "
 }
 
 // Image de départ d'une partie, faite avec les photos d'origine : personnages (2 par passe), puis lieu
+// Blessures à part : demandées avec tout le reste, elles donnaient des traits gravés puis un visage couvert de sang (essais du
+// 20/12/2026). L'image est faite sans elles, contrôlée, et elles sont ajoutées seules, en dernier.
+export const estBlessure = (etat: string) => /\b(?:wound\w*|cuts?|injur\w+|bleed\w*|blood\w*|scratch\w*|graz\w+|bruis\w+)\b/i.test(etat);
+export const sansBlessures = <T extends Pick<Partie, "presents">>(p: T): T => ({ ...p, presents: p.presents.map((x) => (estBlessure(x.etat) ? { ...x, etat: "" } : x)) });
+
+// Phrases courtes et affirmatives : « thin line », « size of a coin », « not a tattoo » étaient dessinés à la lettre.
+// avecPhoto : photos d'origine données en plus, pour que cette dernière passe ne change pas les visages.
+export function consigneBlessures(p: Pick<Partie, "presents">, personnages: Personnage[], avecPhoto: { nom: string; image: number }[]): string {
+  const n = p.presents.length;
+  const qui = (x: Present) => {
+    const i = p.presents.indexOf(x);
+    const genre = personnages.find((y) => y.nom === x.nom)?.genre === "femme" ? "woman" : "man";
+    return `the ${genre}${n === 1 ? "" : n === 2 ? (i ? " on the right" : " on the left") : ` in position ${i + 1} from the left`}`;
+  };
+  const photos = avecPhoto.flatMap((y) => {
+    const x = p.presents.find((z) => z.nom === y.nom);
+    return x ? [`The face, hair, clothes and shoes of ${qui(x)} are exactly those of image ${y.image}.`] : [];
+  });
+  return [
+    ...p.presents.filter((x) => estBlessure(x.etat)).map((x) => `Edit image 1: ${qui(x)} has this injury: ${x.etat.trim().replace(/[.\s]+$/, "")}. It is a small fresh red graze with a little blood, realistic skin.`),
+    ...photos,
+    "Keep everything else of image 1 unchanged.",
+  ].join(" ");
+}
+
+// Place et posture de chacun à la première seconde, demandées à l'IA texte (le scénario est souvent en malgache)
+export const consignePose = (p: Pick<Partie, "texte" | "presents">) =>
+  `${p.texte.slice(0, 1500)}\n\nPeople who must ALL be visible in the first frame, from left to right: ${p.presents.map((x) => x.nom).join(", ")}.\nIn ONE English sentence of at most 40 words, say the posture and position of each of them at the very FIRST second of this scene, before anything happens (standing, sitting on what, kneeling, what they hold). Use their names. An object belongs only to the person the scene gives it to; nobody's face or mouth is covered. Never mention clothes, hair, injuries or feelings.`;
+
 export function consigneImage(
   p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">,
   personnages: Personnage[],
@@ -230,6 +259,7 @@ export function consigneImage(
   imageLieu: number | null,
   format: string,
   base?: { image: number; noms: string[] },
+  pose?: string | null,
 ): string {
   const ligne = p.presents.map((x, i) => {
     const photo = avecPhoto.find((y) => y.nom === x.nom);
@@ -240,7 +270,7 @@ export function consigneImage(
       (deja
         ? `${x.nom}${place}: the person already in image ${base!.image}, completely unchanged`
         : photo
-          ? `${x.nom}${place}: exactly the person of image ${photo.image}, same face, hair, body, clothes and shoes`
+          ? `${x.nom}${place}: the ${f?.genre === "femme" ? "woman" : "man"} of image ${photo.image} and of no other image: the face, hairstyle, body, clothes and shoes of image ${photo.image}${f?.description ? ` (${f.description})` : ""}`
           : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${x.etat}` : "")
     );
   });
@@ -249,13 +279,53 @@ export function consigneImage(
     `Photorealistic cinematic film still, ${format} frame.`,
     n ? `Exactly ${n} ${n > 1 ? "people" : "person"} in the image: ${ligne.join("; ")}.` : "No person in the image.",
     imageLieu
-      ? `The place is exactly the one of image ${imageLieu}: same architecture, furniture, objects, colours and light. Ignore any person in image ${imageLieu}.`
+      ? `The place is exactly the one of image ${imageLieu}: same architecture, ground, plants, furniture, objects and colours${p.moment ? `, but lit as at this time of day: ${p.moment}, the people and the place still clearly readable` : " and light"}. Ignore any person in image ${imageLieu}.`
       : `The place: ${p.lieu}${p.decor ? `, ${p.decor}` : ""}. Do not keep the background of the photos of the people.`,
     p.moment ? `Time: ${p.moment}.` : "",
-    n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit, standing naturally as at the start of the scene." : "",
+    // Essai du 19/12/2026 : la femme en robe jaune portait la chemise et le pantalon de l'homme d'à côté
+    n > 1 ? "Each person keeps their OWN outfit and hairstyle: never give one person's clothes, shoes or hair to another, never dress two people alike." : "",
+    n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit. The feet and shoes of everyone are inside the frame." : "",
+    n ? `Opening moment: ${pose || "everyone stands naturally, as at the start of the scene."} This is about posture and position only, never about clothes. Every face is fully visible from forehead to chin, turned towards the camera or three-quarter: no hand, cloth or object covers a face or a mouth.` : "",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers.",
     avecPhoto.length ? "Keep every face exactly as in its reference photo: do not beautify, rejuvenate or mix the faces." : "",
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+// Contrôle de l'image de départ : la bonne personne à la bonne place, avec ses cheveux, sa tenue et ses chaussures
+export function consigneControle(p: Pick<Partie, "presents">, personnages: Personnage[]): string {
+  const qui = p.presents.flatMap((x, i) => {
+    const f = personnages.find((y) => y.nom === x.nom);
+    return f?.description ? [`${i + 1}. ${x.nom}, number ${i + 1} from the left: ${f.description}${x.etat ? ` Allowed change: ${x.etat}.` : ""}`] : [];
+  });
+  return [
+    "Look at this film still and compare it with what was asked.",
+    qui.length ? `Expected people:\n${qui.join("\n")}` : "",
+    'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false, "feet": true or false, "face": true or false, "state": true or false}]}',
+    "true means the same garment type and colour, the same hairstyle, the same kind of shoes; small differences of light are fine; true when that part is hidden.",
+    '"feet" is true only when the feet or shoes of this person are inside the frame. "face" is false when a hand, a cloth or an object hides part of the face, or when the person is seen from behind. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin, or covers much more skin than described; true when there is no allowed change.',
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// Écart entre l'image et la demande : 0 = juste ; null = réponse illisible
+export function ecartImage(reponse: string | null, attendus: number): { ecart: number; defauts: string[] } | null {
+  const n = reponse?.match(/"people"\s*:\s*(\d+)/)?.[1];
+  if (!reponse || n === undefined) return null;
+  const defauts: string[] = Number(n) === attendus ? [] : [`${n} personne(s) au lieu de ${attendus}`];
+  for (const m of reponse.matchAll(/\{[^{}]*"name"\s*:\s*"([^"]*)"[^{}]*\}/g))
+    for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"], ["feet", "cadrage"], ["face", "visage caché"], ["state", "blessure ou état"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
+  return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
+}
+
+// Répliques entre guillemets du scénario que l'IA n'a mises dans aucune vidéo (essai du 20/12/2026 : « Misaotra anao, Rasoa. »
+// n'était que dans la description, sans la voix du personnage)
+export function repliquesManquantes(texte: string, dites: string[]): string[] {
+  const lettres = (t: string) => t.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+  const tout = lettres(dites.join(" "));
+  return [...texte.matchAll(/«([^»]+)»|“([^”]+)”|"([^"\n]+)"/g)]
+    .map((m) => (m[1] ?? m[2] ?? m[3]).trim())
+    .filter((r) => lettres(r) && !tout.includes(lettres(r)));
 }

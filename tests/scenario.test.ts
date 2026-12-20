@@ -1,4 +1,4 @@
-import { ajouterBloc, blocs, clipsDuTexte, consigneImage, contexteDePartie, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, repliquesManquantes, sansBlessures, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -35,4 +35,13 @@ const ctx = contexteDePartie(r.scenes[0], r.personnages);
 vrai(ctx.includes("Rabé (man), now: cut on left cheek"), "état transmis");
 const img = consigneImage({ ...r.scenes[0], presents: [{ nom: "Rabé", etat: "cut" }, { nom: "Rasoa", etat: "" }] }, r.personnages, [{ nom: "Rabé", image: 1 }], 2, "16:9");
 vrai(img.includes("Exactly 2 people") && img.includes("image 1") && img.includes("exactly the one of image 2") && img.includes("blue dress"), "image de départ");
+vrai(img.includes("never give one person's clothes") && consigneControle(r.scenes[1], r.personnages).includes("Rasoa, number 1 from the left: blue dress"), "chacun sa tenue");
+vrai(ecartImage('{"people": 2, "check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true},{"name":"Rasoa","seen":"khaki shirt","hair":false,"clothes":false,"shoes":true}]}', 2)?.defauts.join() === "Rasoa : cheveux,Rasoa : tenue", "tenue échangée repérée");
+vrai(ecartImage('{"people":3,"check":[]}', 2)?.ecart === 4 && ecartImage('{"people":2}', 2)?.ecart === 0 && ecartImage(null, 2) === null, "nombre de personnes");
+const blesse = { presents: [{ nom: "Rabe", etat: "Wound on the forehead." }, { nom: "Rasoa", etat: "Carrying a basket." }] };
+vrai(sansBlessures(blesse).presents.map((x) => x.etat).join("|") === "|Carrying a basket.", "blessure mise à part");
+vrai(consigneBlessures(blesse, [], [{ nom: "Rabe", image: 2 }]).includes("on the left has this injury: Wound on the forehead.") && !consigneBlessures(blesse, [], [{ nom: "Rabe", image: 2 }]).includes("basket"), "seule la blessure est ajoutée");
+vrai(ecartImage('{"people":1,"check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true,"feet":false,"state":false}]}', 1)?.defauts.join() === "Rabe : cadrage,Rabe : blessure ou état", "cadrage et blessure contrôlés");
+vrai(repliquesManquantes("Rabe : « Misaotra anao, Rasoa. »\nRasoa : « Eny! »", ["Eny !"]).join() === "Misaotra anao, Rasoa.", "réplique oubliée repérée");
+vrai(repliquesManquantes("Mitsiky izy roa.", []).length === 0 && repliquesManquantes("« Salama, e! »", ["Salama e!\nEny"]).length === 0, "aucune fausse alerte");
 console.log("scenario : OK");

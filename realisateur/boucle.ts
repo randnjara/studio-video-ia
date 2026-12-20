@@ -12,7 +12,7 @@ import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneImage, contexteDePartie, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, repliquesManquantes, sansBlessures } from "@/lib/scenario";
 import { decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -80,7 +80,7 @@ async function analyser(film: Film) {
     for (const r of refs.filter((x) => x.genre === "personnage")) {
       const donne = film.reglages.personnages?.find((x) => memeNom(x.nom) === memeNom(r.nom));
       const description = (await decrireApparence(await lien(r.image_path), process.env, false).catch(() => null)) ?? "";
-      fiches.personnages.push({ nom: r.nom, genre: donne?.genre ?? "homme", description: description.slice(0, 300) });
+      fiches.personnages.push({ nom: r.nom, genre: donne?.genre ?? "homme", description: description.replace(/\s+/g, " ").slice(0, 600).replace(/(?<=\.)[^.]*$/, "").trim() });
     }
     fiches.lieux = refs.filter((x) => x.genre === "lieu").map((x) => x.nom);
     await majFilm(film, { fiches });
@@ -138,18 +138,13 @@ async function faireImage(prompt: string, references: string[], format: string, 
   throw new Error("Image de départ trop longue.");
 }
 
-async function compterPersonnes(chemin: string): Promise<number | null> {
-  const r = await texteLocal(
-    "You check film stills. Answer with ONLY one JSON object.",
-    'How many people are really visible in this image (not statues, drawings or reflections)? {"people": number}',
-    process.env,
-    await lien(chemin),
-  );
-  const n = r?.match(/"people"\s*:\s*(\d+)/)?.[1];
-  return n === undefined ? null : Number(n);
+async function controler(p: LignePartie, personnages: Personnage[], chemin: string) {
+  const r = await texteLocal("You check film stills, strictly. Answer with ONLY one JSON object.", consigneControle(p, personnages), process.env, await lien(chemin));
+  return ecartImage(r, p.presents.length);
 }
 
-async function imageDeDepart(film: Film, p: LignePartie, format: string): Promise<string> {
+async function imageDeDepart(film: Film, voulue: LignePartie, format: string): Promise<string> {
+  const p = sansBlessures(voulue);
   const refs = await refsDe(film.project_id);
   const personnages = film.fiches.personnages ?? [];
   const photoDe = (nom: string) => refs.find((r) => r.genre === "personnage" && memeNom(r.nom) === memeNom(nom))?.image_path;
@@ -159,14 +154,20 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
   // Le moteur d'images demande au moins une image en entrée : sans photo pour cette scène, une autre sert de départ
   const secours = refs[0]?.image_path;
   if (!avec.length && !photoLieu && !secours) throw new Pause("Ajoutez au moins une photo de personnage ou de lieu.");
+  const pose = p.presents.length
+    ? (await texteLocal("You prepare film stills. Answer with one plain English sentence, no other text.", consignePose(p), process.env).catch(() => null))?.replace(/\s+/g, " ").trim().slice(0, 350)
+    : null;
   let meilleure = "";
   let ecart = Infinity;
-  for (let essai = 0; essai < 3 && ecart > 0; essai++) {
+  let defauts: string[] = [];
+  for (let essai = 0; essai < 4 && ecart > 0; essai++) {
     const racine = `${film.project_id}/photos/partie-${p.id.slice(0, 8)}-${Date.now()}`;
-    // Deux personnages et le lieu par passe (trois images au plus) ; les suivants sont ajoutés à l'image obtenue
+    // Deux personnages et le lieu par passe (trois images au plus) ; les suivants sont ajoutés à l'image obtenue. Image
+    // refusée par le contrôle : un seul personnage par passe, les tenues ne peuvent plus se mélanger
+    const parPasse = essai ? 1 : 2;
     let chemin = "";
     let faits: string[] = [];
-    const passes = avec.length ? Array.from({ length: Math.ceil(avec.length / 2) }, (_, i) => avec.slice(i * 2, i * 2 + 2)) : [[]];
+    const passes = avec.length ? Array.from({ length: Math.ceil(avec.length / parPasse) }, (_, i) => avec.slice(i * parPasse, (i + 1) * parPasse)) : [[]];
     for (const [i, lot] of passes.entries()) {
       const images = [...(chemin ? [chemin] : []), ...lot.map((x) => photoDe(x.nom)!)];
       const imageLieu = chemin ? 1 : photoLieu ? images.push(photoLieu) : null;
@@ -176,17 +177,19 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
       const maintenant = [...faits, ...lot.map((x) => x.nom)];
       // Les personnes sans photo ne sont demandées qu'à la dernière passe
       const visibles = i === passes.length - 1 ? p : { ...p, presents: p.presents.filter((x) => maintenant.includes(x.nom)) };
-      const prompt = consigneImage(visibles, personnages, lot.map((x, k) => ({ nom: x.nom, image: k + (chemin ? 2 : 1) })), imageLieu, format, base);
+      const prompt = consigneImage(visibles, personnages, lot.map((x, k) => ({ nom: x.nom, image: k + (chemin ? 2 : 1) })), imageLieu, format, base, pose);
       const suivant = `${racine}-${i}.jpg`;
       await faireImage(vide ? `${prompt}\nA completely new image: keep nothing from image 1, neither its people nor its background.` : prompt, images, format, suivant);
       chemin = suivant;
       faits = maintenant;
     }
-    const n = await compterPersonnes(chemin);
-    const e = n === null ? 0 : Math.abs(n - p.presents.length);
-    if (e < ecart) [meilleure, ecart] = [chemin, e];
+    const vu = await controler(p, personnages, chemin);
+    const e = vu?.ecart ?? 0.5;
+    if (vu?.defauts.length) noter(`Image de « ${p.titre} », essai ${essai + 1} : ${vu.defauts.join(", ")}`);
+    if (e < ecart) [meilleure, ecart, defauts] = [chemin, e, vu?.defauts ?? []];
   }
-  if (ecart) noter(`Image de « ${p.titre} » : ${ecart} personne(s) d'écart après 3 essais`);
+  // Mieux vaut une partie à revoir que des vidéos avec la mauvaise personne ou la mauvaise tenue
+  if (defauts.some((d) => !/(?:chaussures|cadrage|caché|état)$/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
   // Lieu sans photo : la première image, vidée de ses personnes, devient sa référence pour les scènes suivantes
   if (!photoLieu && cle) {
     let lieu = meilleure;
@@ -197,7 +200,23 @@ async function imageDeDepart(film: Film, p: LignePartie, format: string): Promis
     film.fiches.images_lieux = { ...film.fiches.images_lieux, [cle]: lieu };
     await majFilm(film, { fiches: film.fiches });
   }
-  return meilleure;
+  if (!voulue.presents.some((x) => estBlessure(x.etat))) return meilleure;
+  // Les blessures, seules, sur l'image déjà juste : trois images d'un coup (l'IA texte n'est rechargée qu'une fois), la
+  // meilleure est gardée. Les personnes blessées d'abord parmi les deux photos jointes.
+  const photos = [...voulue.presents].sort((a, b) => Number(estBlessure(b.etat)) - Number(estBlessure(a.etat))).filter((x) => photoDe(x.nom)).slice(0, 2);
+  const consigne = consigneBlessures(voulue, personnages, photos.map((x, k) => ({ nom: x.nom, image: k + 2 })));
+  const base = meilleure;
+  const chemins = [1, 2, 3].map((k) => `${film.project_id}/photos/partie-${p.id.slice(0, 8)}-${Date.now()}-b${k}.jpg`);
+  await Promise.all(chemins.map((c) => faireImage(consigne, [base, ...photos.map((x) => photoDe(x.nom)!)], format, c)));
+  let blessee = "";
+  let mieux = Infinity;
+  for (const [k, c] of chemins.entries()) {
+    const vu = await controler(voulue, personnages, c);
+    if (vu?.defauts.length) noter(`Blessure de « ${p.titre} », image ${k + 1} : ${vu.defauts.join(", ")}`);
+    const e = vu?.ecart ?? 0.5;
+    if (e < mieux) [blessee, mieux] = [c, e];
+  }
+  return mieux <= ecart + 1 ? blessee : meilleure;
 }
 
 // ------------------------------------------------------------------ 3. une partie : image, écriture, vidéos
@@ -207,7 +226,7 @@ async function aUneDerniereImage(projet: string | null | undefined) {
   return Boolean(data?.length);
 }
 
-async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie | undefined, total: number) {
+async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie | undefined, total: number, relance = 0): Promise<void> {
   const ou = `Partie ${p.position} / ${total}`;
   const projet = await projetDe(film.project_id);
   // Coupure pendant l'écriture : un projet encore vide est repris ; commencé, il va à la corbeille et la partie repart
@@ -259,6 +278,12 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     if (/Plafond/.test(r.erreur)) throw new Pause(r.erreur);
     if (/n'a pas répondu|en pause/.test(r.erreur)) throw new Attente(r.erreur);
     throw new Error(r.erreur);
+  }
+  // Une réplique oubliée : la partie est réécrite tout de suite, avant que ses vidéos ne passent sur la carte
+  const oubliees = repliquesManquantes(p.texte, r.paroles.map((x) => x.parole.texte));
+  if (oubliees.length) {
+    noter(`${ou} : réplique(s) oubliée(s) par l'IA : ${oubliees.join(" / ")}${relance < 2 ? ", partie réécrite" : ""}`);
+    if (relance < 2) return ecrirePartie(film, p, precedente, total, relance + 1);
   }
   for (const [i, x] of r.paroles.entries()) {
     await etape(film, `${ou} : voix ${i + 1} / ${r.paroles.length}`);
@@ -328,7 +353,16 @@ async function dureeDe(fichier: string) {
 // son est réécrit, pour rester calé même après des dizaines de parties.
 export async function mettreBoutABout(fichiers: string[], dossier: string, sortie: string) {
   const liste = join(dossier, "liste.txt");
-  await writeFile(liste, fichiers.map((f) => `file '${f.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`).join("\n"));
+  // Le son d'une partie dépasse ses images de quelques centièmes : sans « outpoint », l'image restait figée à chaque
+  // raccord (essai du 20/12/2026 : 4 images, puis 2) et le film n'était plus à 30 images/s constantes
+  const lignes: string[] = [];
+  for (const f of fichiers) {
+    const { stderr } = await lancer(await ffmpeg(), ["-hide_banner", "-i", f, "-map", "0:v:0", "-c", "copy", "-f", "null", "-"], { maxBuffer: 1e8 });
+    const images = Number([...stderr.matchAll(/frame=\s*(\d+)/g)].pop()?.[1]);
+    if (!images) throw new Error("Une partie du film est illisible.");
+    lignes.push(`file '${f.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`, `outpoint ${(images / 30).toFixed(6)}`);
+  }
+  await writeFile(liste, lignes.join("\n"));
   await lancer(await ffmpeg(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", liste, "-c:v", "copy", "-af", "aresample=async=1000", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", sortie], { maxBuffer: 1e8 });
 }
 
