@@ -4,6 +4,7 @@
 // (tests/serie.test.ts).
 import { sangPossible } from "./sang.ts";
 import { demandeUnCombat, parleDeCombat, sansObjets } from "./combat.ts";
+import { consigneMouvements, enMotsClairs, mouvementsDe } from "./mouvements.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -28,7 +29,7 @@ export const TENUE_SERIE =
 // ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
 // combat : faux quand l'histoire n'en parle pas (voir planifier) ; les règles de combat ne sont alors pas données
 // photo : ce que montre la photo de départ (decrireApparence), lu par l'IA qui écrit, pour nommer les bonnes personnes
-export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean };
+export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean; gestes?: string };
 
 // Prompt court pour LTX-2.3 (essai du 18/12/2026, même photo, même graine) : le long prompt plein de règles (« no zoom,
 // no cut, same face… ») donnait des poses figées, des sauts et un gros plan ; un court paragraphe anglais qui raconte
@@ -114,6 +115,7 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
       : `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
     ...(mise.methode ? [mise.methode] : []),
     ...(mise.ltx ? [mise.combat === false ? ECRITURE_LTX_CALME : ECRITURE_LTX] : []),
+    ...(mise.gestes ? [mise.gestes] : []),
     "Lines:",
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
     "- Each line: {\"speaker\": who says it, a short name kept the same in every clip (their name if the text gives one, else \"the old man\", \"the girl\", \"man 2\"…), \"gender\": \"man\" or \"woman\", \"position\": \"left\", \"right\" or \"alone\" (where that person stands in the image; \"alone\" when nobody else is visible), \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
@@ -321,7 +323,7 @@ export async function decrireLieu(imageUrl: string, env: Env = process.env): Pro
 // Les vidéos de la création (actions et paroles), et si l'IA du PC les a écrites. Sans elle : les phrases réparties
 // dans l'ordre, et les paroles entre guillemets posées sur les vidéos dans l'ordre aussi.
 // Coups portés dans une action : au-delà de deux en 5 s, LTX les mélange (film du 18/12/2026 : 4 à 6 par vidéo)
-const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|headbutts?|slaps?|blows?)\b/gi;
+const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|(?:palm|hand|forearm) strikes?|backfists?|hammer fists?|headbutts?|slaps?|blows?)\b/gi;
 export const COUPS_MAX = 2;
 export function coupsDe(texte: string): number {
   const action = sansObjets(texte);
@@ -558,11 +560,13 @@ export async function planifier(
   mise: Mise = {},
 ): Promise<{ plans: PlanCree[]; parIA: boolean }> {
   // Une méthode de combat choisie à l'écran, la suite d'un combat ou un combat sur la photo comptent aussi
-  const combat = parleDeCombat([histoire, ...suiteDe].join("\n")) || /GENRE: ACTION/.test(mise.methode ?? "") || /\bfight/i.test(mise.photo ?? "");
-  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat });
+  const combat = parleDeCombat([histoire, ...suiteDe].join("\n")) || /GENRE: ACTION/.test(mise.methode ?? "") || /\bfight/i.test(mise.photo ?? "") ||
+    mouvementsDe(histoire).some((m) => m.famille === "style" && m.nom !== "wrestling");
+  const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat, gestes: consigneMouvements(histoire, combat) });
   // Une « action » d'un mot (« woman ») n'est pas une vidéo : redemandée comme une réponse illisible
   const lire = (r: string, combien: Longueur) => {
-    const p = partiesDeReponse(r, combien);
+    // Combat : les noms techniques que les moteurs vidéo ne connaissent pas, en mots clairs (mouvements.ts)
+    const p = partiesDeReponse(r, combien)?.map((x) => (combat ? { ...x, action: enMotsClairs(x.action) } : x)) ?? null;
     return mise.ltx && p?.some((x) => x.action.split(" ").length < 8) ? null : p;
   };
   let reponse = await texteLocal(systeme, demande + histoire, env);
