@@ -13,8 +13,8 @@ const MISE_EN_PAGE = /\*\*|^#+\s*|\bPrompt(?: professionnel)?\s*[:–-]\s*/gim;
 
 // Combat : la caméra qui suit ou avance quitte le décor de la photo ; LTX invente alors un autre lieu, et visages et
 // vêtements changent de vidéo en vidéo (film du 18/12/2026). Le choix de caméra de l'écran est remplacé par un plan large fixe.
-// Gestes trop lents dans les combats : le serveur génère plus long (10 s au plus) et joue plus vite. x2 depuis le
-// 20/12/2026 (x3 avant : 3,3 s, trop rapide pour l'utilisateur) : les mêmes images, en 5 s, à la vitesse de la vraie vie. Avec des paroles, x1,5 : le clip garde 5 s, la voix n'est pas coupée.
+// Gestes trop lents dans les combats : le serveur génère plus long (7,5 s pour un clip de 5 s) et joue plus vite. x1,5
+// choisi par l'utilisateur le 20/12/2026, après x3 (trop rapide, 3,3 s) et x2. Avec ou sans paroles, le clip garde sa durée.
 // Autres gestes : LTX les fait aussi au ralenti, d'autant plus qu'ils sont vifs. Le clip est généré plus long et rejoué à la
 // vitesse de la vraie vie, sa durée ne change pas. Un ralenti demandé, une voix ou un petit geste : vitesse d'origine.
 const RALENTI = /\b(?:slow[\s-]?motion|slowly|in slow)\b/i;
@@ -25,10 +25,8 @@ const GESTE_VIF =
 const GESTE_MOYEN =
   /\b(?:walk(?:s|ing)?|steps?\s+(?:forward|back|backward|aside|towards?|to)|march(?:es|ing)|danc(?:es?|ing)|spins?|spinning|twirls?|twirling|turns? around|climbs?|climbing|swims?|swimming|claps?|clapping|waves? (?:his|her|their|a) (?:hand|arm)s?|stands? up|sits? down|hugs?|skat(?:es?|ing)|cycles?|cycling|pedals?)\b/i;
 export const vitesseLtx = (prompt: string, duree: number, avecVoix = false) => {
-  // Combat de 6 s : 10 s générées au plus, donc un peu moins vite
-  if (estCombat(prompt) && !avecVoix) return Math.min(2, Math.floor(100 / duree) / 10);
+  if (estCombat(prompt) && !(avecVoix && duree > 5.5)) return 1.5;
   if (duree > 5.5) return 1;
-  if (estCombat(prompt)) return 1.5;
   const t = prompt.replace(AUTRE_COURSE, "");
   if (avecVoix || RALENTI.test(t)) return 1;
   return GESTE_VIF.test(t) ? 2 : GESTE_MOYEN.test(t) ? 1.5 : 1;
