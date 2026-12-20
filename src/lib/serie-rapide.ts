@@ -144,7 +144,9 @@ export type DemandeSerie = { photo?: string; suiteDe?: string; histoire: string;
     // Photos en plus de celle des personnes : le lieu (gardé tel quel) et un produit / objet à montrer
     lieu?: string; produit?: string;
     // Film long : voix donnée à chaque personnage (nom en minuscules → voix)
-    voixDe?: Record<string, string> };
+    voixDe?: Record<string, string>;
+    // Film long : la personne qui dit cette réplique d'après le scénario (l'IA se trompe parfois de personne)
+    quiDit?: (l: Parole) => Parole };
 
 // Série : une histoire (un seul prompt) → plusieurs vidéos qui s'enchaînent. Chaque vidéo part de la dernière image de
 // la précédente (prise unique, voir photoDeDepart) ; l'IA du PC écrit ce qui se passe dans chacune (voir serie.ts).
@@ -250,6 +252,7 @@ export async function creerSerie(
       if (fin < 0 || i < fin) x.action = ajouterDetails(x.action, details);
     });
   }
+  if (p.quiDit) for (const x of parties) x.paroles = x.paroles.map(p.quiDit);
   const avecParoles = parties.some((x) => x.paroles.length > 0);
   if (avecParoles && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };
   const suffixe = p.suffixe.trim().slice(0, 300);

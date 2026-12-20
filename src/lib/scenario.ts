@@ -320,12 +320,62 @@ export function ecartImage(reponse: string | null, attendus: number): { ecart: n
   return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
 }
 
-// Répliques entre guillemets du scénario que l'IA n'a mises dans aucune vidéo (essai du 20/12/2026 : « Misaotra anao, Rasoa. »
-// n'était que dans la description, sans la voix du personnage)
-export function repliquesManquantes(texte: string, dites: string[]): string[] {
-  const lettres = (t: string) => t.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+// Répliques du scénario avec la personne qui les dit : « Rasoa : « … » », « Rasoa : … », ou « … », hoy Rasoa. L'IA se trompait
+// de personne d'une scène à l'autre (20/12/2026 : Rasoa avec une voix d'homme) ; le scénario, lui, le dit.
+const lettres = (t: string) => t.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+export function repliquesDuTexte(texte: string, personnages: Pick<Personnage, "nom">[]): { nom: string | null; texte: string }[] {
+  const connu = (t: string) => {
+    const mots = ` ${memeNom(t.replace(/\([^)]*\)/g, " "))} `;
+    return [...personnages].sort((a, b) => b.nom.length - a.nom.length).find((x) => memeNom(x.nom) && mots.includes(` ${memeNom(x.nom)} `))?.nom ?? null;
+  };
+  return texte.split("\n").flatMap((ligne) => {
+    const citees = [...ligne.matchAll(/«([^»]+)»|“([^”]+)”|"([^"]+)"/g)].map((m) => {
+      const avant = ligne.slice(0, m.index).match(/([^.!?»”":]{1,80}):\s*$/)?.[1];
+      const apres = ligne.slice(m.index + m[0].length).match(/^[\s,]*(?:hoy|dit|said|says)\s+([^.!?«“"]{1,60})/i)?.[1];
+      return { nom: (avant && connu(avant)) || (apres && connu(apres)) || null, texte: (m[1] ?? m[2] ?? m[3]).trim() };
+    });
+    if (citees.length) return citees.filter((x) => lettres(x.texte));
+    const m = ligne.match(/^\s*([^:]{1,60}):\s*(\S.*)$/);
+    const nom = m && memeNom(m[1].replace(/\([^)]*\)/g, " ")).split(" ").length <= 4 ? connu(m[1]) : null;
+    return nom ? [{ nom, texte: m![2].trim() }] : [];
+  });
+}
+
+export function quiDit(replique: string, propose: string | undefined, texte: string, personnages: Personnage[]): Personnage | null {
+  const dite = lettres(replique);
+  const noms = dite ? repliquesDuTexte(texte, personnages).flatMap((x) => (x.nom && (lettres(x.texte).includes(dite) || dite.includes(lettres(x.texte))) ? [x.nom] : [])) : [];
+  const voulu = noms.find((n) => memeNom(n) === memeNom(propose ?? "")) ?? noms[0] ?? propose;
+  return voulu ? (personnages.find((x) => memeNom(x.nom) === memeNom(voulu)) ?? null) : null;
+}
+
+// Répliques du scénario que l'IA n'a mises dans aucune vidéo (essai du 20/12/2026 : « Misaotra anao, Rasoa. » n'était que dans
+// la description, sans la voix du personnage)
+export function repliquesManquantes(texte: string, dites: string[], personnages: Pick<Personnage, "nom">[] = []): string[] {
   const tout = lettres(dites.join(" "));
-  return [...texte.matchAll(/«([^»]+)»|“([^”]+)”|"([^"\n]+)"/g)]
-    .map((m) => (m[1] ?? m[2] ?? m[3]).trim())
-    .filter((r) => lettres(r) && !tout.includes(lettres(r)));
+  return repliquesDuTexte(texte, personnages).map((x) => x.texte).filter((x) => !tout.includes(lettres(x)));
+}
+
+// Une voix par personnage pour tout le film : celle choisie, sinon une voix de son genre encore libre, dans l'ordre reçu
+// (les naturelles d'abord), jamais une voix d'une autre langue. Une voix déjà donnée ne change plus.
+export function voixDuFilm(
+  personnages: Personnage[],
+  choisies: Record<string, string>,
+  deja: Record<string, string>,
+  voix: { id: string; genre: string; autreLangue?: boolean }[],
+): Record<string, string> {
+  const existe = (id?: string) => (id && voix.some((v) => v.id === id) ? id : undefined);
+  const r: Record<string, string> = {};
+  const cle = (x: Personnage) => x.nom.trim().toLowerCase();
+  for (const x of personnages) {
+    const id = existe(choisies[cle(x)]) ?? existe(deja[cle(x)]);
+    if (id) r[cle(x)] = id;
+  }
+  for (const x of personnages) {
+    if (r[cle(x)]) continue;
+    const genre = voix.filter((v) => v.genre === x.genre && !v.autreLangue);
+    const prises = Object.values(r);
+    const id = (genre.find((v) => !prises.includes(v.id)) ?? genre[0] ?? voix[0])?.id;
+    if (id) r[cle(x)] = id;
+  }
+  return r;
 }
