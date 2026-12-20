@@ -474,8 +474,8 @@ export const gestesNets = (action: string) => {
   if (!/\b(?:falls?|collapses?|kneels?|(?:his|her|one) knees?|ground|floor|grabs?|holds?|clinch\w*|wrestl\w*|chok\w*|apart|step(?:s|ped)? forward)\b/i.test(t) && (t.match(/\bthe (?:\w+ )?(?:man|woman|boy|girl|fighter)\b/gi)?.length ?? 0) > 1)
     {
       // Le bras ou la jambe qui a touché restait tendu, posé sur l'autre : le geste est dit jusqu'au bout
-      const dernier = [...t.matchAll(/\b(?:(kick\w*|foot|heel(?! of (?:his|her|the|an?) (?:open )?(?:hand|palm))|sole)|(punch\w*|jab|cross|hook|uppercut|fist))\b/gi)].pop();
-      const retour = !dernier ? "" : dernier[1] ? " The foot comes straight back down right after the hit." : " The fist comes straight back to the chin right after the hit.";
+      const dernier = [...t.matchAll(/\b(?:(kick\w*|foot|heel(?! of (?:his|her|the|an?) (?:open )?(?:hand|palm))|sole)|(punch\w*|jab|cross|hook|uppercut|fist|palm|hand strike))\b/gi)].pop();
+      const retour = !dernier ? "" : dernier[1] ? " The foot comes straight back down right after the hit." : /palm|hand/i.test(dernier[0]) ? " The hand comes straight back to the chin right after the hit." : " The fist comes straight back to the chin right after the hit.";
       t = t.replace(/(?:\s+After the hit,|\s+The camera\b|$)/, (m) => `${retour}${m}`).replace(/(?:\s+The camera\b|$)/, (m) => ` Then they are two steps apart, facing each other.${m}`);
     }
   return t;

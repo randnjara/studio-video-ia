@@ -65,5 +65,5 @@ vrai(/open hand strike with the edge/.test(p) && !/clenched/.test(p), "main ouve
 vrai(/clenched fist/.test(promptLtx("The man on the left throws a corkscrew punch at the jaw of the man on the right.")), "coup de poing technique : poing fermé");
 vrai(promptLtx(p) === p, "relu, le texte ne change plus");
 
-vrai(/The fist comes straight back/.test(gestesNets("The man on the left throws a palm strike. The heel of his open hand lands on the chest of the man on the right. The man on the right stumbles back.")), "paume : la main revient, pas le pied");
+vrai(/The hand comes straight back/.test(gestesNets("The man on the left throws a palm strike. The heel of his open hand lands on the chest of the man on the right. The man on the right stumbles back.")), "paume : la main revient, pas le pied");
 console.log(`mouvements : OK (${total} noms demandés, ${MOUVEMENTS.length} mouvements, ${noms.length} noms)`);
