@@ -12,7 +12,7 @@ import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, sansBlessures } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, repliquesManquantes, sansBlessures } from "@/lib/scenario";
 import { decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -226,7 +226,7 @@ async function aUneDerniereImage(projet: string | null | undefined) {
   return Boolean(data?.length);
 }
 
-async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie | undefined, total: number) {
+async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie | undefined, total: number, relance = 0): Promise<void> {
   const ou = `Partie ${p.position} / ${total}`;
   const projet = await projetDe(film.project_id);
   // Coupure pendant l'écriture : un projet encore vide est repris ; commencé, il va à la corbeille et la partie repart
@@ -278,6 +278,12 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     if (/Plafond/.test(r.erreur)) throw new Pause(r.erreur);
     if (/n'a pas répondu|en pause/.test(r.erreur)) throw new Attente(r.erreur);
     throw new Error(r.erreur);
+  }
+  // Une réplique oubliée : la partie est réécrite tout de suite, avant que ses vidéos ne passent sur la carte
+  const oubliees = repliquesManquantes(p.texte, r.paroles.map((x) => x.parole.texte));
+  if (oubliees.length) {
+    noter(`${ou} : réplique(s) oubliée(s) par l'IA : ${oubliees.join(" / ")}${relance < 2 ? ", partie réécrite" : ""}`);
+    if (relance < 2) return ecrirePartie(film, p, precedente, total, relance + 1);
   }
   for (const [i, x] of r.paroles.entries()) {
     await etape(film, `${ou} : voix ${i + 1} / ${r.paroles.length}`);

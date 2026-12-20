@@ -319,3 +319,13 @@ export function ecartImage(reponse: string | null, attendus: number): { ecart: n
     for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"], ["feet", "cadrage"], ["face", "visage caché"], ["state", "blessure ou état"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
   return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
 }
+
+// Répliques entre guillemets du scénario que l'IA n'a mises dans aucune vidéo (essai du 20/12/2026 : « Misaotra anao, Rasoa. »
+// n'était que dans la description, sans la voix du personnage)
+export function repliquesManquantes(texte: string, dites: string[]): string[] {
+  const lettres = (t: string) => t.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+  const tout = lettres(dites.join(" "));
+  return [...texte.matchAll(/«([^»]+)»|“([^”]+)”|"([^"\n]+)"/g)]
+    .map((m) => (m[1] ?? m[2] ?? m[3]).trim())
+    .filter((r) => lettres(r) && !tout.includes(lettres(r)));
+}

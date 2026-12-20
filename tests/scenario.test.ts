@@ -1,4 +1,4 @@
-import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, sansBlessures, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, repliquesManquantes, sansBlessures, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -42,4 +42,6 @@ const blesse = { presents: [{ nom: "Rabe", etat: "Wound on the forehead." }, { n
 vrai(sansBlessures(blesse).presents.map((x) => x.etat).join("|") === "|Carrying a basket.", "blessure mise à part");
 vrai(consigneBlessures(blesse, [], [{ nom: "Rabe", image: 2 }]).includes("on the left has this injury: Wound on the forehead.") && !consigneBlessures(blesse, [], [{ nom: "Rabe", image: 2 }]).includes("basket"), "seule la blessure est ajoutée");
 vrai(ecartImage('{"people":1,"check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true,"feet":false,"state":false}]}', 1)?.defauts.join() === "Rabe : cadrage,Rabe : blessure ou état", "cadrage et blessure contrôlés");
+vrai(repliquesManquantes("Rabe : « Misaotra anao, Rasoa. »\nRasoa : « Eny! »", ["Eny !"]).join() === "Misaotra anao, Rasoa.", "réplique oubliée repérée");
+vrai(repliquesManquantes("Mitsiky izy roa.", []).length === 0 && repliquesManquantes("« Salama, e! »", ["Salama e!\nEny"]).length === 0, "aucune fausse alerte");
 console.log("scenario : OK");
