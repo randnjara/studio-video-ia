@@ -2,6 +2,7 @@
 // de la précédente (prise unique, voir photoDeDepart) ; ici, seul le texte de chaque vidéo est écrit : par l'IA du PC
 // (LM Studio, via la passerelle), sinon par un découpage simple de l'histoire. Testable seul
 // (tests/serie.test.ts).
+import { PARTIES_MAX } from "./durees.ts";
 import { sangPossible } from "./sang.ts";
 import { demandeUnCombat, parleDeCombat, sansObjets } from "./combat.ts";
 
@@ -28,7 +29,8 @@ export const TENUE_SERIE =
 // ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
 // combat : faux quand l'histoire n'en parle pas (voir planifier) ; les règles de combat ne sont alors pas données
 // photo : ce que montre la photo de départ (decrireApparence), lu par l'IA qui écrit, pour nommer les bonnes personnes
-export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean };
+// parties : nombre de parties de 5 s que compte chaque vidéo, quand une durée plus longue est choisie
+export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean; parties?: number };
 
 // Prompt court pour LTX-2.3 (essai du 18/12/2026, même photo, même graine) : le long prompt plein de règles (« no zoom,
 // no cut, same face… ») donnait des poses figées, des sauts et un gros plan ; un court paragraphe anglais qui raconte
@@ -90,6 +92,19 @@ export type Parole = { qui: "homme" | "femme"; texte: string; nom?: string; cote
 // par une coupe, sur une nouvelle image faite avec les mêmes personnes (voir lancerSerieRapide)
 // tenue : seulement quand le texte demande d'autres vêtements ; sinon les vêtements de la photo restent
 export type PlanCree = { action: string; paroles: Parole[]; lieu?: string; tenue?: string };
+// Vidéos de plus de 6 s : l'IA écrit des parties de 5 s, réunies par « n » dans la même vidéo. Une nouvelle scène ouvre
+// toujours sa propre vidéo ; une partie qui parle et une partie d'action ne vont pas ensemble (deux moteurs différents) ; deux personnes
+// au plus parlent dans une vidéo.
+export function reunir(parties: PlanCree[], n: number): PlanCree[][] {
+  const videos: PlanCree[][] = [];
+  const voix = (l: PlanCree[]) => new Set(l.flatMap((p) => p.paroles.map((x) => x.nom ?? x.qui))).size;
+  for (const p of parties) {
+    const v = videos.at(-1);
+    if (v && v.length < n && voix([...v, p]) <= 2 && !p.lieu && !p.tenue && Boolean(v[0].paroles.length) === Boolean(p.paroles.length)) v.push(p);
+    else videos.push([p]);
+  }
+  return videos;
+}
 // Nombre de vidéos : imposé, ou « auto » (l'IA le choisit d'après l'histoire et les paroles)
 export type Longueur = number | "auto";
 export const MOTS_PAR_SECONDE = 2.2;
@@ -101,13 +116,16 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
   const mots = Math.floor(secondes * MOTS_PAR_SECONDE);
   const combien =
     n === "auto"
-      ? `Choose the number of clips yourself (1 to 12): enough to tell the whole story and say every line, no more.`
+      ? `Choose the number of clips yourself (${mise.parties ?? 1} to ${mise.parties ? PARTIES_MAX : 12}): enough to tell the whole story and say every line, no more.`
       : `Split the story into exactly ${n} clip${n > 1 ? "s" : ""}.`;
   const systeme = [
     `You are the director of a short video made with an image-to-video model (${mise.ltx ? "LTX-2.3, which also makes the sound" : "Wan"}): a film, an advert, a music clip, a vlog, anything the user's text asks for. The user's text is the only order: follow it exactly. The video is a sequence of clips, one single continuous shot per clip, starting from the user's photo.`,
     "People: exactly the people of the photo and of the text — one person alone, two, or a whole group. Never add or remove anyone the text does not bring in or send away.",
     `Each clip lasts ${secondes} seconds and starts EXACTLY on the last frame of the previous clip, unless it opens a new scene (see "scene" below).`,
     combien,
+    ...(mise.parties
+      ? [`Every ${mise.parties} clips make ONE long unbroken shot. Plan it before writing: the end of the story (who wins, who falls for good, the goodbye, the arrival) happens ONLY in the very last clip${n === "auto" ? "" : `, clip ${n}`}; every clip before it carries a new action of the story. When the story is short, the same people go on with other actions of the same kind (a fight goes on with other exchanges, each person hitting in turn, and whoever goes down gets up again at once). Never a clip where people only stand, look or breathe. Keep track of each body: the person who is down, standing or holding something at the end of a clip is the SAME person in the same state at the start of the next one. Nobody leaves the frame or walks toward the camera.`]
+      : []),
     mise.ltx
       ? `For each clip give: "action", the English prompt of that clip written as below; and "lines", what is said aloud during that clip.`
       : `For each clip give: "action", one English prompt (40 to 80 words) describing only what happens during that clip (${actions}, in order, with concrete body movements, facial expressions and camera movement); and "lines", what is said aloud during that clip.`,
@@ -149,7 +167,7 @@ const genre = (x: unknown): Parole["qui"] =>
   /^(woman|femme|vehivavy|girl|she|f)/i.test(String(x ?? "").trim()) ? "femme" : "homme";
 
 // Réponse de l'IA → les vidéos (null si elle n'est pas utilisable). n : nombre imposé, ou « auto »
-export function partiesDeReponse(reponse: string, n: Longueur): PlanCree[] | null {
+export function partiesDeReponse(reponse: string, n: Longueur, max = 12): PlanCree[] | null {
   const debut = reponse.indexOf("[");
   const fin = reponse.lastIndexOf("]");
   if (debut < 0 || fin <= debut) return null;
@@ -182,7 +200,7 @@ export function partiesDeReponse(reponse: string, n: Longueur): PlanCree[] | nul
       .filter((p) => p.action)
       // Jamais de nouvelle scène sur la première vidéo : elle part de la photo de l'utilisateur
       .map((p, i) => (i === 0 && p.lieu ? { action: p.action, paroles: p.paroles } : p));
-    if (n === "auto") return plans.length ? plans.slice(0, 12) : null;
+    if (n === "auto") return plans.length ? plans.slice(0, max) : null;
     if (plans.length < n) return null;
     return plans.slice(0, n);
   } catch {
@@ -560,22 +578,23 @@ export async function planifier(
   const combat = parleDeCombat([histoire, ...suiteDe].join("\n")) || /GENRE: ACTION/.test(mise.methode ?? "") || /\bfight/i.test(mise.photo ?? "");
   const { systeme, demande } = consigneSerie(n, secondes, suiteDe, { ...mise, combat });
   // Une « action » d'un mot (« woman ») n'est pas une vidéo : redemandée comme une réponse illisible
-  const lire = (r: string, combien: Longueur) => {
-    const p = partiesDeReponse(r, combien);
+  const lire = (r: string, combien: Longueur, moins = 1) => {
+    const p = partiesDeReponse(r, combien, mise.parties ? PARTIES_MAX : 12);
+    if (p && p.length < moins) return null;
     return mise.ltx && p?.some((x) => x.action.split(" ").length < 8) ? null : p;
   };
   let reponse = await texteLocal(systeme, demande + histoire, env);
-  let parIA = reponse ? lire(reponse, n) : null;
+  let parIA = reponse ? lire(reponse, n, mise.parties) : null;
   // Réponse illisible ou pas le bon nombre de vidéos : redemandée, deux fois au plus
   for (let i = 0; i < 2 && reponse && !parIA; i++) {
     const autre = await texteLocal(
       systeme,
-      `${demande}${histoire}\n\nAnswer with ONLY the JSON array${n === "auto" ? "" : `, with exactly ${n} items: share the events between them, and when there are few events give each one more room`}.`,
+      `${demande}${histoire}\n\nAnswer with ONLY the JSON array${n === "auto" && !mise.parties ? "" : `, with ${n === "auto" ? `at least ${mise.parties}` : `exactly ${n}`} items: share the events between them, and when there are few events give each one more room`}.`,
       env,
     );
     if (!autre) break;
     reponse = autre;
-    parIA = lire(autre, n);
+    parIA = lire(autre, n, mise.parties);
   }
   // Toujours pas le nombre demandé, mais de vraies vidéos écrites : gardées, plutôt que rien
   if (mise.ltx && reponse && !parIA) parIA = lire(reponse, "auto");
@@ -604,7 +623,7 @@ export async function planifier(
           `Rewrite the whole JSON array${n === "auto" ? " (you may add or remove clips)" : ` with exactly ${n} clips`}: short sentences, keep the lines, scenes and outfits unchanged.`,
         env,
       );
-      const mieux = corrigee ? lire(corrigee, n) : null;
+      const mieux = corrigee ? lire(corrigee, n, mise.parties) : null;
       if (!mieux?.length || poids(mieux) >= poids(parIA)) break;
       parIA = mieux;
       texte = corrigee;
@@ -613,7 +632,8 @@ export async function planifier(
   if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo)).plans;
   // LTX : seulement l'action (les règles ajoutées derrière le figeaient, voir ECRITURE_LTX)
   if (mise.ltx && parIA) {
-    const plans = seRelever(reparerCombat(parIA, n).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })));
+    // Longue vidéo : rien n'est fondu ni retiré, elle serait plus courte que la durée choisie
+    const plans = seRelever((mise.parties ? parIA : reparerCombat(parIA, n)).map((p) => ({ ...p, action: combat ? gestesNets(sansRalenti(p.action, histoire)) : sansRalenti(p.action, histoire) })));
     return { plans: combat ? garderVivants(plans) : plans, parIA: true };
   }
   const avecTenue = (p: PlanCree) => mise.ltx ? p : ({ ...p, action: [p.action, mise.mouvement ? `${mise.mouvement}.` : "", TENUE_SERIE].filter(Boolean).join(" ") });

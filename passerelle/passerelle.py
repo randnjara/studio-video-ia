@@ -756,7 +756,7 @@ async def resultat(id_: str, requete: Request):
                 (fin_id, "local-finition", "finition", "IN_QUEUE", json.dumps({
                     "source": id_, "fichier_url": f"{URL_INTERNE}/interne/video/{id_}", "upload_url": entree["_depot_final"],
                     "hauteur": r["hauteur"], "seedvr": r["seedvr"], "rife": r["rife"]}),
-                 json.dumps({"executionTimeout": 45 * 60 * 1000, "ttl": 6 * 60 * 60 * 1000}), maintenant_ms()),
+                 json.dumps({"executionTimeout": max(45, 12 * (1 + len(entree.get("suites") or []))) * 60 * 1000, "ttl": 6 * 60 * 60 * 1000}), maintenant_ms()),
             )
             entree.update({"_sortie_moteur": sortie, "_travail_finition": fin_id})
             c.execute("UPDATE travaux SET statut='FINITION', entree=?, sortie=?, fin_ms=NULL WHERE id=?",

@@ -1,5 +1,6 @@
 "use server";
 
+import { dureeValide } from "@/lib/durees";
 import { estTravail } from "@/lib/envoi";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -224,7 +225,7 @@ export async function envoyerALaGeneration(projectId: string, formData: FormData
   const premier = estMoteur(voulu) && disponibles.includes(voulu) ? voulu : disponibles[0];
   // Résolution et durée choisies dans la barre d'envoi, pour tous les plans envoyés (voir ChoixRapide)
   const resolution = estResolution(formData.get("resolution")) ? (formData.get("resolution") as Resolution) : undefined;
-  const dureeVoulue = [5, 8, 10].includes(Number(formData.get("duree"))) ? Number(formData.get("duree")) : undefined;
+  const dureeVoulue = dureeValide(formData.get("duree"));
   // Moteur économique : la résolution choisie décide du serveur (480p, ou 720p, agrandi en 1080p)
   const moteur: Moteur =
     resolution && (premier === "eco-480" || premier === "eco-720")

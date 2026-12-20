@@ -1,8 +1,10 @@
 // Prompt court de LTX : l'action seule, sans les règles du studio. Lancer : npm run test:lipsync
+import { sangPossible } from "../src/lib/sang.ts";
+import { dureeValide, nombreParties } from "../src/lib/durees.ts";
 import { detecterGenre, GENRES } from "../src/lib/genres.ts";
-import { promptLtx, vitesseLtx } from "../src/lib/prompt-ltx.ts";
+import { SUITE, enParties, promptLtx, sansSuite, vitesseLtx } from "../src/lib/prompt-ltx.ts";
 import { estCombat, demandeUnCombat, parleDeCombat } from "../src/lib/combat.ts";
-import { gestesNets, reparerCombat, seRelever, garderVivants, sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, planifier } from "../src/lib/serie.ts";
+import { gestesNets, reparerCombat, seRelever, garderVivants, sansRalenti, appliquerRelecture, consigneSerie, combatMou, TENUE_SERIE, coupsDe, reunir, planifier } from "../src/lib/serie.ts";
 
 const vrai = (x: boolean, quoi: string) => {
   if (!x) throw new Error(quoi);
@@ -148,3 +150,15 @@ vrai(seRelever([p2(tombe), { ...p2("The two men stand apart."), lieu: "a beach" 
 vrai(/rise and fall/.test(garderVivants([p2("The man on the left and the man on the right stand apart and stare at each other.")])[0].action), "deux hommes qui se regardent respirent");
 vrai(garderVivants([p2(tombe)])[0].action === tombe, "plan avec un coup : inchangé");
 console.log("prompt-ltx : OK");
+// Longue vidéo : parties de 5 s dans le même plan
+const coupee = (x: string, n: number) => enParties(x, n).join("|");
+vrai(coupee(`A.${SUITE}B.`, 2) === "A.|B." && coupee("A. B. C. D.", 2) === "A. B.|C. D." && coupee("A.", 2) === "A.|A." && coupee(`A. B.${SUITE}C.`, 3) === "A.|B.|C." && sansSuite(`A.${SUITE}B.`) === "A. B." && sansSuite("A.") === "A.", "parties d'une longue vidéo");
+const partie = (action: string, plus = {}) => ({ action, paroles: [], ...plus });
+const dit = { paroles: [{ qui: "homme" as const, texte: "Salama" }] };
+const reunies = (l: ReturnType<typeof partie>[], n: number) => reunir(l, n).map((v) => v.map((x) => x.action).join("")).join("|");
+vrai(reunies([partie("a"), partie("b"), partie("c"), partie("d", { lieu: "beach" }), partie("e")], 2) === "ab|c|de" && reunies([partie("a"), partie("b", dit), partie("c", dit)], 3) === "a|bc", "nouvelle scène ou paroles : autre vidéo");
+vrai(nombreParties(8) === 2 && nombreParties(60) === 12 && dureeValide("90") === 90 && dureeValide(7) === undefined && dureeValide(300) === undefined, "durées");
+const ditPar = (nom: string) => ({ paroles: [{ qui: "homme" as const, texte: "Salama", nom }] });
+vrai(reunies([partie("a", ditPar("rabe")), partie("b", ditPar("rasoa")), partie("c", ditPar("koto"))], 3) === "ab|c", "deux voix au plus par vidéo");
+const bonNez = sangPossible("The woman on the right launches a jab toward the face of the man on the left. Her second lands squarely on his nose. Blood runs.");
+vrai(/nose of the man on the left is red/.test(bonNez), `le sang sur la bonne personne : ${bonNez}`);

@@ -23,6 +23,13 @@ const PERSONNE = /\bthe\s+(?:\w+\s+)?(?:man|woman|boy|girl|fighter)(?:\s+on\s+th
 // Lame, griffes, morsure : la blessure n'est pas celle d'un poing, le texte reste
 const LAME = /\b(?:swords?|kni(?:fe|ves)|blades?|daggers?|axes?|spears?|arrows?|claws?|bites?|fangs|gun|bullets?|shot)\b/i;
 
+// « Her second punch lands on his nose » : personne n'est nommé, « his » ou « her » dit qui est touché (sinon, personne)
+const duGenre = (touche: string, noms: string[]) => {
+  const genre = /\bhis\b/i.test(touche) ? /\b(?:man|boy)\b/ : /\bher\b/i.test(touche) ? /\b(?:woman|girl)\b/ : null;
+  const possibles = new Set(genre ? noms.filter((n) => genre.test(n)) : []);
+  return possibles.size === 1 ? [...possibles][0] : undefined;
+};
+
 export function sangPossible(action: string): string {
   if (!SANG.test(action) || LAME.test(action)) return action;
   const phrases = action.split(/(?<=[.!?])\s+/);
@@ -35,7 +42,7 @@ export function sangPossible(action: string): string {
     zone = m[1].toLowerCase();
     const attaquant = p.match(PERSONNE)?.[0].toLowerCase();
     const noms = [...action.matchAll(PERSONNE)].map((x) => x[0].toLowerCase());
-    victime = m[2]?.toLowerCase() ?? (/^the (?:fist|foot|elbow|knee|kick|punch|heel|leg|strike)/i.test(p) ? "" : (noms.find((n) => n !== attaquant) ?? ""));
+    victime = m[2]?.toLowerCase() ?? (/^the (?:fist|foot|elbow|knee|kick|punch|heel|leg|strike)/i.test(p) ? "" : ((attaquant ? noms.find((n) => n !== attaquant) : duGenre(m[0], noms)) ?? ""));
   }
   if (!zone) return action; // aucun coup qui touche : le sang déjà là (« blood on his face ») reste
   let parlait = false;

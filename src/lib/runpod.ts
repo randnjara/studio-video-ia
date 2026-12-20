@@ -361,8 +361,14 @@ export async function lancerGeneration(p: {
   resolution?: Resolution;
   // Durée choisie plus longue que la voix : la voix est complétée par du silence, le clip source garde toute sa durée
   garderDureeSource?: boolean;
+  // LTX, plus de 6 s : l'action des parties suivantes (« prompt » est alors la première)
+  suites?: string[];
   serveur?: string;
 }): Promise<string> {
+  // Toutes les parties d'une longue vidéo sont jouées à la même vitesse (même cadence, raccords sans à-coup)
+  const nParties = 1 + (p.suites?.length ?? 0);
+  const dureePartie = p.duree / nParties;
+  const vitesse = vitesseLtx([p.prompt, ...(p.suites ?? [])].join(" "), dureePartie, Boolean(p.audioUrl));
   const lipsyncHaut = p.moteur === "lipsync" && p.resolution !== undefined && p.resolution !== "480p";
   const input =
     p.moteur === "lipsync"
@@ -409,7 +415,8 @@ export async function lancerGeneration(p: {
           negative_prompt: mouvementFort(p.prompt) ? PROMPT_NEGATIF_ACTION : PROMPT_NEGATIF,
           resolution: p.moteur === "ltx-720" ? "1080p" : p.moteur === "eco-720" && !tropLong720(p.duree) ? "720p" : "480p",
           format: p.format,
-          duration: p.duree,
+          duration: dureePartie,
+          ...(p.suites?.length ? { suites: p.suites.map((x) => ({ prompt: x, combat: estCombat(x) })) } : {}),
           seed: p.seed,
           video_path: p.videoPath,
           upload_url: p.uploadUrl,
@@ -417,8 +424,8 @@ export async function lancerGeneration(p: {
           ...(p.ancreUrl && p.moteur !== "fidele-480" ? { ancre_url: p.ancreUrl } : {}),
           ...(p.moteur === "ltx-720" && p.ancreUrl && p.garderPersonnes ? { garder_personnes: true } : {}),
           ...(p.moteur === "fidele-480" ? { mode: "vace", reference_urls: p.referenceUrls ?? [] } : {}),
-          ...(p.moteur === "ltx-720" && vitesseLtx(p.prompt, p.duree, Boolean(p.audioUrl)) > 1
-            ? { vitesse: vitesseLtx(p.prompt, p.duree, Boolean(p.audioUrl)), combat: estCombat(p.prompt) }
+          ...(p.moteur === "ltx-720" && vitesse > 1
+            ? { vitesse, combat: estCombat(p.prompt) }
             : {}),
           // LTX : voix du studio (paroles du plan) mêlée au son du clip
           ...(p.moteur === "ltx-720" && p.audioUrl ? { voix_url: p.audioUrl } : {}),
@@ -439,7 +446,7 @@ export async function lancerGeneration(p: {
       : modeLocal()
         ? p.moteur === "lipsync"
           ? { ...POLICE_VIDEO_LOCAL, executionTimeout: Math.max(POLICE_VIDEO_LOCAL.executionTimeout, (p.duree * 75 + 30 * 60) * 1000) }
-          : POLICE_VIDEO_LOCAL
+          : { ...POLICE_VIDEO_LOCAL, executionTimeout: Math.max(POLICE_VIDEO_LOCAL.executionTimeout, nParties * 15 * 60 * 1000) }
         : POLICE_VIDEO;
   const data = await appel(p.moteur, "/run", { method: "POST", body: JSON.stringify({ input, policy }) }, p.serveur);
   return String(data.id);

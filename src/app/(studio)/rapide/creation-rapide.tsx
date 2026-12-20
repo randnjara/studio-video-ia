@@ -20,6 +20,7 @@ import { envoyerPhoto } from "@/lib/envoi-photo";
 import { langueParlee } from "@/lib/voix-auto";
 import { promptRapide } from "@/lib/risques";
 import { HISTOIRE_MAX, SUITE_MODELE_MAX, parolesDuTexte } from "@/lib/serie";
+import { DUREES, DUREE_MAX, PARTIES_MAX, nombreParties } from "@/lib/durees";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 
 // Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
@@ -108,8 +109,8 @@ const A_PART = new Set<string>(["publicite", "action"]);
 // Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
 // 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
 function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "auto" | "rapide" | "max" | "ltx", modele: boolean) {
-  // LTX-2.3 (15/12/2026) : 5 s en 720p avec le son ≈ 3 min, chargement compris
-  if ((vitesse === "ltx" || vitesse === "auto") && !modele) return `${Math.max(3, Math.round((3 * secondes) / 5))} min`;
+  // LTX-2.3, netteté et fluidité comprises : 9 à 13 min pour 5 s (mesuré le 20/12/2026)
+  if ((vitesse === "ltx" || vitesse === "auto") && !modele) return secondes <= 20 ? `${Math.round(secondes * 2)} min` : `${((secondes * 2) / 60).toFixed(1).replace(".", ",")} h`;
   // Au-delà de 5 s, le 720p et le 1080p sont faits en 480p puis agrandis (voir tropLong720)
   const base = qualite === "480" || modele || secondes > 5 ? 75 : 160;
   const longueur = secondes <= 5 ? 1 : secondes <= 8 ? 1.5 : 1.85;
@@ -185,14 +186,21 @@ export function CreationRapide({
   // Moteur : « auto » = le studio choisit (LTX pour l'image et le son, LongCat pour la parole, VACE pour les gestes)
   const [vitesse, setVitesse] = useState<"auto" | "rapide" | "max" | "ltx">("auto");
   // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
-  const [duree, setDuree] = useState<"5" | "8" | "10">("5");
-  const secondesClip = Number(duree);
+  const [duree, setDuree] = useState("5");
+  const secondesClip = Math.min(Number(duree), modele || vitesse === "rapide" || vitesse === "max" ? 10 : 90);
   // Vidéo de gestes plus longue qu'un clip : autant de clips qui s'enchaînent (12 au plus)
   const clipsDuModele = modele && dureeModele > secondesClip + 0.5 ? Math.min(SUITE_MODELE_MAX, Math.ceil((dureeModele - 0.5) / secondesClip)) : 1;
   // Paroles écrites dans le prompt : quand un homme et une femme se parlent, le côté de chacun sur la photo
   const [hommeA, setHommeA] = useState<"gauche" | "droite">("gauche");
   // Nombre de vidéos enchaînées (chacune part de la dernière image de la précédente) : « auto » = l'IA décide
   const [longueur, setLongueur] = useState<"auto" | "1" | "3" | "6" | "12">("auto");
+  // Longue vidéo : l'IA écrit PARTIES_MAX parties de 5 s au plus en tout ; Wan et la vidéo modèle font 10 s au plus
+  const tient = (n: string, d: number) => n === "1" || Number(n) * nombreParties(d) <= Math.max(12, PARTIES_MAX);
+  const dureeMax = modele || vitesse === "rapide" || vitesse === "max" ? 10 : DUREE_MAX;
+  const choisirDuree = (d: string) => {
+    setDuree(d);
+    if (longueur !== "auto" && !tient(longueur, Number(d))) setLongueur("1");
+  };
   const [suiteDe, setSuiteDe] = useState("");
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -449,7 +457,7 @@ export function CreationRapide({
             <span className="text-sourdine">·</span>
             <Choix titre="Format" valeur={format} choisir={setFormat} options={FORMATS} />
             <span className="text-sourdine">·</span>
-            <Choix titre="Durée" valeur={duree} choisir={setDuree} options={[{ id: "5", libelle: "5s" }, { id: "8", libelle: "8s" }, { id: "10", libelle: "10s" }]} />
+            <Choix titre="Durée" valeur={duree} choisir={choisirDuree} options={DUREES.filter((d) => d <= dureeMax).map((d) => ({ id: String(d), libelle: `${d}s` }))} />
             {!modele && (
               <>
                 <span className="text-sourdine">·</span>
@@ -459,10 +467,7 @@ export function CreationRapide({
                   choisir={setLongueur}
                   options={[
                     { id: "auto", libelle: "Vidéos auto" },
-                    { id: "1", libelle: "Vidéo ×1" },
-                    { id: "3", libelle: "Vidéos ×3" },
-                    { id: "6", libelle: "Vidéos ×6" },
-                    { id: "12", libelle: "Vidéos ×12" },
+                    ...(["1", "3", "6", "12"] as const).filter((n) => tient(n, secondesClip)).map((n) => ({ id: n, libelle: n === "1" ? "Vidéo ×1" : `Vidéos ×${n}` })),
                   ]}
                 />
               </>

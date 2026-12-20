@@ -110,6 +110,36 @@ def perdue(video, debout=False):
     return (fin_visible(nombres, instants, entieres) if len(nombres) > 2 else None), duree
 
 
+def dans_le_cadre(cadres, marge=0.012):
+    """Nombre de personnes principales que le bord gauche ou droit ne coupe pas."""
+    if not cadres:
+        return 0
+    aires = [(b[2] - b[0]) * (b[3] - b[1]) for b in cadres]
+    return sum(bool(a > 0.02 and a > 0.25 * max(aires) and b[0] > marge and b[2] < 1 - marge) for a, b in zip(aires, cadres))
+
+
+def recul_cadrage(video, depart, recul_max=1.6, pas=0.2):
+    """Images à retirer à la fin pour que la partie suivante parte de personnes entières : la caméra qui glisse en laissait
+    une à moitié dehors, et toute la suite partait de là (20/12/2026). 0 : rien à retirer, ou pas mieux avant."""
+    import cv2
+
+    attendu = dans_le_cadre(personnes(depart))
+    if not 1 <= attendu <= 4:
+        return 0
+    c = cv2.VideoCapture(video)
+    ips, total = c.get(cv2.CAP_PROP_FPS), int(c.get(cv2.CAP_PROP_FRAME_COUNT))
+    trouve = 0
+    for k in range(int(recul_max / pas) + 1):
+        recul = round(k * pas * ips)
+        c.set(cv2.CAP_PROP_POS_FRAMES, total - 1 - recul)
+        lu, image = c.read()
+        if lu and dans_le_cadre(personnes(image)) >= attendu:
+            trouve = recul
+            break
+    c.release()
+    return trouve
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         for f in sys.argv[1:]:
@@ -122,4 +152,6 @@ if __name__ == "__main__":
     assert fin_visible([9, 9, 9, 3, 3], t, [9, 9, 9, 3, 3]) is None, "foule"
     assert fin_visible([2, 2, 2, 1, 1, 2, 1, 1], [*t, 5, 6, 7], [2, 2, 2, 1, 1, 2, 1, 1]) == 2, "comptée deux fois un instant"
     assert fin_visible([0, 0, 1, 0, 0], t, [0, 0, 1, 0, 0]) is None, "pas de personne"
+    assert dans_le_cadre([(0.1, 0, 0.3, 1), (0.6, 0, 0.9, 1)]) == 2
+    assert dans_le_cadre([(0.0, 0, 0.1, 1), (0.6, 0, 0.9, 1)]) == 1, "coupée par le bord gauche"
     print("personnes : OK")

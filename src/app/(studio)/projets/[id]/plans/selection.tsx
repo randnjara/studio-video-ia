@@ -1,5 +1,6 @@
 "use client";
 
+import { DUREES, DUREE_MAX, dureeValide } from "@/lib/durees";
 import { useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Roue } from "@/components/bouton-envoi";
@@ -40,7 +41,7 @@ export function BarreSelection({
     const r = localStorage.getItem("plans-resolution");
     if (r === "480p" || r === "720p" || r === "1080p") setResolution(r);
     const d = localStorage.getItem("plans-duree");
-    if (d === "" || d === "5" || d === "8" || d === "10") setDuree(d);
+    if (d === "" || dureeValide(d)) setDuree(d ?? "");
   }, []);
   // Voix découpée pendant que la page était ouverte : le choix passe à « Visage fidèle puis lip-sync » (avant, il restait
   // sur le moteur choisi au chargement et seuls les clips VACE partaient)
@@ -140,9 +141,9 @@ export function BarreSelection({
         onChange={(e) => (setDuree(e.target.value), localStorage.setItem("plans-duree", e.target.value))}
       >
         <option value="">Durée du plan</option>
-        <option value="5">5 s</option>
-        <option value="8">8 s</option>
-        <option value="10">10 s</option>
+        {DUREES.filter((d) => d <= DUREE_MAX).map((d) => (
+          <option key={d} value={d}>{d} s</option>
+        ))}
       </select>
       <button type="button" className="bouton-discret px-3 py-1.5 text-sm" onClick={() => toutCocher(coches === 0)}>
         {coches === 0 ? "Tout cocher" : "Tout décocher"}

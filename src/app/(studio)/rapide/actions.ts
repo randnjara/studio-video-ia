@@ -1,5 +1,6 @@
 "use server";
 
+import { dureeValide } from "@/lib/durees";
 import { revalidatePath } from "next/cache";
 import { journaliser } from "@/lib/journal";
 import { FORMATS } from "@/lib/libelles";
@@ -84,7 +85,7 @@ export async function lancerClipRapide(
         motion_prompt: prompt,
         image_path: p.photo,
         // Une seule prise de 5, 8 ou 10 s (le serveur vidéo va jusqu'à 10 s)
-        duration_s: [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5,
+        duration_s: dureeValide(p.duree) ?? 5,
         consent_confirmed: true,
         ...(suite > 1 ? { plan_continu: 1 } : {}),
         ...(parole && (suite === 1 || i === 0) ? { voiceover_text: parole } : {}),
@@ -95,7 +96,7 @@ export async function lancerClipRapide(
   // Avec paroles et LongCat : une seule vidéo qui parle, faite depuis la photo (pas de clip d'action avant)
   // (pas avec une vidéo modèle : ses gestes passent d'abord par VACE)
   const unePasse = Boolean(parole) && !p.modele && parleEnUnePasse(await endpointDuMoteur("lipsync"));
-  const dureeChoisie = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : undefined;
+  const dureeChoisie = dureeValide(p.duree);
   if (!unePasse) {
     const { inscrits, erreur } = await demanderEssais(supabase, profile.id, projectId, plans, moteur, {
       mouvement: p.vitesse === "max" ? "fort" : "normal",

@@ -8,7 +8,9 @@ import { parleEnUnePasse } from "@/lib/gpu-local";
 import { lireEtatFile } from "@/lib/file-attente";
 import { mouvementFort, promptRapide } from "@/lib/risques";
 import { lancerCreation } from "@/lib/voix-serveur";
-import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, type Longueur, type Parole, ajouterDetails, decrireApparence, decrireDetails, decrireLieu, planifier } from "@/lib/serie";
+import { PARTIES_MAX, dureeValide, nombreParties } from "@/lib/durees";
+import { SUITE, sansSuite } from "@/lib/prompt-ltx";
+import { reunir, HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, type Longueur, type Parole, ajouterDetails, decrireApparence, decrireDetails, decrireLieu, planifier } from "@/lib/serie";
 import { type Reference, demanderPhotos } from "@/lib/photos";
 import { langueParlee } from "@/lib/voix-auto";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
@@ -160,7 +162,7 @@ export async function creerSerie(
   const histoire = p.histoire.trim().slice(0, HISTOIRE_MAX);
   if (!histoire) return { erreur: "Racontez ce qui doit se passer dans la série." };
   const clips: Longueur = p.clips === "auto" ? "auto" : Math.max(1, Math.min(12, Math.round(Number(p.clips)) || 1));
-  const dureeDemandee = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5;
+  const dureeDemandee = dureeValide(p.duree) ?? 5;
 
   // Photo de départ : celle envoyée, ou la dernière image de l'épisode précédent (copiée dans ce projet)
   let photo = p.photo ?? "";
@@ -173,7 +175,7 @@ export async function creerSerie(
       .order("position");
     type E = { id: string; status: string; moteur: string | null; last_frame_path: string | null; created_at: string };
     const liste = scenes ?? [];
-    avant = liste.map((s) => String(s.motion_prompt ?? "")).filter(Boolean).slice(-12);
+    avant = liste.map((s) => sansSuite(String(s.motion_prompt ?? ""))).filter(Boolean).slice(-12);
     let fin: string | null = null;
     for (const s of [...liste].reverse()) {
       const essais = ((s.takes ?? []) as E[])
@@ -206,7 +208,11 @@ export async function creerSerie(
   if (!moteur) return { erreur: "Aucun moteur vidéo disponible." };
   // LTX garde visages et lieu sur ~5-6 s ; au-delà il saute vers un autre lieu (essai du 15/12/2026). Avec LTX, chaque
   // vidéo dure 5 s : l'IA écrit l'action pour 5 s, et une histoire plus longue devient plusieurs vidéos enchaînées.
-  const duree = moteur === "ltx-720" ? 5 : dureeDemandee;
+  // Durée plus longue choisie : l'IA écrit des parties de 5 s, réunies dans la même vidéo (PARTIES_MAX au plus en tout).
+  const parVideo = moteur === "ltx-720" ? nombreParties(dureeDemandee) : 1;
+  const duree = moteur === "ltx-720" ? dureeDemandee : Math.min(10, dureeDemandee);
+  const dureePartie = duree / parVideo;
+  const nombre: Longueur = parVideo > 1 && clips !== "auto" ? Math.max(parVideo, Math.min(PARTIES_MAX, clips * parVideo)) : clips;
   if ((await lireEtatFile(supabase, projectId)).serveurArrete) return { erreur: "Les générations sont en pause (page Clips)." };
 
   // Le texte de chaque vidéo, avant de lancer les vidéos (pendant une vidéo, l'IA texte du PC est en pause)
@@ -217,14 +223,16 @@ export async function creerSerie(
   const lienPhoto = ltx ? (await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60)).data?.signedUrl : undefined;
   const vue = lienPhoto ? await decrireApparence(lienPhoto, process.env, !photoLieu).catch(() => null) : null;
   const details = lienPhoto && !photoProduit ? await decrireDetails(lienPhoto).catch(() => null) : null;
-  const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
+  const { plans: ecrites, parIA } = await planifier(histoire, nombre, dureePartie, avant, process.env, {
     // Le minutage demandé par METHODE_PRO (« 0-2s: … ») fait sauter LTX d'une pose à l'autre
     // « almost no waiting, fast combinations » remplissait chaque vidéo de coups : pas pour LTX
     methode: ltx ? `${PAROLE_PRO}\n${genre.methode.split("\n").filter((l) => !/^- (?:Intensity:|Injuries)/.test(l)).join("\n").replace(/\bsmooth slow motions?\b/gi, "smooth natural motions")}` : `${METHODE_PRO}\n${PAROLE_PRO}\n${genre.methode}`,
     mouvement: genre.mouvement,
     ltx,
+    ...(parVideo > 1 ? { parties: parVideo } : {}),
     ...(vue ? { photo: vue } : {}),
   });
+  const parties = [...ecrites];
   // LTX sans le texte de Qwen : le prompt serait coupé en phrases, des vidéos entières sans aucun geste (18/12/2026 : 12
   // vidéos, la première figée). Rien n'est lancé ; le texte écrit reste à l'écran pour réessayer.
   if (ltx && !parIA) return { erreur: "L'IA qui écrit les vidéos n'a pas répondu : aucune vidéo n'a été lancée. Réessayez dans une ou deux minutes." };
@@ -252,6 +260,10 @@ export async function creerSerie(
       if (fin < 0 || i < fin) x.action = ajouterDetails(x.action, details);
     });
   }
+  const groupes = parVideo > 1 ? reunir(parties, parVideo) : parties.map((x) => [x]);
+  const dureeDe = (i: number) => (groupes[i].length === parVideo ? duree : Math.max(5, 5 * groupes[i].length));
+  if (parVideo > 1)
+    parties.splice(0, parties.length, ...groupes.map((g) => ({ ...g[0], action: g.map((x) => x.action).join(SUITE), paroles: g.flatMap((x) => x.paroles) })));
   if (p.quiDit) for (const x of parties) x.paroles = x.paroles.map(p.quiDit);
   const avecParoles = parties.some((x) => x.paroles.length > 0);
   if (avecParoles && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };
@@ -265,9 +277,9 @@ export async function creerSerie(
       parties.map((x, i) => ({
         project_id: projectId,
         position: i + 1,
-        motion_prompt: promptRapide([x.action, suffixe].filter(Boolean).join(", ")).slice(0, 2000),
+        motion_prompt: x.action.split(SUITE).map((a) => promptRapide([a, suffixe].filter(Boolean).join(", ")).slice(0, 2000)).join(SUITE),
         image_path: photo,
-        duration_s: duree,
+        duration_s: dureeDe(i),
         consent_confirmed: true,
         // Toujours rempli (vide sans paroles) : dans un envoi groupé, une colonne absente d'une ligne vaut NULL, refusé ici
         voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
@@ -325,12 +337,16 @@ export async function creerSerie(
   );
   const muets = plans.filter((pl) => !parlants.has(pl.id) && !actionParlee.has(pl.id));
   if (muets.length) {
-    const { inscrits, erreur } = await demanderEssais(supabase, auteurId, projectId, muets, moteur, {
-      mouvement: p.vitesse === "max" ? "fort" : "normal",
-      ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
-      duree,
-    });
-    if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+    // Longues vidéos : la dernière, ou celle d'avant une nouvelle scène, peut compter moins de parties
+    for (const secondes of new Set(muets.map((pl) => Number(pl.duration_s)))) {
+      const groupe = muets.filter((pl) => Number(pl.duration_s) === secondes);
+      const { inscrits, erreur } = await demanderEssais(supabase, auteurId, projectId, groupe, moteur, {
+        mouvement: p.vitesse === "max" ? "fort" : "normal",
+        ...(p.qualite === "1080" && moteur === "eco-720" ? { finale: "1080p" as const } : {}),
+        duree: secondes,
+      });
+      if (!inscrits) return { erreur: erreur === "budget" ? "Plafond du mois atteint." : "La vidéo n'a pas pu partir." };
+    }
   }
   // Paroles de chaque vidéo : voix d'homme ou de femme choisie d'office, puis bouche posée sur le clip d'action
   // Elles sont posées ensuite par la page, une vidéo par appel (poserParolesRapide) : Cloudflare limite le nombre
@@ -345,7 +361,7 @@ export async function creerSerie(
           sceneId: ordre[i].id,
           parole,
           qualite: p.qualite,
-          ...(duree ? { duree } : {}),
+          duree: dureeDe(i),
           ...(actionParlee.has(ordre[i].id) ? { action: true } : {}),
         });
     }

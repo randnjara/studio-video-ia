@@ -50,13 +50,19 @@ def sonde(chemin):
     }
 
 
-def seedvr(entree, sortie, cote):
+# Au-delà, la vidéo est rendue plus nette par tranches : 90 s en une fois rempliraient la mémoire du PC. Les vidéos de
+# 5 ou 10 s restent faites d'un bloc, comme avant.
+TRANCHE = int(os.environ.get("SEEDVR_TRANCHE", "330"))
+
+
+def seedvr(entree, sortie, cote, images=0):
     """SeedVR2 3B : le petit côté de la vidéo est porté à `cote` pixels (même taille : seulement plus net)."""
     cmd = [
         sys.executable, "/opt/seedvr2/inference_cli.py", entree, "--output", sortie, "--output_format", "mp4",
         "--model_dir", SEEDVR_DOSSIER, "--dit_model", SEEDVR_DIT, "--resolution", str(cote),
         "--batch_size", os.environ.get("SEEDVR_LOT", "33"), "--uniform_batch_size", "--temporal_overlap", "3",
         "--color_correction", "lab", "--vae_encode_tiled", "--vae_decode_tiled", "--video_backend", "ffmpeg",
+        *(["--chunk_size", str(TRANCHE)] if images > TRANCHE else []),
     ]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     queue = []
@@ -199,7 +205,10 @@ def finir(entree, sortie, hauteur=1080, avec_seedvr=True, avec_rife=True):
         if avec_seedvr:
             etape("nettete", 0)
             net = os.path.join(tmp, "net.mp4")
-            seedvr(courant, net, min(hauteur, 2160))
+            lecture = cv2.VideoCapture(courant)
+            images = int(lecture.get(cv2.CAP_PROP_FRAME_COUNT))
+            lecture.release()
+            seedvr(courant, net, min(hauteur, 2160), images)
             courant = net
             torch.cuda.empty_cache()
         etape("fluidite", 0)

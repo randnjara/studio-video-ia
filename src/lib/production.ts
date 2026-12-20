@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIEN_TRAVAIL_S, aRenvoyer, pcInjoignable } from "@/lib/reprise";
-import { promptLtx } from "@/lib/prompt-ltx";
+import { enParties, promptLtx, sansSuite } from "@/lib/prompt-ltx";
+import { dureeValide, nombreParties } from "@/lib/durees";
 import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
@@ -570,8 +571,7 @@ function choixRapide(controle: unknown): Omit<ChoixRapide, "duree"> {
 }
 // Durée imposée à l'envoi (page Plans) : 5, 8 ou 10 s
 export function dureeChoisie(controle: unknown): number | undefined {
-  const d = Number((controle && typeof controle === "object" ? (controle as Record<string, unknown>) : {}).duree);
-  return [5, 8, 10].includes(d) ? d : undefined;
+  return dureeValide((controle && typeof controle === "object" ? (controle as Record<string, unknown>) : {}).duree);
 }
 
 // Son d'un clip lip-sync, lu à l'envoi. video_muette = false : « Création rapide » avec paroles.
@@ -758,7 +758,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       const morceau = plan ? morceaux.get(plan.id) : undefined;
       const controle = (choix ?? []).find((c) => c.id === essai.id)?.controle;
       // Durée choisie dans « Plans » : le clip d'action la prend ; le lip-sync garde celle du clip qu'il double
-      const dureeVoulue = dureeChoisie(controle);
+      // Wan : 10 s au plus en une prise
+      const choisie = dureeChoisie(controle);
+      const dureeVoulue = choisie && essai.moteur !== "ltx-720" && essai.moteur !== "lipsync" ? Math.min(10, choisie) : choisie;
       const dureeSon = son ? Math.max(0.5, Number(son.audio_fin_s) - Number(son.audio_debut_s)) || 0 : 0;
       const dureeBrute = unePasse
         ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0)
@@ -774,7 +776,12 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
           : Number(plan.duration_s) || 5;
       // LTX-2.3 garde visages et décor jusqu'à ~6 s ; au-delà la caméra s'emballe et les visages se perdent (essai du
       // 15/12/2026 en 10 s) : un clip LTX dure 6 s au plus, la vidéo suivante enchaîne depuis sa dernière image.
-      const duree = essai.moteur === "ltx-720" ? Math.min(6, dureeBrute) : dureeBrute;
+      // Plus de 6 s choisies à l'écran : des parties de 5 s enchaînées dans la même vidéo (voir enParties et worker-ltx).
+      const parties5s = essai.moteur === "ltx-720" && dureeVoulue && dureeVoulue > 6 ? enParties(depart.consigne, nombreParties(dureeVoulue)) : null;
+      const duree = parties5s ? dureeVoulue! : essai.moteur === "ltx-720" ? Math.min(6, dureeBrute) : dureeBrute;
+      const promptAction = (texte: string) =>
+        // L'action seule (voir prompt-ltx.ts) ; avec voix, la personne crie pendant l'action
+        promptLtx(cameraCalmeLtx(texte, parties5s ? duree : Math.min(6, dureeBrute)), fiches(String(plan.image_description ?? ""))) + (parle ? ` ${CRIS_ACTION}` : "");
       // La vidéo sera rangée à côté des photos du projet ; notre serveur l'y dépose lui-même
       const videoPath = `${projectId}/essais/${essai.id}.mp4`;
       const notreServeur = essai.moteur !== "qualite";
@@ -815,11 +822,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         moteur: essai.moteur,
         prompt:
           essai.moteur === "ltx-720"
-            ? // L'action seule (voir prompt-ltx.ts) ; avec voix, la personne crie pendant l'action
-              promptLtx(cameraCalmeLtx(depart.consigne, Math.min(6, dureeBrute)), fiches(String(plan.image_description ?? ""))) +
-              (parle ? ` ${CRIS_ACTION}` : "")
+            ? promptAction(parties5s ? parties5s[0] : sansSuite(depart.consigne))
             : consigneVideo(
-                depart.consigne,
+                sansSuite(depart.consigne),
                 fiches(String(plan.image_description ?? "")),
                 essai.moteur === "lipsync",
                 parleAlImage(morceau, plan.voiceover_text),
@@ -827,6 +832,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",
         duree,
+        ...(parties5s ? { suites: parties5s.slice(1).map(promptAction) } : {}),
         seed: Number(pris.seed),
         videoPath,
         uploadUrl: envoi?.data?.signedUrl ?? "",

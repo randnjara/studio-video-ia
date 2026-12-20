@@ -52,6 +52,21 @@ const DECOR_FIGE = /(?:^|(?<=[.!?]\s))[^.!?]*\b(?:background|surroundings|scener
 
 const CAMERA = "The camera stays wide and still, showing the whole bodies.";
 export const LTX_MAX = 1200;
+// Vidéo de plus de 6 s : ses parties de 5 s, écrites dans le même plan, séparées par ce repère
+export const SUITE = " — suite — ";
+const parties = (texte: string) => texte.split(SUITE.trim()).map((x) => x.trim()).filter(Boolean);
+export const sansSuite = (texte: string) => parties(texte).join(" ");
+// Sans repère, ou pas le bon nombre (plan écrit ou changé à la main) : les phrases sont partagées dans l'ordre ; une phrase
+// seule continue sur plusieurs parties
+export function enParties(texte: string, n: number): string[] {
+  const ecrites = parties(texte);
+  if (ecrites.length === n) return ecrites;
+  const phrases = sansSuite(texte).split(/(?<=[.!?])\s+/);
+  return Array.from({ length: n }, (_, i) => {
+    const de = Math.floor((i * phrases.length) / n);
+    return phrases.slice(de, Math.max(de + 1, Math.floor(((i + 1) * phrases.length) / n))).join(" ");
+  });
+}
 // Sans consigne de son, LTX met une musique de tambours sur les combats et les coups ne s'entendent pas (18/12/2026).
 // Le mot « music » n'est pas écrit, même pour l'interdire : il l'appellerait.
 const SON_COMBAT =

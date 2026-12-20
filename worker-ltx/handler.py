@@ -84,7 +84,7 @@ def telecharger_image(url):
     return ImageOps.exif_transpose(Image.open(BytesIO(reponse.content))).convert("RGB")
 
 
-def derniere_image(chemin):
+def derniere_image(chemin, avec_recul=False, retirer=0):
     """Image de départ de la vidéo suivante : la plus nette des 8 dernières (une image floue en plein mouvement
     ferait dériver visages et vêtements dans la vidéo suivante)."""
     import numpy as np
@@ -93,7 +93,9 @@ def derniere_image(chemin):
     with av.open(chemin) as c:
         for image in c.decode(video=0):
             fin.append(image.to_image())
-            fin = fin[-8:]
+            fin = fin[-8 - retirer:]
+    if retirer and len(fin) > retirer:
+        fin = fin[:-retirer]
     if not fin:
         return None
 
@@ -101,6 +103,9 @@ def derniere_image(chemin):
         g = np.asarray(img.convert("L").resize((480, 270)), dtype=np.float32)
         return float(np.var(g[1:-1, 1:-1] * 4 - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]))
 
+    if avec_recul:
+        k = max(range(len(fin)), key=lambda i: (nettete(fin[i]), i))
+        return fin[k], len(fin) - 1 - k + retirer
     return max(reversed(fin), key=nettete)
 
 
@@ -300,6 +305,137 @@ def saut_au_depart(video):
         return False
 
 
+def une_partie(entree, dossier, depart, rappel, prompt, graine, vitesse, combat, n, largeur, hauteur, nom="clip"):
+    """Un clip LTX contrôlé et refait tout seul s'il est raté : son chemin, ou {"error": …}."""
+    forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
+    essais = len(forces) if combat else 2  # plan calme : deux essais, comme avant
+    gardes = []
+    for essai, force in enumerate(forces[:essais]):
+        # Image posée avant le plan : LTX la regarde tout du long sans l'afficher
+        rappelee = ["--image", rappel, str(int(entree.get("rappel_position", RAPPEL_POSITION))), str(force), "guide"] if rappel and force > 0 else []
+        sortie = os.path.join(dossier, f"{nom}{essai}.mp4")
+        commande = [
+            "python3", "-m", "ltx_pipelines.distilled",
+            "--distilled-checkpoint-path", MODELE,
+            "--gemma-root", GEMMA,
+            "--spatial-upsampler-path", AGRANDISSEUR,
+            "--quantization", "fp8-cast",
+            "--image", depart, "0", "1.0", *rappelee,
+            "--height", str(hauteur), "--width", str(largeur),
+            "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
+            "--seed", str((graine + essai * 7919) % 2**31),
+            "--prompt", str(prompt)[:4000] + ((RELANCE if combat else RELANCE_CALME) if essai else ""),
+            "--output-path", sortie,
+        ] + lora_args()
+        journal = []
+        with subprocess.Popen(commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
+            for ligne in p.stdout:
+                ligne = ligne.rstrip()
+                if "it/s" in ligne or "s/it" in ligne:
+                    continue
+                print(ligne, flush=True)
+                journal = (journal + [ligne])[-30:]
+                for repere, pct, message in ETAPES:
+                    if repere in ligne:
+                        signaler("calcul", pct, message, forcer=True)
+        if p.returncode != 0 or not os.path.isfile(sortie):
+            fin = " | ".join(l for l in journal if l.strip())[-400:]
+            if "OutOfMemory" in fin or "out of memory" in fin:
+                return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
+            return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
+        if vitesse > 1:
+            sortie = accelerer(sortie, vitesse, dossier, combat, str(prompt), graine + essai, not entree.get("voix_url"))
+        immobile, score = clip_fige(sortie, combat, vitesse)
+        manque = False
+        # Une voix est posée sur toute la durée : le clip n'est pas raccourci
+        if not immobile and not entree.get("voix_url"):
+            sortie, manque = garder_visibles(sortie, str(prompt), dossier, combat)
+        saute = not immobile and not manque and saut_au_depart(sortie)
+        if not immobile and not manque and not saute:
+            break
+        # Le moins mauvais d'abord : départ brusque, puis personne cachée, puis clip figé
+        gardes.append((0 if immobile else 1 if manque else 2, score, sortie))
+        defaut = "personne ne bouge" if immobile else "quelqu'un disparaît" if manque else "départ brusque"
+        print(f"Clip refusé, {defaut} (essai {essai + 1} sur {essais})", flush=True)
+        if essai + 1 < essais:
+            signaler("calcul", None, f"{defaut} : vidéo refaite toute seule", forcer=True)
+    else:
+        # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
+        _, meilleur, sortie = max(gardes)
+        print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
+        if combat and meilleur < ARRETE:
+            return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
+    return sortie
+
+
+def relier(morceaux, dossier):
+    """Parties bout à bout, son compris. morceaux : [(chemin, recul)] ; la partie suivante part de l'image située `recul`
+    images avant la fin : celle-ci s'arrête juste avant, rien n'est montré deux fois. Une seule compression pour tout."""
+    import imageio_ffmpeg
+
+    sortie, entrees, filtre, noms = os.path.join(dossier, "reliee.mp4"), [], "", ""
+    for k, (chemin, recul) in enumerate(morceaux):
+        with av.open(chemin) as c:
+            cadence = c.streams.video[0].average_rate
+            garde = sum(1 for p in c.demux(video=0) if p.size)
+        if k + 1 < len(morceaux):
+            garde -= recul + 1
+        entrees += ["-i", chemin]
+        filtre += (f"[{k}:v]trim=end_frame={garde},setpts=PTS-STARTPTS[v{k}];"
+                   f"[{k}:a]atrim=end={float(garde / cadence):.5f},asetpts=PTS-STARTPTS[a{k}];")
+        noms += f"[v{k}][a{k}]"
+    r = subprocess.run(
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", *entrees, "-filter_complex",
+         f"{filtre}{noms}concat=n={len(morceaux)}:v=1:a=1[v][s]", "-map", "[v]", "-map", "[s]", "-r", str(cadence),
+         "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
+        capture_output=True, text=True, timeout=1800)
+    if r.returncode != 0 or not os.path.getsize(sortie):
+        raise RuntimeError(r.stderr[-300:])
+    return sortie
+
+
+RESERVE = f"{POIDS}/parties"
+
+
+def reserve_de(entree):
+    """Dossier où les parties finies d'une longue vidéo attendent la fin : après une coupure, elle reprend où elle en était."""
+    import hashlib
+    import shutil
+
+    if not entree.get("suites"):
+        return None
+    try:
+        os.makedirs(RESERVE, exist_ok=True)
+        for d in os.listdir(RESERVE):  # vidéos abandonnées
+            if time.time() - os.path.getmtime(os.path.join(RESERVE, d)) > 2 * 86400:
+                shutil.rmtree(os.path.join(RESERVE, d), ignore_errors=True)
+        cle = json.dumps([entree.get(c) for c in ("video_path", "prompt", "suites", "seed", "duration", "vitesse", "resolution", "format")])
+        dossier = os.path.join(RESERVE, hashlib.sha1(cle.encode()).hexdigest()[:20])
+        os.makedirs(dossier, exist_ok=True)
+        return dossier
+    except OSError as e:
+        print(f"Parties non gardées en réserve : {e}", flush=True)
+        return None
+
+
+def partie_gardee(reserve, k, fabrique):
+    """La partie k déjà faite avant une coupure, sinon faite maintenant puis mise en réserve."""
+    import shutil
+
+    garde = reserve and os.path.join(reserve, f"{k}.mp4")
+    if garde and os.path.isfile(garde):
+        print(f"Partie {k + 1} reprise de la réserve", flush=True)
+        return garde
+    sortie = fabrique()
+    if garde and isinstance(sortie, str):
+        try:
+            shutil.copyfile(sortie, garde + ".tmp")
+            os.replace(garde + ".tmp", garde)
+        except OSError as e:
+            print(f"Partie {k + 1} non gardée : {e}", flush=True)
+    return sortie
+
+
 def generer(entree):
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -328,64 +464,49 @@ def generer(entree):
             except Exception as e:
                 print(f"Photo d'origine non rappelée : {e}", flush=True)
         photo.save(depart, quality=95)
-        forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
-        essais = len(forces) if combat else 2  # plan calme : deux essais, comme avant
-        gardes = []
-        for essai, force in enumerate(forces[:essais]):
-            # Image posée avant le plan : LTX la regarde tout du long sans l'afficher
-            rappelee = ["--image", rappel, str(int(entree.get("rappel_position", RAPPEL_POSITION))), str(force), "guide"] if rappel and force > 0 else []
-            sortie = os.path.join(dossier, f"clip{essai}.mp4")
-            commande = [
-                "python3", "-m", "ltx_pipelines.distilled",
-                "--distilled-checkpoint-path", MODELE,
-                "--gemma-root", GEMMA,
-                "--spatial-upsampler-path", AGRANDISSEUR,
-                "--quantization", "fp8-cast",
-                "--image", depart, "0", "1.0", *rappelee,
-                "--height", str(hauteur), "--width", str(largeur),
-                "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
-                "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
-                "--prompt", str(entree["prompt"])[:4000] + ((RELANCE if combat else RELANCE_CALME) if essai else ""),
-                "--output-path", sortie,
-            ] + lora_args()
-            journal = []
-            with subprocess.Popen(commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
-                for ligne in p.stdout:
-                    ligne = ligne.rstrip()
-                    if "it/s" in ligne or "s/it" in ligne:
-                        continue
-                    print(ligne, flush=True)
-                    journal = (journal + [ligne])[-30:]
-                    for repere, pct, message in ETAPES:
-                        if repere in ligne:
-                            signaler("calcul", pct, message, forcer=True)
-            if p.returncode != 0 or not os.path.isfile(sortie):
-                fin = " | ".join(l for l in journal if l.strip())[-400:]
-                if "OutOfMemory" in fin or "out of memory" in fin:
-                    return {"error": "Carte graphique pleine pendant la vidéo LTX : réessayez plus court ou en 480p."}
-                return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
-            if vitesse > 1:
-                sortie = accelerer(sortie, vitesse, dossier, combat, str(entree["prompt"]), int(entree.get("seed", 0)) + essai, not entree.get("voix_url"))
-            immobile, score = clip_fige(sortie, combat, vitesse)
-            manque = False
-            # Une voix est posée sur toute la durée : le clip n'est pas raccourci
-            if not immobile and not entree.get("voix_url"):
-                sortie, manque = garder_visibles(sortie, str(entree["prompt"]), dossier, combat)
-            saute = not immobile and not manque and saut_au_depart(sortie)
-            if not immobile and not manque and not saute:
-                break
-            # Le moins mauvais d'abord : départ brusque, puis personne cachée, puis clip figé
-            gardes.append((0 if immobile else 1 if manque else 2, score, sortie))
-            defaut = "personne ne bouge" if immobile else "quelqu'un disparaît" if manque else "départ brusque"
-            print(f"Clip refusé, {defaut} (essai {essai + 1} sur {essais})", flush=True)
-            if essai + 1 < essais:
-                signaler("calcul", None, f"{defaut} : vidéo refaite toute seule", forcer=True)
-        else:
-            # Jamais assez vivant : le meilleur essai. Vraie image fixe à chaque fois : échec clair, la suite partirait de lui
-            _, meilleur, sortie = max(gardes)
-            print(f"Meilleur essai gardé : {meilleur:.1f}", flush=True)
-            if combat and meilleur < ARRETE:
-                return {"error": "Personne ne bouge dans cette vidéo, même refaite : changez l'action du plan, puis relancez."}
+        graine, reserve = int(entree.get("seed", 0)), reserve_de(entree)
+        sortie = partie_gardee(reserve, 0, lambda: une_partie(
+            entree, dossier, depart, rappel, entree["prompt"], graine, vitesse, combat, n, largeur, hauteur))
+        if isinstance(sortie, dict):
+            return sortie
+        # Vidéo de plus de 6 s : des parties qui s'enchaînent, chacune à la durée où LTX garde visages et lieu (au-delà,
+        # il les perd). Chaque partie part de la dernière image de la précédente, comme d'un plan à l'autre, avec la même
+        # photo d'origine rappelée : l'apparence ne dérive pas.
+        suites = [s for s in entree.get("suites") or [] if s.get("prompt")]
+        morceaux = [(sortie, 0)]
+        origine = rappel or depart
+        for k, suite in enumerate(suites, 1):
+            signaler("calcul", None, f"partie {k + 1} sur {len(suites) + 1}", forcer=True)
+            retirer = 0
+            try:
+                import numpy as np
+
+                from personnes import recul_cadrage
+
+                retirer = recul_cadrage(sortie, np.asarray(Image.open(origine).convert("RGB"))[:, :, ::-1].copy())
+                if retirer:
+                    print(f"Fin de la partie {k} retirée ({retirer} images) : quelqu'un sortait du cadre", flush=True)
+            except Exception as e:
+                print(f"Cadrage non mesuré : {e}", flush=True)
+            fin, recul = derniere_image(sortie, avec_recul=True, retirer=retirer)
+            fin = ImageOps.fit(fin.convert("RGB"), (largeur, hauteur), Image.LANCZOS)
+            try:
+                from identite import caler_couleurs
+
+                fin = caler_couleurs(fin, Image.open(origine).convert("RGB"))
+            except Exception as e:
+                print(f"Couleurs non calées : {e}", flush=True)
+            relais = os.path.join(dossier, f"relais{k}.jpg")
+            fin.save(relais, quality=95)
+            suivante = partie_gardee(reserve, k, lambda: une_partie(
+                entree, dossier, relais, origine, suite["prompt"], graine + 101 * k, vitesse, bool(suite.get("combat")), n, largeur, hauteur, f"partie{k}-"))
+            if isinstance(suivante, dict):
+                return {"error": f"Partie {k + 1} sur {len(suites) + 1} : {suivante['error']}"}
+            morceaux[-1] = (sortie, recul)
+            morceaux.append((suivante, 0))
+            sortie = suivante
+        if len(morceaux) > 1:
+            sortie = relier(morceaux, dossier)
         if entree.get("voix_url"):
             try:
                 signaler("calcul", 99, "voix mêlée au son de l'action", forcer=True)
@@ -417,6 +538,10 @@ def generer(entree):
                     resultat["last_frame_path"] = entree["last_frame_path"]
                 else:
                     print(f"Dernière image refusée ({envoi.status_code}) : {envoi.text[:200]}")
+        if reserve:
+            import shutil
+
+            shutil.rmtree(reserve, ignore_errors=True)
     return resultat
 
 
