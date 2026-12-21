@@ -477,7 +477,9 @@ export const PRIX_SECONDE_VOIX = prixSeconde(Number(process.env.RUNPOD_PRIX_SECO
 export const PRIX_VOIX_ESTIME_USD = LOCAL ? local5s(60) : 0.01;
 
 export async function lancerVoixRunPod(input: {
-  moteur: "mms" | "kokoro" | "chatterbox" | "conversion";
+  moteur: "mms" | "kokoro" | "chatterbox" | "conversion" | "age";
+  // Changeur de voix (moteur « age ») : 0 à 1,5, intensité du changement
+  force?: number;
   modele: string;
   texte: string;
   emotion: number;
@@ -503,6 +505,7 @@ export async function lancerVoixRunPod(input: {
         source_url: input.sourceUrl,
         audio_path: input.audioPath,
         upload_url: input.uploadUrl,
+        ...(input.force !== undefined ? { force: input.force } : {}),
         ...(input.repliques ? { repliques: input.repliques } : {}),
       },
     }),
