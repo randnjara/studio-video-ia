@@ -46,7 +46,7 @@ export async function ContenuLipsync() {
       id: p.id,
       titre: p.title.replace(/^Lip-sync · /, ""),
       date: p.created_at,
-      etat: !t ? "attente" : t.status === "en_cours" ? "en_cours" : t.status === "terminee" && t.video_path ? "prete" : "echec",
+      etat: !t ? "attente" : t.status === "en_cours" ? "en_cours" : t.status === "annulee" ? "annulee" : t.status === "terminee" && t.video_path ? "prete" : "echec",
       url: t?.video_path ? (lien.get(t.video_path) ?? null) : null,
       erreur: t?.error ?? null,
     };

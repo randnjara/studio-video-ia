@@ -1,11 +1,11 @@
 "use client";
 
-import { Download, RotateCcw } from "lucide-react";
+import { Download, RotateCcw, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
-import { reessayerLipsync } from "./actions";
+import { annulerLipsync, reessayerLipsync, supprimerLipsync } from "./actions";
 
 const ETAPES: Record<string, string> = {
   demarrage: "Démarrage du moteur",
@@ -19,7 +19,7 @@ export type ResultatLipsync = {
   id: string;
   titre: string;
   date: string;
-  etat: "attente" | "en_cours" | "prete" | "echec";
+  etat: "attente" | "en_cours" | "prete" | "echec" | "annulee";
   url: string | null;
   erreur: string | null;
 };
@@ -69,7 +69,12 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
               <video src={r.url} controls playsInline className="max-h-[60vh] w-full rounded-xl bg-black" />
             ) : (
               <div className="flex aspect-video items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
-                {r.etat === "echec" ? (
+                {r.etat === "annulee" ? (
+                  <div className="flex flex-col items-center gap-3">
+                    <span className="text-sourdine">Vidéo annulée.</span>
+                    <Reessayer id={r.id} />
+                  </div>
+                ) : r.etat === "echec" ? (
                   <div className="flex flex-col items-center gap-3">
                     <span className="text-alerte">Échec{r.erreur ? ` : ${r.erreur}` : ""}</span>
                     <Reessayer id={r.id} />
@@ -89,6 +94,8 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
                   <Download className="size-4" aria-hidden />
                 </a>
               ) : null}
+              {r.etat === "en_cours" || r.etat === "attente" ? <Annuler id={r.id} /> : null}
+              <Supprimer id={r.id} enCours={r.etat === "en_cours" || r.etat === "attente"} />
             </div>
           </div>
         ))}
@@ -145,5 +152,54 @@ function Reessayer({ id }: { id: string }) {
       </button>
       {erreur ? <span className="text-xs text-alerte">{erreur}</span> : null}
     </div>
+  );
+}
+
+// Arrête la vidéo en cours ; elle reste dans la liste (« Réessayer » la relance)
+function Annuler({ id }: { id: string }) {
+  const router = useRouter();
+  const [enCours, demarrer] = useTransition();
+  return (
+    <button
+      type="button"
+      className="bouton-discret flex items-center gap-1 px-2 py-1 text-xs"
+      title="Annuler cette vidéo"
+      disabled={enCours}
+      onClick={() => {
+        if (!confirm("Arrêter cette vidéo ?")) return;
+        demarrer(async () => {
+          await annulerLipsync(id).catch(() => null);
+          router.refresh();
+        });
+      }}
+    >
+      <X className="size-4" aria-hidden />
+      {enCours ? "Annulation…" : "Annuler"}
+    </button>
+  );
+}
+
+// Retire la vidéo de la liste (arrêtée d'abord si elle tourne) ; elle reste restaurable depuis la corbeille des projets
+function Supprimer({ id, enCours: tourne }: { id: string; enCours: boolean }) {
+  const router = useRouter();
+  const [enCours, demarrer] = useTransition();
+  return (
+    <button
+      type="button"
+      className="bouton-discret px-2 py-1 text-alerte"
+      title="Supprimer cette vidéo"
+      aria-label="Supprimer cette vidéo"
+      disabled={enCours}
+      onClick={() => {
+        if (!confirm(tourne ? "Arrêter et supprimer cette vidéo ?" : "Supprimer cette vidéo ? (elle va dans la corbeille des projets)")) return;
+        demarrer(async () => {
+          const r = await supprimerLipsync(id).catch(() => ({ erreur: "La vidéo n'a pas pu être supprimée." }));
+          if ("erreur" in r && r.erreur) alert(r.erreur);
+          router.refresh();
+        });
+      }}
+    >
+      <Trash2 className={`size-4 ${enCours ? "animate-pulse" : ""}`} aria-hidden />
+    </button>
   );
 }
