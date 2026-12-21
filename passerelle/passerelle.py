@@ -27,6 +27,7 @@ import urllib.request
 import json
 import logging
 import os
+import re
 import sqlite3
 import subprocess
 import threading
@@ -101,6 +102,9 @@ DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worke
 # Mémoire maximale d'un conteneur : LongCat a pris jusqu'à 25 Go du PC pendant son chargement, et la base du studio
 # (même Docker) ne répondait plus. Plafonné, il s'arrête au lieu de bloquer les comptes et le site.
 MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g")}
+# Modèle YOLO-pose (6,5 Mo, volume Docker) pour vérifier les coups de pied avant la finition (worker-finition/daka.py)
+VOLUME_POSE = os.environ.get("VOLUME_POSE", "studio-pose")
+MONTAGES_EN_PLUS = {"finition": ["-v", f"{VOLUME_POSE}:/pose:ro"]} if VOLUME_POSE.lower() != "aucun" else {}
 
 # Place légère : la voix et la musique (quelques Go) n'arrêtent plus le gros moteur chargé (LTX arrêté pour 37 s de
 # musique puis rechargé pendant plusieurs minutes, 16/12) : elles tournent à côté s'il reste la place, mesurée.
@@ -448,6 +452,7 @@ class Conteneurs:
             "-v", f"{VOLUME_MODELES}:/hf",
             "-v", f"{ICI}:/hote:ro",
             *montages_code(groupe),
+            *MONTAGES_EN_PLUS.get(groupe, []),
             "-e", f"PASSERELLE_URL={URL_INTERNE}", "-e", f"GPU_LOCAL_TOKEN={JETON}", "-e", f"GROUPE={groupe}",
             "-e", "PYTHONDONTWRITEBYTECODE=1",
         ]
@@ -755,7 +760,9 @@ async def resultat(id_: str, requete: Request):
                 "INSERT INTO travaux (id, serveur, groupe, statut, entree, police, cree_ms) VALUES (?,?,?,?,?,?,?)",
                 (fin_id, "local-finition", "finition", "IN_QUEUE", json.dumps({
                     "source": id_, "fichier_url": f"{URL_INTERNE}/interne/video/{id_}", "upload_url": entree["_depot_final"],
-                    "hauteur": r["hauteur"], "seedvr": r["seedvr"], "rife": r["rife"]}),
+                    "hauteur": r["hauteur"], "seedvr": r["seedvr"], "rife": r["rife"],
+                    **({"daka": tireur_unique(entree.get("prompt"))} if t["groupe"] == "ltx" and not entree.get("_daka_refait")
+                       and tireur_unique(entree.get("prompt")) else {})}),
                  json.dumps({"executionTimeout": 45 * 60 * 1000, "ttl": 6 * 60 * 60 * 1000}), maintenant_ms()),
             )
             entree.update({"_sortie_moteur": sortie, "_travail_finition": fin_id})
@@ -772,9 +779,62 @@ async def resultat(id_: str, requete: Request):
             source = json.loads(t["entree"]).get("source")
             sortie = corps.get("output") if isinstance(corps.get("output"), dict) else {}
             erreur = corps.get("erreur_hote") or (None if sortie.get("ok") else sortie.get("error") or "finition sans résultat")
-            threading.Thread(target=cloturer_finition, args=(source, sortie, erreur), daemon=True).start()
+            if erreur is None and sortie.get("daka_diso") and refaire_daka(source, sortie.get("mesure")):
+                pass
+            else:
+                threading.Thread(target=cloturer_finition, args=(source, sortie, erreur), daemon=True).start()
     journal.info(f"Travail {id_} terminé")
     return {"ok": True}
+
+
+# ------------------------------------------------- coup de pied vérifié (YOLO-pose, worker-finition/daka.py)
+
+# LTX fait souvent lever la jambe aux DEUX personnes sur un coup de pied (21/12/2026 : une graine sur trois juste, le
+# texte n'y change rien). Quand le texte dit qu'une seule personne frappe du pied, la finition mesure les jambes ; si
+# l'autre lève aussi la jambe, la vidéo est refaite une fois avec une autre graine. La seconde est gardée telle quelle.
+_DU_PIED = re.compile(r"\b(?:kick\w*|soles?|stamps?|lifts? (?:his|her) (?:right |left |front |back )?(?:knee|leg))\b", re.I)
+_QUI = re.compile(r"\bthe (?:[\w-]+ )?(?:man|woman|boy|girl|fighter)\b(?:,? in [^,.;]{1,60}?,?)? on the (left|right)\b", re.I)
+_PIEDS_EN_L_AIR = re.compile(r"\b(?:sweep\w*|trips?|takedown|falls?|jumps?|leaps?|both feet|both (?:men|women|fighters) kick|flying|in the air)\b", re.I)
+DAKA_GRAINE = 104729
+
+
+def tireur_unique(prompt):
+    """« left » ou « right » : la seule personne qui frappe du pied d'après le texte ; None sinon."""
+    t = str(prompt or "").split("Live sound")[0]
+    if _PIEDS_EN_L_AIR.search(t):
+        return None
+    cotes = {m.group(1).lower() for m in _QUI.finditer(t)}
+    if cotes != {"left", "right"}:
+        return None
+    tireurs = set()
+    for p in re.split(r"(?<=[.!?])\s+", t):
+        if _DU_PIED.search(p):
+            m = _QUI.search(p)
+            if m:
+                tireurs.add(m.group(1).lower())
+    return tireurs.pop() if len(tireurs) == 1 else None
+
+
+def refaire_daka(source, mesure=None):
+    """Remet la vidéo en file avec une autre graine. Faux si elle a déjà été refaite ou n'attend plus sa finition."""
+    with VERROU, closing(connexion()) as c, c:
+        t = c.execute("SELECT entree FROM travaux WHERE id=? AND statut='FINITION'", (source,)).fetchone()
+        if not t:
+            return False
+        entree = json.loads(t["entree"])
+        if entree.get("_daka_refait"):
+            return False
+        for k in ("_sortie_moteur", "_travail_finition"):
+            entree.pop(k, None)
+        entree.update({"_daka_refait": 1, "seed": (int(entree.get("seed") or 0) + DAKA_GRAINE) % 2**31})
+        c.execute("UPDATE travaux SET statut='IN_QUEUE', entree=?, sortie=?, debut_ms=NULL, fin_ms=NULL WHERE id=?",
+                  (json.dumps(entree), json.dumps({"etape": "file", "pct": 0, "message": "Coup de pied refait"}), source))
+    try:
+        os.remove(fichier_video(source))
+    except OSError:
+        pass
+    journal.info(f"Travail {source} : les deux lèvent la jambe ({mesure}), refait avec une autre graine")
+    return True
 
 
 # ------------------------------------------------- finition des vidéos (SeedVR2 + RIFE)

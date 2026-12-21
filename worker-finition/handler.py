@@ -13,6 +13,11 @@ import runpod
 
 import finition
 
+try:
+    import daka
+except Exception:  # module absent de l'image : la finition marche comme avant
+    daka = None
+
 ENTETES = {"Authorization": f"Bearer {os.environ.get('GPU_LOCAL_TOKEN', '')}"}
 
 
@@ -40,6 +45,15 @@ def handler(job):
             with open(brut, "wb") as f:
                 for morceau in r.iter_content(1 << 20):
                     f.write(morceau)
+        # Coup de pied : celui qui reçoit ne doit pas lever la jambe (daka.py). Raté : la passerelle refait la vidéo
+        if e.get("daka") and daka and daka.disponible():
+            try:
+                mesure = daka.mesurer(brut)
+                print(f"Coup de pied ({e['daka']}) : {mesure}", flush=True)
+                if daka.rate(mesure, e["daka"]):
+                    return {"ok": True, "daka_diso": True, "mesure": mesure}
+            except Exception:
+                traceback.print_exc()
         avancer("nettete", 0)
         try:
             info = finition.finir(brut, fini, int(e.get("hauteur") or 1080), avec_seedvr, bool(e.get("rife", True)))
