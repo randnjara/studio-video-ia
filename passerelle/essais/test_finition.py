@@ -110,6 +110,26 @@ try:
              and not s["output"].get("error"), str(s))
     verifier("erreur de calcul (pas réseau) : pas de reprise", not passerelle.erreur_reseau("CUDA out of memory"))
 
+    # Coup de pied raté (les deux lèvent la jambe) : refait une fois avec une autre graine, puis fini normalement
+    p_daka = ("The man on the left, in black long trousers, lifts his right knee high and drives his sole into the belly of the man "
+              "on the right, in black shorts, a fast push kick. The man on the right steps back. Live sound: smack.")
+    verifier("tireur : celui qui frappe du pied", passerelle.tireur_unique(p_daka) == "left")
+    verifier("tireur : balayage, rien", passerelle.tireur_unique("The man on the right sweeps the leg of the man on the left, who falls.") is None)
+    verifier("tireur : les deux frappent, rien", passerelle.tireur_unique(
+        "The man on the left kicks the man on the right. The man on the right kicks the thigh of the man on the left.") is None)
+    verifier("tireur : coup de poing, rien", passerelle.tireur_unique("The man on the left punches the man on the right on the jaw.") is None)
+    entree = {"video_path": "p/essais/d.mp4", "upload_url": f"http://127.0.0.1:{PORT_STUDIO}/depot/d", "contenu": "DAKA-D",
+              "prompt": p_daka, "seed": 0}
+    r = requests.post(f"{URL}/v2/local-ltx/run", headers=H, json={"input": entree}).json()
+    s = attendre(r["id"], {"COMPLETED", "FAILED"}, delai=40)
+    verifier("coup de pied raté : refait avec une autre graine puis livré", s["status"] == "COMPLETED"
+             and DEPOTS.get("/depot/d") == f"DAKA-D-{passerelle.DAKA_GRAINE}+FINI".encode(), f"{s} {DEPOTS.get('/depot/d')}")
+    entree = {"video_path": "p/essais/e.mp4", "upload_url": f"http://127.0.0.1:{PORT_STUDIO}/depot/e", "contenu": "DAKA-E",
+              "prompt": "The man on the left punches the man on the right on the jaw.", "seed": 0}
+    r = requests.post(f"{URL}/v2/local-ltx/run", headers=H, json={"input": entree}).json()
+    s = attendre(r["id"], {"COMPLETED", "FAILED"}, delai=30)
+    verifier("sans coup de pied : pas de vérification, graine gardée", DEPOTS.get("/depot/e") == b"DAKA-E-0+FINI", str(DEPOTS.get("/depot/e")))
+
     # Finition coupée (réglage actif=false) : le moteur dépose directement au studio, comme avant
     with open(passerelle.FICHIER_FINITION, "w", encoding="utf-8") as f:
         f.write('{"actif": false}')
