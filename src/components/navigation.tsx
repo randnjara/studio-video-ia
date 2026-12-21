@@ -17,6 +17,7 @@ import {
   Plus,
   Settings,
   Users,
+  VenetianMask,
   Video,
 } from "lucide-react";
 import Link from "next/link";
@@ -71,6 +72,7 @@ const sections = (equipe: boolean): Section[] => [
     entrees: [
       { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
       { href: "/voix", libelle: "Studio d'enregistrement", Icone: Mic },
+      { href: "/changer-voix", libelle: "Changeur de voix", Icone: VenetianMask },
     ],
   },
   {

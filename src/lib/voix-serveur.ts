@@ -132,6 +132,64 @@ export async function lancerCreation(
   }
 }
 
+// Changeur de voix : un enregistrement redit par une personne d'un autre âge ou genre (profil, calcul sans modèle sur
+// le serveur voix : worker-voix/age.py). Suivi ensuite comme les autres voix (suivreCreations).
+export async function lancerChangementAge(
+  supabase: SupabaseClient,
+  auteurId: string,
+  projectId: string,
+  p: { sourcePath: string; profil: string; force: number; nom: string },
+): Promise<{ erreur: string | null; id?: string }> {
+  const { serveur, arrete } = await lireServeurVoix(supabase);
+  if (!serveur) return { erreur: "Le serveur voix n'est pas encore créé : le responsable le crée dans « Équipe »." };
+  if (arrete) return { erreur: "Les serveurs sont arrêtés par le responsable. Redémarrez-les pour changer une voix." };
+  const { data: creation, error } = await supabase
+    .from("voix_creations")
+    .insert({
+      project_id: projectId,
+      nom: p.nom,
+      texte: "",
+      source_path: p.sourcePath,
+      emotion: 0.5,
+      reglages: { profil: p.profil, force: p.force },
+      seed: Math.floor(Math.random() * 2_000_000_000),
+      cost_usd: PRIX_VOIX_ESTIME_USD,
+      created_by: auteurId,
+    })
+    .select("id, seed")
+    .single();
+  if (error || !creation) return { erreur: `Création impossible : ${error?.message ?? "base"}` };
+  const audioPath = `${projectId}/voix/${creation.id}.wav`;
+  try {
+    const [{ data: envoi, error: errEnvoi }, { data: lien }] = await Promise.all([
+      supabase.storage.from(BUCKET).createSignedUploadUrl(audioPath, { upsert: true }),
+      supabase.storage.from(BUCKET).createSignedUrl(p.sourcePath, LIEN_TRAVAIL_S),
+      mettreAJourServeurVoix(supabase, serveur).catch(() => undefined),
+    ]);
+    if (errEnvoi || !envoi) throw new Error(errEnvoi?.message ?? "lien d'envoi");
+    if (!lien?.signedUrl) throw new Error("L'enregistrement est introuvable.");
+    const jobId = await lancerVoixRunPod({
+      moteur: "age",
+      modele: p.profil,
+      texte: "",
+      emotion: 0.5,
+      seed: Number(creation.seed),
+      sourceUrl: lien.signedUrl,
+      force: p.force,
+      audioPath,
+      uploadUrl: envoi.signedUrl,
+    });
+    await supabase.from("voix_creations").update({ runpod_job_id: jobId }).eq("id", creation.id);
+    return { erreur: null, id: creation.id };
+  } catch (e) {
+    await supabase
+      .from("voix_creations")
+      .update({ status: "echouee", error: message(e), cost_usd: 0, finished_at: new Date().toISOString() })
+      .eq("id", creation.id);
+    return { erreur: message(e) };
+  }
+}
+
 // Demande au serveur voix où en sont les voix en cours du projet ; renvoie le nombre encore en cours
 export async function suivreCreations(supabase: SupabaseClient, projectId: string): Promise<number> {
   const { data } = await supabase

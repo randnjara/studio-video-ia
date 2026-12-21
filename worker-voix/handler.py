@@ -301,6 +301,19 @@ def generer(entree):
                 return {"error": str(e)}
             if son is None:
                 return {"error": "Aucun mot à dire dans ce texte."}
+        elif moteur == "age":
+            # Changeur de voix : même enregistrement, dit par une personne d'un autre âge ou genre (age.py, sans modèle)
+            from age import PROFILS, changer_voix
+
+            profil = entree.get("modele") or ""
+            if not entree.get("source_url") or profil not in PROFILS:
+                return {"error": "Il faut l'enregistrement à changer et le profil de voix voulu."}
+            _, son, frequence = telecharger(entree["source_url"], os.path.join(dossier, "enregistrement"))
+            signaler("calcul", 40, "changement de la voix", forcer=True)
+            try:
+                son, _ = changer_voix(son, frequence, profil, float(entree.get("force", 1.0)), seed)
+            except ValueError as e:
+                return {"error": str(e)}
         elif moteur == "conversion":
             if not entree.get("source_url") or not reference:
                 return {"error": "Il faut l'enregistrement à transformer et la voix à lui donner."}
