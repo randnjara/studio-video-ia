@@ -92,5 +92,6 @@ export function promptLtx(action: string, personnages = ""): string {
     t = fin > LTX_MAX / 2 ? coupe.slice(0, fin + 1) : coupe;
   }
   if (t && !/[.!?]$/.test(t)) t += ".";
+  t = t.charAt(0).toUpperCase() + t.slice(1);
   return [t, personnages.trim().slice(0, 300), /\bcamera\b/i.test(t) ? "" : CAMERA, estCombat(t) && !/\blive sound\b/i.test(t) ? SON_COMBAT : ""].filter(Boolean).join(" ");
 }
