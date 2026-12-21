@@ -348,9 +348,10 @@ export const montre = (m: Mouvement, texte: string) => SIGNE[m.famille]!.test(te
 export function groupes(histoire: string, n: number | "auto"): Mouvement[][] {
   const c = coupsNommes(histoire);
   if (c.length < 2 || c.length > GESTES_MAX) return [];
-  if (n === "auto" || c.length <= n) return c.map((x) => [x]);
-  const parPhrase = histoire.split(/(?<=[.!?\n])\s*/).map((p) => coupsNommes(p).filter((x) => c.includes(x))).filter((g) => g.length);
-  if (parPhrase.length === n && parPhrase.flat().length === c.length) return parPhrase;
+  // Les coups d'une même phrase restent ensemble, quel que soit le nombre de vidéos (pas de limite par vidéo)
+  const lues = histoire.split(/(?<=[.!?\n])\s*/).map((p) => coupsNommes(p).filter((x) => c.includes(x))).filter((g) => g.length);
+  const parPhrase = lues.flat().length === c.length ? lues : c.map((x) => [x]);
+  if (n === "auto" || parPhrase.length <= n) return parPhrase;
   return Array.from({ length: n }, (_, i) => c.slice(Math.round((i * c.length) / n), Math.round(((i + 1) * c.length) / n)));
 }
 // Le premier coup de chaque vidéo (vérifications et mot simple du coup)
@@ -403,7 +404,7 @@ export function consigneMouvements(histoire: string, combat: boolean, n: number 
   return [
     ...(gestes.length
       ? [
-          "- MOVES named in this story, and what the body does. Write each one in the clip where the story puts it, in the story's order, done by the person the story names, with the left or the right the story gives. In every clip write the plain word of the strike once (\"kick\", \"punch\", \"elbow strike\", \"knee strike\", \"slap\"…), then in a few words what the body does. A strike lands unless the story says it misses or is stopped. Every strike of the story that lands is filmed, each in its own clip when there are enough clips, on the part of the body the story gives. This list adds no move: use only what the story asks for.",
+          "- MOVES named in this story, and what the body does. Write each one in the clip where the story puts it, in the story's order, done by the person the story names, with the left or the right the story gives. In every clip write the plain word of the strike once (\"kick\", \"punch\", \"elbow strike\", \"knee strike\", \"slap\"…), then in a few words what the body does. A strike lands unless the story says it misses or is stopped. Every strike of the story that lands is filmed, on the part of the body the story gives; the strikes one sentence of the story puts together stay together in one clip, with no limit on their number. This list adds no move: use only what the story asks for.",
           ...gestes.map(ligne),
         ]
       : []),
@@ -428,7 +429,13 @@ const CLAIRS = new Map(
   MOUVEMENTS.filter((m) => !m.limite).flatMap((m) => (m.clair ? m.noms.filter((n) => !simple(m.clair!).includes(n)).map((n) => [n, m.clair!] as const) : [])),
 );
 const A_ECLAIRCIR = motif([...CLAIRS.keys()], "(?: strikes?)?", "gi");
-export const enMotsClairs = (texte: string) =>
+// « teep push kick » donnait « push kick with the sole of the foot push kick » : le nom répété juste après est retiré
+const REDITES = [...new Set(CLAIRS.values())].map((c) => {
+  const m = MOUVEMENTS.find((x) => x.clair === c)!;
+  return new RegExp(`(${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\s+${motif(m.noms, "(?: strikes?)?", "").source}`, "gi");
+});
+export const enMotsClairs = (texte: string) => REDITES.reduce((t, r) => t.replace(r, "$1"), enMotsClairsBrut(texte));
+const enMotsClairsBrut = (texte: string) =>
   texte.replace(A_ECLAIRCIR, (m) => {
     const n = simple(m);
     return CLAIRS.get(n) ?? CLAIRS.get(n.replace(/ strikes?$/, "")) ?? m;

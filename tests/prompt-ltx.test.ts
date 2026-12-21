@@ -157,4 +157,5 @@ for (const t of ["The man on the left slaps the man on the right on the cheek.",
   vrai(!/clenched/.test(promptLtx(t)), `pas de poing ajouté : ${t}`);
 vrai(/^Both fighters keep their hands clenched/.test(promptLtx("The man on the left punches the man on the right on the jaw.")), "« punches » : poing fermé aussi");
 vrai(/^The boxer throws a jab with a tightly clenched fist/.test(promptLtx("The boxer throws a jab at the heavy bag.")), "seul : pas de « both fighters »");
+vrai(/^The man on the left/.test(promptLtx("the man on the left kicks the man on the right in the belly.")), "premier mot en majuscule");
 console.log("prompt-ltx : OK");

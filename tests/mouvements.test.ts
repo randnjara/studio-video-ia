@@ -95,4 +95,7 @@ vrai(groupes(DEUX, 2).map((g) => g.length).join() === "2,3", "deux phrases, deux
 vrai(ecarts(DEUX, 2, ["The jab lands, then the cross lands on the jaw.", "The man on the right swings a low kick; his shin lands on the thigh."])[0]?.i === 1, "coups oubliés (genou, coude) : vus");
 vrai(groupes(H2, 2).every((g) => g.length === 1), "assez de vidéos : un coup chacune, comme avant");
 vrai(/The arm comes straight back/.test(gestesNets("The man on the right swings a low kick that lands on the thigh. Then he drives an elbow strike into the forehead of the man on the left. The man on the left staggers back.")), "fin sur un coude : le bras revient, pas le pied");
+vrai(groupes(COMBO, 4).length === 1 && groupes(COMBO, 4)[0].length === 4, "combinaison avec 4 vidéos : toujours ensemble, pas coupée en 1 par vidéo");
+vrai(groupes("Ilay ankavia manao teep. Ilay havanana manao jab, cross, hook, uppercut ary low kick.", 3).map((g) => g.length).join() === "1,5", "5 coups dans une phrase, 3 vidéos : pas de limite à 2");
+vrai(!/foot push kick/.test(enMotsClairs("He executes a powerful teep push kick with that same leg.")), "nom technique suivi de son nom clair : pas répété");
 console.log(`mouvements : OK (${total} noms demandés, ${MOUVEMENTS.length} mouvements, ${noms.length} noms)`);
