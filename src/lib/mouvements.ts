@@ -342,11 +342,19 @@ const SIGNE: Partial<Record<Famille, RegExp>> = {
 export const coupsNommes = (histoire: string): Mouvement[] => mouvementsDe(histoire).filter((m) => FAMILLES_DE_COUP.includes(m.famille));
 // La vidéo montre-t-elle ce coup ? Le mot de sa famille ou un de ses noms suffit (l'IA écrit « push kick » pour « teep »).
 export const montre = (m: Mouvement, texte: string) => SIGNE[m.famille]!.test(texte) || motif(m.noms, "(?:e?s)?", "i").test(simple(texte));
-// Vidéo par vidéo : le coup que l'histoire y met. Rien si un seul coup, ou plus de coups que de vidéos.
-export function repartition(histoire: string, n: number | "auto"): Mouvement[] {
+// Vidéo par vidéo : les coups que l'histoire y met. Assez de vidéos : un coup chacune. Plus de coups que de vidéos
+// (21/12/2026 : pas de limite par vidéo) : ils se partagent dans l'ordre, une phrase de l'histoire par vidéo quand
+// le compte tombe juste (« jab, cross, hook » ensemble), sinon à parts égales. Rien pour un seul coup.
+export function groupes(histoire: string, n: number | "auto"): Mouvement[][] {
   const c = coupsNommes(histoire);
-  return c.length >= 2 && c.length <= GESTES_MAX && (n === "auto" || c.length <= n) ? c : [];
+  if (c.length < 2 || c.length > GESTES_MAX) return [];
+  if (n === "auto" || c.length <= n) return c.map((x) => [x]);
+  const parPhrase = histoire.split(/(?<=[.!?\n])\s*/).map((p) => coupsNommes(p).filter((x) => c.includes(x))).filter((g) => g.length);
+  if (parPhrase.length === n && parPhrase.flat().length === c.length) return parPhrase;
+  return Array.from({ length: n }, (_, i) => c.slice(Math.round((i * c.length) / n), Math.round(((i + 1) * c.length) / n)));
 }
+// Le premier coup de chaque vidéo (vérifications et mot simple du coup)
+export const repartition = (histoire: string, n: number | "auto"): Mouvement[] => groupes(histoire, n).map((g) => g[0]);
 
 // Un coup qui appartient à une autre vidéo, dit sans ambiguïté (« feet » ou « fists raised » ne comptent pas)
 const NET: Partial<Record<Famille, RegExp>> = {
@@ -360,13 +368,16 @@ const NET: Partial<Record<Famille, RegExp>> = {
 };
 // Ce qui manque ou déborde, vidéo par vidéo : le coup prévu absent, ou le coup d'une autre vidéo tassé dedans
 export function ecarts(histoire: string, n: number | "auto", actions: string[]): { i: number; texte: string }[] {
-  const r = repartition(histoire, n);
-  return r.flatMap((m, i) => {
+  const g = groupes(histoire, n);
+  const liste = (l: Mouvement[]) => l.map((x) => `the ${x.nom}`).join(", ");
+  return g.flatMap((ici, i) => {
     const a = actions[i];
     if (a === undefined) return [];
-    if (!montre(m, a)) return [{ i, texte: `clip ${i + 1} must show the ${m.nom} of the story, not another strike` }];
-    const autre = r.find((x, j) => j !== i && x.famille !== m.famille && NET[x.famille]!.test(a));
-    return autre ? [{ i, texte: `clip ${i + 1} shows only the ${m.nom}; the ${autre.nom} goes in clip ${r.indexOf(autre) + 1}` }] : [];
+    const manque = ici.filter((m) => !montre(m, a));
+    if (manque.length) return [{ i, texte: `clip ${i + 1} must show ${liste(ici)} of the story (missing: ${liste(manque)}), not another strike` }];
+    const familles = new Set(ici.map((x) => x.famille));
+    const j = g.findIndex((la, k) => k !== i && la.some((x) => !familles.has(x.famille) && NET[x.famille]!.test(a)));
+    return j >= 0 ? [{ i, texte: `clip ${i + 1} shows only ${liste(ici)}; ${liste(g[j])} goes in clip ${j + 1}` }] : [];
   });
 }
 
@@ -396,7 +407,11 @@ export function consigneMouvements(histoire: string, combat: boolean, n: number 
           ...gestes.map(ligne),
         ]
       : []),
-    ...(combat && repartition(histoire, n).length
+    ...(combat && groupes(histoire, n).some((g) => g.length > 1)
+      ? [
+          `- MOVES OF EACH CLIP, in the story's order: ${groupes(histoire, n).map((g, i) => `clip ${i + 1} = ${g.map((x) => `the ${x.nom}`).join(", then ")}`).join("; ")}. A clip with several moves shows ALL of them, one after the other in this order, each one landing with its own short reaction; never fewer, never another strike in their place.`,
+        ]
+      : combat && repartition(histoire, n).length
       ? [
           `- ONE CLIP PER MOVE, in the story's order: ${repartition(histoire, n).map((x, i) => `clip ${i + 1} = the ${x.nom}`).join(", ")}. Each of these clips shows only its own move, done by the person the story names; never two of these moves in one clip, never another strike in their place.`,
         ]

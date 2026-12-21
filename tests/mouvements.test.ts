@@ -1,6 +1,6 @@
 // Bibliothèque des mouvements : chaque nom de la liste de l'utilisateur (20/12/2026) est reconnu. Lancer : npm run test:lipsync
-import { consigneMouvements, ecarts, enMotsClairs, GESTES_MAX, montre, nommerLeCoup, MOUVEMENTS, mouvementsDe, repartition, type Famille } from "../src/lib/mouvements.ts";
-import { coupsDe, consigneSerie, gestesNets, reparerCombat } from "../src/lib/serie.ts";
+import { consigneMouvements, ecarts, enMotsClairs, GESTES_MAX, groupes, montre, nommerLeCoup, MOUVEMENTS, mouvementsDe, repartition, type Famille } from "../src/lib/mouvements.ts";
+import { COUPS_MAX, coupsDe, coupsMaxPour, consigneSerie, gestesNets, reparerCombat } from "../src/lib/serie.ts";
 import { promptLtx } from "../src/lib/prompt-ltx.ts";
 import { estCombat } from "../src/lib/combat.ts";
 
@@ -69,8 +69,8 @@ vrai(/The hand comes straight back/.test(gestesNets("The man on the left throws 
 const H2 = "Ilay lehilahy ankavia manao teep amin'ny kibon'ilay havanana. Avy eo ilay havanana mamaly amin'ny coup de coude amin'ny takolak'ilay ankavia.";
 vrai(repartition(H2, 2).map((m) => m.famille).join() === "pied,coude", "teep puis coude : une vidéo chacun, dans l'ordre");
 vrai(/clip 1 = the push kick, clip 2 = the elbow strike/.test(consigneMouvements(H2, true, 2)), "répartition écrite pour l'IA");
-vrai(repartition(H2, 1).length === 0 && repartition("The man throws a teep.", 3).length === 0, "pas de répartition : un seul coup, ou trop peu de vidéos");
-vrai(!/ONE CLIP PER MOVE/.test(consigneMouvements(H2, true, 1)), "une seule vidéo : rien d'imposé");
+vrai(groupes(H2, 1)[0]?.length === 2 && repartition("The man throws a teep.", 3).length === 0, "une seule vidéo : les deux coups ensemble ; un seul coup : rien");
+vrai(!/ONE CLIP PER MOVE/.test(consigneMouvements(H2, true, 1)) && /clip 1 = the push kick, then the elbow strike/.test(consigneMouvements(H2, true, 1)), "une seule vidéo : les deux coups dans la même");
 const [teep, coude] = repartition(H2, 2);
 vrai(montre(teep, "The sole of the foot lands flat on the belly.") && montre(coude, "The point of the elbow lands on the cheek."), "le coup demandé est reconnu");
 vrai(!montre(coude, "The man on the left throws a fast closed-fist punch that lands on the jaw."), "un coup de poing inventé à la place du coude est vu");
@@ -84,4 +84,15 @@ vrai(reparerCombat([avec(T1), avec(T2)], 2, [0, 1]).length === 2, "un teep écri
 vrai(/belly of the man on the right, a fast push kick\. The man/.test(nommerLeCoup(teep, T1, estCombat)) && estCombat(nommerLeCoup(teep, T1, estCombat)), "teep sans « kick » : le mot est ajouté, la vidéo reste un combat");
 vrai(/elbow strike/.test(nommerLeCoup(coude, T2, estCombat)), "coude sans « strike » : nommé");
 vrai(nommerLeCoup(teep, "The man on the left kicks the belly of the man on the right.", estCombat) === "The man on the left kicks the belly of the man on the right.", "déjà nommé : rien ne change");
+vrai(coupsMaxPour(H2, 2) === COUPS_MAX && coupsMaxPour("The man on the left kicks the man on the right.", "auto") === COUPS_MAX, "histoire ordinaire : limite d'avant");
+vrai(coupsMaxPour("The man on the left throws a jab, a cross, a hook and an uppercut, then a low kick.", 1) >= 5, "combinaison dans une phrase : pas de limite à 2");
+vrai(coupsMaxPour("Teep. Elbow strike. Knee strike. Low kick. Uppercut. Slap.", 2) >= 3, "plus de coups que de vidéos : ils se partagent");
+const COMBO = "Ilay lehilahy ankavia manao jab, cross, hook ary uppercut misesy amin'ny tavan'ilay havanana.";
+vrai(groupes(COMBO, 1).length === 1 && groupes(COMBO, 1)[0].length === 4, "combinaison en une vidéo : les quatre coups ensemble");
+vrai(/clip 1 = the jab, then the cross, then the hook, then the uppercut/.test(consigneMouvements(COMBO, true, 1)), "combinaison écrite pour l'IA");
+const DEUX = "The man on the left throws a jab and a cross. The man on the right answers with a low kick, a knee strike and an elbow strike.";
+vrai(groupes(DEUX, 2).map((g) => g.length).join() === "2,3", "deux phrases, deux vidéos : chaque phrase dans la sienne");
+vrai(ecarts(DEUX, 2, ["The jab lands, then the cross lands on the jaw.", "The man on the right swings a low kick; his shin lands on the thigh."])[0]?.i === 1, "coups oubliés (genou, coude) : vus");
+vrai(groupes(H2, 2).every((g) => g.length === 1), "assez de vidéos : un coup chacune, comme avant");
+vrai(/The arm comes straight back/.test(gestesNets("The man on the right swings a low kick that lands on the thigh. Then he drives an elbow strike into the forehead of the man on the left. The man on the left staggers back.")), "fin sur un coude : le bras revient, pas le pied");
 console.log(`mouvements : OK (${total} noms demandés, ${MOUVEMENTS.length} mouvements, ${noms.length} noms)`);

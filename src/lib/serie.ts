@@ -4,7 +4,7 @@
 // (tests/serie.test.ts).
 import { sangPossible } from "./sang.ts";
 import { demandeUnCombat, estCombat, parleDeCombat, sansObjets } from "./combat.ts";
-import { consigneMouvements, ecarts, enMotsClairs, montre, mouvementsDe, nommerLeCoup, repartition } from "./mouvements.ts";
+import { consigneMouvements, coupsNommes, ecarts, enMotsClairs, montre, mouvementsDe, nommerLeCoup, repartition } from "./mouvements.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -43,7 +43,8 @@ const ECRITURE_LTX = [
   "- The user's text may be a long brief with headings, numbered steps and rules: film ONLY its events, in their order. Rules, descriptions and quality demands are never written as an action. When the text leaves a choice (\"blocks or dodges\"), choose ONE. A vague line (\"they continue exchanging punches\") becomes precise moves.",
   "- First sentence: the opening state, exactly as the previous clip ended (the first clip: as in the photo).",
   "- Not a fight: ONE main action per clip (two small ones at most), continuous from the first to the last sentence, with its natural result: which hand or part moves, what it touches, what changes. Nothing aggressive, nothing the story does not ask for.",
-  "- FIGHTS: then ONE exchange only: ONE single strike and its visible result. A combo, or a first punch that is dodged and a second that lands, is written as the one strike that lands (the missed arm would stay stretched behind the neck and go through the body). Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a second strike turns everything into a blur.",
+  "- FIGHTS: then ONE exchange only: ONE single strike and its visible result, unless the user's text itself asks for several strikes together (rule below). Otherwise a combo, or a first punch that is dodged and a second that lands, is written as the one strike that lands (the missed arm would stay stretched behind the neck and go through the body). Say which arm or leg moves, where it lands, and how the body that is hit reacts: the head snaps to the side, the body bends, the person steps back. Five seconds hold no more: a second strike turns everything into a blur.",
+  "- FIGHTS, several strikes together: ONLY when the user's text itself puts several strikes in one moment (\"jab, cross, then hook\", a combination, a flurry) or gives more strikes than there are clips, keep them together in one clip, in the text's order, each one landing with its own short reaction. Then this rule wins over the one-strike rule above.",
   "- Arms and legs, any subject: one arm or one leg makes a whole move, the same one from its start to its end. Two people's arms never cross or tangle, unless the story makes them hold each other. Water, dust, smoke or a splash stays low and never hides anyone: everybody in the first image is still clearly seen in the last one.",
   "- FIGHTS, hands: a punch (\"totohondry\", jab, hook, uppercut) is ALWAYS a closed fist, the fingers folded tight, and it is the fist that lands (\"The fist lands on the jaw\"). Never write an open hand, spread fingers, a palm or a push for a punch. Only when the user's text itself says slap, \"tehamaina\", gifle or palm is the hand open.",
   "- FIGHTS, kicks: say once which leg (\"his back leg\"); that same leg leaves the ground, the sole stops flat on the front of the body and pushes the other person one step back, out of reach, then the same leg comes straight down. The body never spins around: a spinning kick or a back kick of the text is written as a strong side kick with the back leg.",
@@ -325,6 +326,14 @@ export async function decrireLieu(imageUrl: string, env: Env = process.env): Pro
 // Coups portés dans une action : au-delà de deux en 5 s, LTX les mélange (film du 18/12/2026 : 4 à 6 par vidéo)
 const COUPS = /\b(?:kick(?:s|ing)?|punch(?:es|ing)?|hooks?|uppercuts?|jabs?|elbows? strikes?|knee strikes?|(?:palm|hand|forearm) strikes?|backfists?|hammer fists?|headbutts?|slaps?|blows?)\b/gi;
 export const COUPS_MAX = 2;
+// Plus de coups par vidéo quand l'histoire elle-même les met ensemble (une phrase « jab, cross, hook ») ou en donne plus
+// que de vidéos (21/12/2026 : « tsy tokony ho voafetra »). Sinon la limite d'avant reste : elle évitait les mélanges.
+export function coupsMaxPour(histoire: string, n: Longueur): number {
+  const phrases = histoire.split(/(?<=[.!?\n])\s*/).filter((p) => p.trim());
+  const ensemble = Math.max(0, ...phrases.map((p) => Math.max(coupsDe(p), coupsNommes(p).length)));
+  const total = Math.max(coupsDe(histoire), coupsNommes(histoire).length);
+  return Math.max(COUPS_MAX, ensemble, n === "auto" ? 0 : Math.ceil(total / n));
+}
 export function coupsDe(texte: string): number {
   const action = sansObjets(texte);
   // Sortes de coups différentes : « throws a kick. The kick lands » n'en fait qu'un ; « two punches » en fait deux
@@ -474,8 +483,8 @@ export const gestesNets = (action: string) => {
   if (!/\b(?:falls?|collapses?|kneels?|(?:his|her|one) knees?|ground|floor|grabs?|holds?|clinch\w*|wrestl\w*|chok\w*|apart|step(?:s|ped)? forward)\b/i.test(t) && (t.match(/\bthe (?:\w+ )?(?:man|woman|boy|girl|fighter)\b/gi)?.length ?? 0) > 1)
     {
       // Le bras ou la jambe qui a touché restait tendu, posé sur l'autre : le geste est dit jusqu'au bout
-      const dernier = [...t.matchAll(/\b(?:(kick\w*|foot|heel(?! of (?:his|her|the|an?) (?:open )?(?:hand|palm))|sole)|(punch\w*|jab|cross|hook|uppercut|fist|palm|hand strike))\b/gi)].pop();
-      const retour = !dernier ? "" : dernier[1] ? " The foot comes straight back down right after the hit." : /palm|hand/i.test(dernier[0]) ? " The hand comes straight back to the chin right after the hit." : " The fist comes straight back to the chin right after the hit.";
+      const dernier = [...t.matchAll(/\b(?:(kick\w*|foot|heel(?! of (?:his|her|the|an?) (?:open )?(?:hand|palm))|sole)|(punch\w*|jab|cross|hook|uppercut|fist|palm|hand strike|elbow))\b/gi)].pop();
+      const retour = !dernier ? "" : dernier[1] ? " The foot comes straight back down right after the hit." : /palm|hand/i.test(dernier[0]) ? " The hand comes straight back to the chin right after the hit." : /elbow/i.test(dernier[0]) ? " The arm comes straight back to the guard right after the hit." : " The fist comes straight back to the chin right after the hit.";
       t = t.replace(/(?:\s+After the hit,|\s+The camera\b|$)/, (m) => `${retour}${m}`).replace(/(?:\s+The camera\b|$)/, (m) => ` Then they are two steps apart, facing each other.${m}`);
     }
   return t;
@@ -592,8 +601,9 @@ export async function planifier(
   if (mise.ltx && parIA && combat) {
     const liste = (l: number[]) => l.map((i) => i + 1).join(", ");
     const ou = (l: PlanCree[], garde: (p: PlanCree) => boolean) => l.flatMap((p, i) => (garde(p) ? [i] : []));
+    const coupsMax = coupsMaxPour(histoire, n);
     const defauts = (l: PlanCree[]) => ({
-      trop: ou(l, (p) => coupsDe(p.action) > COUPS_MAX),
+      trop: ou(l, (p) => coupsDe(p.action) > coupsMax),
       // Un combat demandé où personne ne frappe (« they stare at each other ») : toutes les vidéos sont à reprendre
       vides: demandeUnCombat(histoire) && l.every((p) => !coupsDe(p.action)) ? l.map((_, i) => i) : sansCoup(l, gardes(l)),
       mous: ou(l, (p) => combatMou(p.action)).filter((i) => !sansCoup(l, gardes(l)).includes(i)),
@@ -608,7 +618,7 @@ export async function planifier(
       const corrigee = await texteLocal(
         systeme,
         `${demande}${histoire}\n\nYour previous answer:\n${texte}\n\n` +
-          (trop.length ? `Too many strikes in clip ${liste(trop)}: at most ${COUPS_MAX} per clip. ` : "") +
+          (trop.length ? `Too many strikes in clip ${liste(trop)}: at most ${coupsMax} per clip. ` : "") +
           (vides.length ? `No strike lands in clip ${liste(vides)}: nobody fights there. Put what it shows in the first sentence of a clip, then in the SAME clip one strike lands on the other person, with the reaction. ` : "") +
           (manquants.length ? `${manquants.map((e) => e.texte).join("; ")}. One move of the story per clip, in its order, done by the person the story names. ` : "") +
           (doubles.length ? `Clip ${liste(doubles)} repeats an earlier clip: ${n === "auto" ? "remove it, or " : ""}write a different strike, by the other person or on another part of the body. ` : "") +
