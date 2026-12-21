@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { journaliser } from "@/lib/journal";
-import { demanderParoles, marquerEnProduction } from "@/lib/production";
+import { arreterEssais, demanderParoles, marquerEnProduction } from "@/lib/production";
 import { moteursDisponibles } from "@/lib/runpod";
 import { requireProfile } from "@/lib/session";
 import { lancerCreation } from "@/lib/voix-serveur";
@@ -117,5 +117,33 @@ export async function reessayerLipsync(projectId: string) {
   await journaliser(supabase, profile.id, "lipsync", "projet", projectId, { reessai: true });
   revalidatePath("/lipsync");
   revalidatePath("/rapide");
+  return { ok: true as const };
+}
+
+// « Annuler » : la vidéo lip-sync en cours s'arrête (non comptée) ; elle reste dans la liste, « Réessayer » la relance
+export async function annulerLipsync(projectId: string) {
+  const { supabase, profile } = await requireProfile();
+  const { arretes } = await arreterEssais(supabase, projectId);
+  await journaliser(supabase, profile.id, "annulation-plan", "projet", projectId, { lipsync: true, videos: arretes });
+  revalidatePath("/lipsync");
+  revalidatePath("/rapide");
+  return { ok: true as const };
+}
+
+// « Supprimer » : la vidéo quitte la liste (arrêtée d'abord si elle est en cours). Elle va dans la corbeille des projets,
+// d'où elle peut être restaurée : rien n'est effacé pour de bon ici.
+export async function supprimerLipsync(projectId: string) {
+  const { supabase, profile } = await requireProfile();
+  await arreterEssais(supabase, projectId);
+  const { error } = await supabase
+    .from("projects")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("id", projectId)
+    .like("title", "Lip-sync ·%");
+  if (error) return { erreur: "La vidéo n'a pas pu être supprimée." };
+  await journaliser(supabase, profile.id, "corbeille", "projet", projectId, { lipsync: true });
+  revalidatePath("/lipsync");
+  revalidatePath("/rapide");
+  revalidatePath("/projets");
   return { ok: true as const };
 }
