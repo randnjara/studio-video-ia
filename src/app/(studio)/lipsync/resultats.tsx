@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
+import { Assemblage } from "./assemblage";
 import { annulerLipsync, reessayerLipsync, supprimerLipsync } from "./actions";
 
 const ETAPES: Record<string, string> = {
@@ -30,6 +31,9 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
   const router = useRouter();
   // Avancement de chaque vidéo en cours (pourcentage envoyé par le PC), par envoi
   const [avancements, setAvancements] = useState<Record<string, Avancement>>({});
+  // Vidéos cochées pour être assemblées, dans l'ordre où elles ont été cochées
+  const [cochees, setCochees] = useState<string[]>([]);
+  const cocher = (id: string) => setCochees((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
   const enCours = resultats.filter((r) => r.etat === "en_cours").map((r) => r.id);
   const cle = enCours.join(",");
 
@@ -59,9 +63,15 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
   }, [cle, router]);
 
   if (resultats.length === 0) return null;
+  const pretes = new Map(resultats.filter((r) => r.etat === "prete" && r.url).map((r) => [r.id, r]));
+  const choisies = cochees.filter((id) => pretes.has(id)).map((id) => ({ id, titre: pretes.get(id)!.titre, url: pretes.get(id)!.url! }));
   return (
     <div className="flex flex-col gap-3">
       <h2 className="text-lg font-semibold">Vos vidéos lip-sync</h2>
+      {pretes.size >= 2 ? (
+        <p className="text-sm text-sourdine">Cochez les vidéos à mettre bout à bout : elles s&apos;assemblent toutes seules.</p>
+      ) : null}
+      <Assemblage choisies={choisies} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {resultats.map((r) => (
           <div key={r.id} className="carte flex flex-col gap-2 p-3">
@@ -85,6 +95,14 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
               </div>
             )}
             <div className="flex items-center gap-2">
+              {pretes.has(r.id) ? (
+                <label className="flex shrink-0 cursor-pointer items-center gap-1" title="Assembler cette vidéo avec d'autres">
+                  <input type="checkbox" className="size-4" checked={cochees.includes(r.id)} onChange={() => cocher(r.id)} />
+                  {cochees.includes(r.id) ? (
+                    <span className="text-xs font-bold tabular-nums">{choisies.findIndex((c) => c.id === r.id) + 1}</span>
+                  ) : null}
+                </label>
+              ) : null}
               <span className="min-w-0 flex-1 truncate font-medium">{r.titre}</span>
               <span className="shrink-0 text-xs text-sourdine">
                 {new Date(r.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}
