@@ -580,24 +580,6 @@ def generer_image(pipe, entree):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
     references = [telecharger_image(u) for u in (entree.get("reference_urls") or [])[:3]]
-    # « coupes » : par référence, la partie à regarder [x0, y0, x1, y1] de 0 à 1000 (un seul objet de la photo), agrandie
-    for i, c in enumerate((entree.get("coupes") or [])[: len(references)]):
-        if c:
-            if entree.get("coupe_exacte") and i:
-                # La première référence est la même photo sans l'objet : sa place exacte se lit dans la différence
-                try:
-                    from decoupe import place_exacte
-
-                    avant, c = c, place_exacte(references[i], references[0], c)
-                    print(f"Objet découpé : {avant} -> {c}", flush=True)
-                except Exception as e:
-                    print(f"Place exacte non mesurée : {e}", flush=True)
-            l, h = references[i].size
-            mx, my = (c[2] - c[0]) * 0.03, (c[3] - c[1]) * 0.03
-            zone = references[i].crop((max(0, round((c[0] - mx) * l / 1000)), max(0, round((c[1] - my) * h / 1000)),
-                                       min(l, round((c[2] + mx) * l / 1000)), min(h, round((c[3] + my) * h / 1000))))
-            k = max(1.0, 700 / max(zone.size))
-            references[i] = zone.resize((round(zone.width * k), round(zone.height * k)), Image.LANCZOS)
     if not references:
         return {"error": "Aucune image de référence : ajoutez un personnage ou un lieu cité dans la description."}
 

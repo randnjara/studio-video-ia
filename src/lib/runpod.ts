@@ -361,8 +361,6 @@ export async function lancerGeneration(p: {
   resolution?: Resolution;
   // Durée choisie plus longue que la voix : la voix est complétée par du silence, le clip source garde toute sa durée
   garderDureeSource?: boolean;
-  // Lip-sync LongCat : clips déjà faits où la personne prend les objets demandés ; LongCat n'y pose que la bouche
-  clipsObjets?: string[];
   serveur?: string;
 }): Promise<string> {
   const lipsyncHaut = p.moteur === "lipsync" && p.resolution !== undefined && p.resolution !== "480p";
@@ -374,7 +372,6 @@ export async function lancerGeneration(p: {
           image_url: p.imageUrl,
           audio_url: p.audioUrl,
           ...(p.sourceVideoUrl ? { source_video_url: p.sourceVideoUrl } : {}),
-          ...(p.clipsObjets?.length ? { source_video_urls: p.clipsObjets } : {}),
           ...(p.visage ? { visage: p.visage } : {}),
           ...(p.departUrl ? { depart_url: p.departUrl } : {}),
           ...(p.avecSon ? { avec_son: true, garder_duree_source: true } : {}),
@@ -448,21 +445,6 @@ export async function lancerGeneration(p: {
   return String(data.id);
 }
 
-// Lip-sync : clip muet où la personne prend les objets demandés (voir objets-lipsync.ts). « moments » : l'image à voir à
-// une seconde précise (l'objet dans la main). Sans finition : elle est faite une seule fois, après la bouche.
-export async function lancerPriseObjets(p: {
-  prompt: string; imageUrl: string; moments: { url: string; seconde: number }[]; format: string; duree: number; seed: number;
-  videoPath: string; uploadUrl: string; fin: { chemin: string; uploadUrl: string }; serveur: string;
-}): Promise<string> {
-  const input = {
-    prompt: p.prompt, image_url: p.imageUrl, images_cles: p.moments, resolution: "1080p",
-    format: p.format, duration: p.duree, seed: p.seed, video_path: p.videoPath, upload_url: p.uploadUrl,
-    last_frame_path: p.fin.chemin, last_frame_upload_url: p.fin.uploadUrl, sans_finition: true,
-  };
-  const data = await appel("ltx-720", "/run", { method: "POST", body: JSON.stringify({ input, policy: POLICE_VIDEO_LOCAL }) }, p.serveur);
-  return String(data.id);
-}
-
 // Photo de départ créée par Qwen-Image-Edit sur notre serveur (métier « image »), à partir de 1 à 3 références.
 // Estimation prudente, recalculée ensuite à partir du temps de GPU.
 export const PRIX_PHOTO_ESTIME_USD = LOCAL ? local5s(90) : 0.02;
@@ -475,13 +457,9 @@ export async function lancerPhotoRunPod(p: {
   imagePath: string;
   uploadUrl: string;
   serveur?: string;
-  // Par référence : la partie à regarder [x0, y0, x1, y1], de 0 à 1000 (un seul objet de la photo)
-  coupes?: (number[] | null)[];
 }): Promise<string> {
   const input = {
     mode: "image",
-    // La première référence est la photo sans l'objet : le serveur en tire la place exacte de l'objet
-    ...(p.coupes ? { coupes: p.coupes, coupe_exacte: true } : {}),
     prompt: p.prompt,
     reference_urls: p.referenceUrls,
     format: p.format,

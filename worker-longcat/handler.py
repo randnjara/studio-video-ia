@@ -18,7 +18,6 @@ Modèle : DiT INT8 (≈ 14 Go) + distillation (8 étapes), chargé une fois et g
 """
 
 import datetime
-import gc
 import math
 import os
 import sys
@@ -38,8 +37,7 @@ sys.path.insert(0, "/app/LongCat")
 
 from gpu import verifier_carte  # noqa: E402
 from progression import commencer, signaler  # noqa: E402
-from sur_source import SurSource, lire  # noqa: E402
-from video import ecrire_mp4_muet, nombre_images, poser_son, source_a_25  # noqa: E402
+from video import ecrire_mp4_muet, nombre_images, poser_son  # noqa: E402
 
 CARTE_OK, CARTE = verifier_carte()
 print(f"Carte graphique : {CARTE}")
@@ -263,22 +261,12 @@ def en_1080p(images, largeur_finale, hauteur_finale, par_lot=4):
             signaler("finition", 100 * min(len(images), i + par_lot) / len(images), "passage en Full HD 1080p")
 
 
-def liberer_carte():
-    """Rend à la carte la mémoire gardée par la vidéo précédente : sans cela, une deuxième vidéo à la suite s'arrêtait
-    parfois sur « CUDA driver error: out of memory » (vu du 14 au 22/12/2026)."""
-    gc.collect()
-    torch.cuda.empty_cache()
-    print(f"Carte : {torch.cuda.mem_get_info()[0] / 2**30:.1f} Go libres, {torch.cuda.memory_reserved() / 2**30:.1f} Go réservés", flush=True)
-
-
 def generer(entree):
     for champ in ("audio_url", "upload_url", "video_path", "image_url"):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
     charger()
     pipe = ETAT["pipe"]
-    pipe.scheduler.__dict__.pop("step", None)  # une vidéo précédente coupée en route ne doit rien laisser
-    liberer_carte()
     # Calcul en 480p (720p : « CUDA out of memory » sur la carte de 48 Go), puis passage en Full HD
     resolution = os.environ.get("LONGCAT_RESOLUTION", "480p")
     graine = int(entree.get("seed", 42)) % 99_999_999
@@ -289,17 +277,6 @@ def generer(entree):
         # visages seulement sur demande (« cadre_serre »), car il coupe les jambes d'un plan large
         if entree.get("cadre_serre") is True:
             photo, zoom = cadrer_paroles(photo)
-        # Clip déjà fait (la personne prend un objet) : LongCat n'y fait que la bouche, voir sur_source.py
-        source = None
-        sources = entree.get("source_video_urls") or ([entree["source_video_url"]] if entree.get("source_video_url") else [])
-        if sources:
-            clip = []
-            for k, url in enumerate(sources):
-                morceau = lire(source_a_25(telecharger(url, os.path.join(dossier, f"brut{k}.mp4")), os.path.join(dossier, f"source{k}.mp4")))
-                clip += morceau[1:] if k else morceau  # chaque clip part de la dernière image du précédent
-            photo = Image.fromarray(clip[0])
-            visages(photo)  # charge le détecteur
-            source = SurSource(pipe, clip, ETAT["detecteur"], graine, entree.get("zone") or "visage", float(entree.get("zone_marge") or 1.15))
         fichier_voix = telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav"))
         voix, _ = librosa.load(fichier_voix, sr=16000, mono=True)
         duree_voix = len(voix) / 16000
@@ -349,8 +326,6 @@ def generer(entree):
         prompt = entree.get("prompt") or "A person talking naturally, expressive face."
         negatif = entree.get("negative_prompt") or NEGATIF
 
-        if source:
-            source.poser(0)
         sortie, latent = pipe.generate_ai2v(
             image=photo, prompt=prompt, negative_prompt=negatif, resolution=resolution, num_frames=IMAGES_FENETRE,
             num_inference_steps=ETAPES, text_guidance_scale=1.0, audio_guidance_scale=1.0, output_type="both",
@@ -371,8 +346,6 @@ def generer(entree):
         depart = 0
         for k in range(1, total):
             depart += IMAGES_FENETRE - IMAGES_REPRISE
-            if source:
-                source.poser(depart)
             sortie, latent = pipe.generate_avc(
                 video=courant, video_latent=latent, prompt=prompt, negative_prompt=negatif, height=hauteur, width=largeur,
                 num_frames=IMAGES_FENETRE, num_cond_frames=IMAGES_REPRISE, num_inference_steps=ETAPES,
@@ -393,12 +366,8 @@ def generer(entree):
         chemin = os.path.join(dossier, "clip.mp4")
         calcul_longcat = f"{largeur}x{hauteur}"
         try:
-            if source:
-                largeur, hauteur = source.l, source.h
-                derniere = ecrire_mp4_muet(source.finir(images, en_1080p), nombre, largeur, hauteur, chemin, 14)
-            else:
-                largeur, hauteur = taille_1080(largeur, hauteur, entree.get("format"))
-                derniere = ecrire_mp4_muet(en_1080p(images, largeur, hauteur), nombre, largeur, hauteur, chemin)
+            largeur, hauteur = taille_1080(largeur, hauteur, entree.get("format"))
+            derniere = ecrire_mp4_muet(en_1080p(images, largeur, hauteur), nombre, largeur, hauteur, chemin)
         except Exception as e:  # finition ratée : la vidéo part quand même, à sa taille de calcul
             print(f"Passage en 1080p impossible ({e}) : vidéo gardée en {calcul_longcat}", flush=True)
             hauteur, largeur = images.shape[1:3]
