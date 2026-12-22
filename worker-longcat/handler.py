@@ -289,7 +289,7 @@ def generer(entree):
                 clip += morceau[1:] if k else morceau  # chaque clip part de la dernière image du précédent
             photo = Image.fromarray(clip[0])
             visages(photo)  # charge le détecteur
-            source = SurSource(pipe, clip, ETAT["detecteur"], graine)
+            source = SurSource(pipe, clip, ETAT["detecteur"], graine, entree.get("zone") or "visage", float(entree.get("zone_marge") or 1.15))
         fichier_voix = telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav"))
         voix, _ = librosa.load(fichier_voix, sr=16000, mono=True)
         duree_voix = len(voix) / 16000
