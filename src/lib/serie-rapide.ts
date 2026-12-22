@@ -143,6 +143,8 @@ export type DemandeSerie = { photo?: string; suiteDe?: string; histoire: string;
     vitesse?: "auto" | "rapide" | "max" | "ltx"; duree?: number; hommeA?: "gauche" | "droite"; genre?: ChoixGenre;
     // Photos en plus de celle des personnes : le lieu (gardé tel quel) et un produit / objet à montrer
     lieu?: string; produit?: string;
+    // Publicité : images déjà faites et validées, une par lieu ; les vidéos passent de l'une à l'autre
+    departs?: string[];
     // Film long : voix donnée à chaque personnage (nom en minuscules → voix)
     voixDe?: Record<string, string>;
     // Film long : la personne qui dit cette réplique d'après le scénario (l'IA se trompe parfois de personne)
@@ -159,11 +161,14 @@ export async function creerSerie(
 ): Promise<{ ok: true; parIA: boolean; clips: number; paroles: ParolesAPoser[] } | { erreur: string }> {
   const histoire = p.histoire.trim().slice(0, HISTOIRE_MAX);
   if (!histoire) return { erreur: "Racontez ce qui doit se passer dans la série." };
-  const clips: Longueur = p.clips === "auto" ? "auto" : Math.max(1, Math.min(12, Math.round(Number(p.clips)) || 1));
+  const departs = (p.departs ?? []).slice(0, 12);
+  if (departs.some((x) => !x.startsWith(`${projectId}/photos/`) || x.includes(".."))) return { erreur: "Photo invalide." };
+  const plusieursLieux = departs.length > 1;
+  const clips: Longueur = plusieursLieux ? Math.max(departs.length, Math.min(12, Math.round(Number(p.clips)) || 1)) : p.clips === "auto" ? "auto" : Math.max(1, Math.min(12, Math.round(Number(p.clips)) || 1));
   const dureeDemandee = [5, 8, 10].includes(Number(p.duree)) ? Number(p.duree) : 5;
 
   // Photo de départ : celle envoyée, ou la dernière image de l'épisode précédent (copiée dans ce projet)
-  let photo = p.photo ?? "";
+  let photo = departs[0] ?? p.photo ?? "";
   let avant: string[] = [];
   if (p.suiteDe) {
     const { data: scenes } = await supabase
@@ -215,7 +220,7 @@ export async function creerSerie(
   const ltx = moteur === "ltx-720";
   // LTX : la photo est décrite avant, pour que l'IA nomme les bonnes personnes dans l'action (rien n'est ajouté derrière)
   const lienPhoto = ltx ? (await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60)).data?.signedUrl : undefined;
-  const vue = lienPhoto ? await decrireApparence(lienPhoto, process.env, !photoLieu).catch(() => null) : null;
+  const vue = lienPhoto ? await decrireApparence(lienPhoto, process.env, !photoLieu && !plusieursLieux).catch(() => null) : null;
   const details = lienPhoto && !photoProduit ? await decrireDetails(lienPhoto).catch(() => null) : null;
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
     // Le minutage demandé par METHODE_PRO (« 0-2s: … ») fait sauter LTX d'une pose à l'autre
@@ -229,11 +234,15 @@ export async function creerSerie(
   // vidéos, la première figée). Rien n'est lancé ; le texte écrit reste à l'écran pour réessayer.
   if (ltx && !parIA) return { erreur: "L'IA qui écrit les vidéos n'a pas répondu : aucune vidéo n'a été lancée. Réessayez dans une ou deux minutes." };
   if (parties.length === 0) return { erreur: "L'histoire n'a pas pu être découpée en vidéos." };
+  // Un lieu par image de départ : l'IA n'en ajoute pas d'autre. Chaque lieu garde ses vidéos à la suite.
+  if (plusieursLieux) for (const x of parties) x.lieu = undefined;
+  const rangLieu = (i: number) => (plusieursLieux ? Math.floor((i * departs.length) / parties.length) : 0);
+  const ouvreLieu = (i: number) => i > 0 && rangLieu(i) !== rangLieu(i - 1);
   // Toutes les vidéos sauf LTX (Wan, lip-sync…) : la fiche des vêtements et du lieu vus sur la photo va dans chacune. Les
   // vêtements du début restent jusqu'à la fin, sauf si le texte demande une autre tenue ou une nouvelle scène.
   if (!ltx) {
     const { data: lien } = await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60);
-    const habits = lien?.signedUrl ? await decrireApparence(lien.signedUrl, process.env, !photoLieu).catch(() => null) : null;
+    const habits = lien?.signedUrl ? await decrireApparence(lien.signedUrl, process.env, !photoLieu && !plusieursLieux).catch(() => null) : null;
     // Lieu donné en photo : c'est lui qui est décrit (le fond de la photo des personnes ne compte plus)
     const { data: lienLieu } = photoLieu ? await supabase.storage.from("medias").createSignedUrl(photoLieu, 15 * 60) : { data: null };
     const decor = lienLieu?.signedUrl ? await decrireLieu(lienLieu.signedUrl).catch(() => null) : null;
@@ -266,14 +275,14 @@ export async function creerSerie(
         project_id: projectId,
         position: i + 1,
         motion_prompt: promptRapide([x.action, suffixe].filter(Boolean).join(", ")).slice(0, 2000),
-        image_path: photo,
+        image_path: plusieursLieux ? departs[rangLieu(i)] : photo,
         duration_s: duree,
         consent_confirmed: true,
         // Toujours rempli (vide sans paroles) : dans un envoi groupé, une colonne absente d'une ligne vaut NULL, refusé ici
         voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
         // Nouvelle scène demandée par le texte : son image de départ est faite avec les mêmes personnes (voir plus bas)
         // Colonnes NOT NULL (texte vide par défaut) : jamais null
-        intention: x.lieu || (i === 0 && (photoLieu || photoProduit)) ? NOUVELLE_SCENE : "",
+        intention: ouvreLieu(i) || x.lieu || (i === 0 && (photoLieu || photoProduit)) ? NOUVELLE_SCENE : "",
         // Plan large : les corps entiers, de la tête aux pieds (comme la photo de départ), sinon la vidéo les coupe
         image_description: x.lieu
           ? `The same ${REF_PERSONNES} as in the reference image. ${x.lieu} Wide shot: every person's whole body is visible from head to feet, with space around them.`
@@ -284,6 +293,14 @@ export async function creerSerie(
     )
     .select("id, motion_prompt, image_path, consent_confirmed, duration_s, status, position, project_id, intention, image_description");
   if (error || !plans?.length) return { erreur: "Les plans de la série n'ont pas pu être créés." };
+  // Images validées des autres lieux : rangées comme l'image de leur scène, la vidéo part d'elle (voir photoDeDepart)
+  const ouvertes = plans.filter((pl) => ouvreLieu(Number(pl.position) - 1));
+  if (ouvertes.length) {
+    const { error: errImages } = await supabase.from("photos").insert(
+      ouvertes.map((pl) => ({ scene_id: pl.id, status: "terminee", image_path: pl.image_path, cost_usd: 0, created_by: auteurId, finished_at: new Date().toISOString() })),
+    );
+    if (errImages) return { erreur: "Les images des lieux n'ont pas pu être rangées." };
+  }
   // Nouvelles scènes : la photo de l'utilisateur devient la référence des personnes, et chaque scène reçoit son image
   // (mêmes visages, mêmes vêtements, nouveau lieu). Les vidéos de ces scènes attendent leur image (voir photoDeDepart).
   const scenesNeuves = plans.filter((pl) => pl.intention === NOUVELLE_SCENE && pl.image_description);
