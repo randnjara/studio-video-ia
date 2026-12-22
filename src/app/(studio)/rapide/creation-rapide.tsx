@@ -6,26 +6,33 @@ import {
   Clapperboard,
   CornerDownRight,
   Eraser,
+  FileAudio,
   ImageIcon,
   Layers,
   Loader2,
   PersonStanding,
   Plus,
+  Upload,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { dureeEtCalcul, envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto } from "@/lib/envoi-photo";
 import { langueParlee } from "@/lib/voix-auto";
 import { promptRapide } from "@/lib/risques";
 import { HISTOIRE_MAX, SUITE_MODELE_MAX, parolesDuTexte } from "@/lib/serie";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 
+// Voix audio déposée : ce que fait la personne pendant qu'elle parle (même limite que le menu « Lip-sync »)
+const GESTES_MAX = 1000;
+
 // Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
 const MODELE_MAX_MO = 500;
 import { type ChoixGenre, GENRES, type Genre, detecterGenre } from "@/lib/genres";
 import type { RepliqueRapide } from "@/lib/serie-rapide";
+import { lancerLipsync } from "../lipsync/actions";
 import { creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
 
 // Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
@@ -194,6 +201,9 @@ export function CreationRapide({
   // Nombre de vidéos enchaînées (chacune part de la dernière image de la précédente) : « auto » = l'IA décide
   const [longueur, setLongueur] = useState<"auto" | "1" | "3" | "6" | "12">("auto");
   const [suiteDe, setSuiteDe] = useState("");
+  // Voix audio déposée : la personne de la photo dit cette voix, la vidéo dure toute la voix (même moteur que « Lip-sync »)
+  const entreeVoix = useRef<HTMLInputElement>(null);
+  const [voixAudio, setVoixAudio] = useState<{ f: File; url: string; duree: number } | null>(null);
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -220,7 +230,8 @@ export function CreationRapide({
   const suffixeModele = [GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
   // Paroles repérées dans le prompt (entre guillemets) : aperçu de qui parle ; l'IA du PC fait le vrai découpage
   const { paroles } = parolesDuTexte(texte);
-  const pret = Boolean((fichier || suiteDe) && histoire && !etape);
+  const tropLong = Boolean(voixAudio) && histoire.length > GESTES_MAX;
+  const pret = Boolean(voixAudio ? fichier && !tropLong && !etape : (fichier || suiteDe) && histoire && !etape);
 
   // Vidéo modèle (gestes recopiés, VACE) : une seule vidéo, paroles du prompt posées dessus avec la voix de qui parle
   function paroleModele() {
@@ -238,9 +249,32 @@ export function CreationRapide({
     return { texte: tout, voixId: repliques[0].voixId, repliques };
   }
 
+  // Voix audio déposée : une seule vidéo, de la durée de la voix ; le texte (facultatif) dit ce que fait la personne
+  async function creerAvecVoix(v: { f: File; duree: number }) {
+    if (!fichier) return;
+    try {
+      setEtape("Création du projet…");
+      const projet = await creerProjetRapide((texte.trim() || v.f.name).split(/\s+/).slice(0, 6).join(" "), format);
+      if ("erreur" in projet) throw new Error(projet.erreur);
+      setEtape("Envoi de la photo…");
+      const photo = await envoyerPhoto(projet.id, fichier);
+      setEtape("Envoi de la voix…");
+      const chemin = await envoyerVoix(projet.id, v.f);
+      setEtape("Lancement de la vidéo…");
+      const gestes = histoire && cameraTexte ? `${histoire}, ${cameraTexte}` : histoire;
+      const r = await lancerLipsync(projet.id, { photo, gestes, voix: { mode: "audio", chemin, duree: v.duree, nom: v.f.name } });
+      if ("erreur" in r) throw new Error(r.erreur);
+      router.push(`/projets/${projet.id}/clips?lances=1`);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
+      setEtape(null);
+    }
+  }
+
   async function creer() {
     if (!pret) return;
     setErreur(null);
+    if (voixAudio) return creerAvecVoix(voixAudio);
     try {
       setEtape("Création du projet…");
       const ancien = episodes.find((e) => e.id === suiteDe);
@@ -307,18 +341,42 @@ export function CreationRapide({
   const choisirFichier = (f: File | null | undefined) => {
     if (!f) return;
     if (f.type.startsWith("image/")) return choisirPhoto(f);
+    if (f.type.startsWith("audio/")) return void choisirVoix(f);
     if (!f.type.startsWith("video/")) return;
     if (f.size > MODELE_MAX_MO * 1024 * 1024) return setErreur(`Vidéo modèle trop lourde (${MODELE_MAX_MO} Mo au plus).`);
+    retirerVoix();
     setModele(f);
     setApercuModele(URL.createObjectURL(f));
     dureeVideo(f).then(setDureeModele);
   };
   const retirerModele = () => (setModele(null), setApercuModele(null), setDureeModele(0));
+  const retirerVoix = () => {
+    if (voixAudio) URL.revokeObjectURL(voixAudio.url);
+    setVoixAudio(null);
+  };
+  // La voix remplace la vidéo de gestes et la suite d'épisode : ces façons de faire ne se mélangent pas
+  async function choisirVoix(f: File | null | undefined) {
+    if (!f) return;
+    if (!lipsync) return setErreur("Le serveur lip-sync n'est pas prêt : la voix ne peut pas être ajoutée.");
+    setErreur(null);
+    try {
+      const duree = await lireDureeVoix(f);
+      if (duree < 0.5) throw new Error("La voix est trop courte ou illisible.");
+      retirerVoix();
+      retirerModele();
+      setSuiteDe("");
+      setVoixAudio({ f, url: URL.createObjectURL(f), duree });
+      setOnglet("voix");
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Audio illisible.");
+    }
+  }
   const zoneTexte = useRef<HTMLTextAreaElement>(null);
   // Onglets du composeur : ce qui s'ajoute au texte (photo seule, photos de référence, gestes d'une vidéo, suite)
-  const [onglet, setOnglet] = useState<"texte" | "reference" | "gestes" | "suite">("texte");
+  const [onglet, setOnglet] = useState<"texte" | "voix" | "reference" | "gestes" | "suite">("texte");
   const onglets = [
     { id: "texte" as const, libelle: "Image et texte", Icone: ImageIcon },
+    ...(lipsync ? [{ id: "voix" as const, libelle: "Voix audio", Icone: FileAudio }] : []),
     { id: "reference" as const, libelle: "Référence", Icone: Layers },
     { id: "gestes" as const, libelle: "Gestes d'une vidéo", Icone: PersonStanding },
     ...(episodes.length ? [{ id: "suite" as const, libelle: "Suite d'épisode", Icone: CornerDownRight }] : []),
@@ -375,11 +433,29 @@ export function CreationRapide({
               </button>
             ))}
           </div>
+          {/* Voix audio : reste affichée dans tous les onglets tant qu'elle est choisie, car elle change la vidéo faite */}
+          {(onglet === "voix" || voixAudio) && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className="bouton-discret" onClick={() => entreeVoix.current?.click()}>
+                <Upload className="size-4" aria-hidden /> <span className="max-w-64 truncate">{voixAudio ? voixAudio.f.name : "Choisir un audio (MP3, WAV, M4A, WebM)"}</span>
+              </button>
+              {voixAudio ? (
+                <>
+                  <audio controls src={voixAudio.url} className="h-10 min-w-0 flex-1" />
+                  <button type="button" onClick={retirerVoix} className="text-sourdine hover:text-encre" title="Retirer la voix" aria-label="Retirer la voix">
+                    <X className="size-5" />
+                  </button>
+                </>
+              ) : (
+                <span className="text-sm text-sourdine">La personne de la photo dira cette voix, ses lèvres suivent.</span>
+              )}
+            </div>
+          )}
           {/* Images à gauche, texte à droite */}
           <div className="flex gap-4">
             <div className="flex shrink-0 flex-wrap gap-2">
               {onglet !== "suite" && <Vignette url={apercu} libelle="Photo" ajouter={() => entree.current?.click()} />}
-              {onglet === "reference" && !modele && (
+              {onglet === "reference" && !modele && !voixAudio && (
                 <>
                   <Vignette url={enPlus.lieu?.url} libelle="Lieu" ajouter={() => entreeLieu.current?.click()} retirer={() => setEnPlus((e) => ({ ...e, lieu: undefined }))} />
                   <Vignette url={enPlus.produit?.url} libelle="Produit" ajouter={() => entreeProduit.current?.click()} retirer={() => setEnPlus((e) => ({ ...e, produit: undefined }))} />
@@ -389,7 +465,7 @@ export function CreationRapide({
               {onglet === "suite" && (
                 <label className="flex flex-col gap-1 text-xs text-sourdine">
                   Départ
-                  <select value={suiteDe} onChange={(e) => setSuiteDe(e.target.value)} className="champ max-w-60 text-sm">
+                  <select value={suiteDe} onChange={(e) => (retirerVoix(), setSuiteDe(e.target.value))} className="champ max-w-60 text-sm">
                     <option value="">La photo (nouvel épisode)</option>
                     {episodes.map((e) => (
                       <option key={e.id} value={e.id}>
@@ -408,12 +484,14 @@ export function CreationRapide({
                 onChange={(e) => setTexte(e.target.value)}
                 rows={4}
                 maxLength={HISTOIRE_MAX}
-                placeholder={TEXTE_VIDE[specialite ?? "libre"] ?? TEXTE_VIDE.libre}
+                placeholder={onglet === "voix" || voixAudio ? "Ce que fait la personne pendant qu'elle parle (facultatif) : ex. elle montre le produit puis sourit." : (TEXTE_VIDE[specialite ?? "libre"] ?? TEXTE_VIDE.libre)}
                 aria-label="Description de la vidéo"
                 className="min-h-28 flex-1 resize-y bg-transparent pb-7 text-base outline-none placeholder:text-encre/45"
               />
               <span className="absolute right-1 bottom-1 flex items-center gap-2 text-sm text-sourdine">
-                {texte.length}/{HISTOIRE_MAX}
+                <span className={tropLong ? "text-alerte" : ""}>
+                  {voixAudio ? histoire.length : texte.length}/{voixAudio ? GESTES_MAX : HISTOIRE_MAX}
+                </span>
                 {texte && (
                   <button type="button" onClick={() => setTexte("")} className="hover:text-encre" title="Effacer le texte" aria-label="Effacer le texte">
                     <Eraser className="size-4" />
@@ -434,23 +512,33 @@ export function CreationRapide({
             {/* Moteur : au nom du studio */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/images/logo-studio.png" alt="" aria-hidden className="ml-1 size-6 rounded-md" />
-            <Choix
-              titre="Moteur"
-              valeur={vitesse}
-              choisir={setVitesse}
-              options={[
-                { id: "auto", libelle: "Studio Vidéo IA" },
-                { id: "rapide", libelle: "Wan rapide" },
-                { id: "max", libelle: "Wan mouvement max" },
-              ]}
-            />
-            <span className="text-ligne">|</span>
-            <Choix titre="Résolution" valeur={qualite} choisir={setQualite} options={[{ id: "480", libelle: "480P" }, { id: "720", libelle: "720P" }, { id: "1080", libelle: "1080P" }]} />
-            <span className="text-sourdine">·</span>
+            {voixAudio ? (
+              <span className="px-2 font-medium text-encre/85">1080P ·</span>
+            ) : (
+              <>
+                <Choix
+                  titre="Moteur"
+                  valeur={vitesse}
+                  choisir={setVitesse}
+                  options={[
+                    { id: "auto", libelle: "Studio Vidéo IA" },
+                    { id: "rapide", libelle: "Wan rapide" },
+                    { id: "max", libelle: "Wan mouvement max" },
+                  ]}
+                />
+                <span className="text-ligne">|</span>
+                <Choix titre="Résolution" valeur={qualite} choisir={setQualite} options={[{ id: "480", libelle: "480P" }, { id: "720", libelle: "720P" }, { id: "1080", libelle: "1080P" }]} />
+                <span className="text-sourdine">·</span>
+              </>
+            )}
             <Choix titre="Format" valeur={format} choisir={setFormat} options={FORMATS} />
-            <span className="text-sourdine">·</span>
-            <Choix titre="Durée" valeur={duree} choisir={setDuree} options={[{ id: "5", libelle: "5s" }, { id: "8", libelle: "8s" }, { id: "10", libelle: "10s" }]} />
-            {!modele && (
+            {!voixAudio && (
+              <>
+                <span className="text-sourdine">·</span>
+                <Choix titre="Durée" valeur={duree} choisir={setDuree} options={[{ id: "5", libelle: "5s" }, { id: "8", libelle: "8s" }, { id: "10", libelle: "10s" }]} />
+              </>
+            )}
+            {!modele && !voixAudio && (
               <>
                 <span className="text-sourdine">·</span>
                 <Choix
@@ -470,12 +558,12 @@ export function CreationRapide({
             <span className="text-ligne">|</span>
             <Choix titre="Caméra" valeur={camera} choisir={setCamera} options={CAMERAS.map((c) => ({ id: c.id, libelle: c.id === "auto" ? "Caméra auto" : c.libelle }))} />
             <span className="ml-auto flex items-center gap-3">
-              <span className="text-xs text-sourdine">{etape ?? `≈ ${tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo`}</span>
+              <span className="text-xs text-sourdine">{etape ?? (voixAudio ? dureeEtCalcul(voixAudio.duree) : `≈ ${tempsEstime(qualite, secondesClip, vitesse, Boolean(modele))} par vidéo`)}</span>
               <button
                 type="button"
                 onClick={creer}
                 disabled={!pret}
-                title={pret ? "Créer la vidéo" : "Ajoutez une photo et un texte"}
+                title={pret ? "Créer la vidéo" : tropLong ? `Texte trop long avec une voix (${GESTES_MAX} caractères au plus)` : voixAudio ? "Ajoutez la photo de la personne" : "Ajoutez une photo et un texte"}
                 aria-label="Créer la vidéo"
                 className="degrade flex size-10 items-center justify-center rounded-full shadow-[0_6px_20px_-6px_var(--accent)] transition disabled:opacity-35 disabled:shadow-none"
               >
@@ -484,13 +572,14 @@ export function CreationRapide({
             </span>
           </div>
           <input ref={entree} type="file" accept="image/*,video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
+          <input ref={entreeVoix} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" className="hidden" onChange={(e) => { void choisirVoix(e.target.files?.[0]); e.target.value = ""; }} />
           <input ref={entreeLieu} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f?.type.startsWith("image/")) setEnPlus((x) => ({ ...x, lieu: { f, url: URL.createObjectURL(f) } })); e.target.value = ""; }} />
           <input ref={entreeProduit} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f?.type.startsWith("image/")) setEnPlus((x) => ({ ...x, produit: { f, url: URL.createObjectURL(f) } })); e.target.value = ""; }} />
           <input ref={entreeModele} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
         </div>
       </div>
       {erreur && <p className="px-1 text-sm text-alerte">{erreur}</p>}
-      {paroles.length > 0 && (
+      {paroles.length > 0 && !voixAudio && (
         <div className="flex flex-col gap-2 rounded-xl bg-surface-2/50 p-3 text-sm">
           <p className="font-semibold">Paroles repérées (voix et bouches faites d&apos;office)</p>
           {paroles.map((x, i) => (
