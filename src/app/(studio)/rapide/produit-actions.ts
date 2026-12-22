@@ -1,7 +1,7 @@
 "use server";
 
 import { type Reference, demanderPhotos } from "@/lib/photos";
-import { CONSIGNE_REGARD, type GesteProduit, demandeRegard, descriptionImage, estGeste, lireRegard } from "@/lib/produit-en-main";
+import { CONSIGNE_REGARD, type GesteProduit, demandeRegard, descriptionImage, estGeste, lireRegard, nombreProduits } from "@/lib/produit-en-main";
 import { REF_PERSONNES, texteLocal } from "@/lib/serie";
 import { REF_LIEU, REF_PRODUIT } from "@/lib/serie-rapide";
 import { requireProfile } from "@/lib/session";
@@ -12,14 +12,15 @@ type Echec = { erreur: string };
 
 export async function demanderImageProduit(
   projectId: string,
-  p: { photo: string; produit: string; lieu?: string; geste: GesteProduit },
+  p: { photo: string; produit: string; lieu?: string; geste: GesteProduit; nombre?: number },
 ): Promise<{ sceneId: string } | Echec> {
   const { supabase, profile } = await requireProfile();
   const bon = (x?: string) => Boolean(x?.startsWith(`${projectId}/photos/`) && !x.includes(".."));
   if (!bon(p.photo) || !bon(p.produit) || (p.lieu && !bon(p.lieu))) return { erreur: "Photo invalide." };
   const geste = estGeste(p.geste) ? p.geste : "auto";
+  const nombre = nombreProduits(p.nombre);
   const { data: lien } = await supabase.storage.from("medias").createSignedUrl(p.produit, 15 * 60);
-  const regard = lien?.signedUrl ? await texteLocal(CONSIGNE_REGARD, demandeRegard(geste), process.env, lien.signedUrl) : null;
+  const regard = lien?.signedUrl ? await texteLocal(CONSIGNE_REGARD, demandeRegard(geste, nombre), process.env, lien.signedUrl) : null;
   const vue = lireRegard(regard, geste);
   const { data: refs, error } = await supabase
     .from("film_refs")
@@ -30,7 +31,7 @@ export async function demanderImageProduit(
     ])
     .select("id, nom, genre, description, image_path");
   if (error || !refs?.length) return { erreur: "Les photos n'ont pas pu être rangées." };
-  const description = descriptionImage(vue, { personnes: REF_PERSONNES, produit: REF_PRODUIT, ...(p.lieu ? { decor: REF_LIEU } : {}) });
+  const description = descriptionImage(vue, { personnes: REF_PERSONNES, produit: REF_PRODUIT, ...(p.lieu ? { decor: REF_LIEU } : {}) }, nombre);
   const { data: plan } = await supabase
     .from("scenes")
     .insert({ project_id: projectId, position: 1, motion_prompt: "", image_path: p.photo, image_description: description, consent_confirmed: true })
