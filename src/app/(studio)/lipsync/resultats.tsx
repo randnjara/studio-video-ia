@@ -20,7 +20,7 @@ export type ResultatLipsync = {
   id: string;
   titre: string;
   date: string;
-  etat: "attente" | "en_cours" | "prete" | "echec" | "annulee";
+  etat: "attente" | "en_cours" | "prete" | "echec" | "annulee" | "non_partie";
   url: string | null;
   erreur: string | null;
 };
@@ -62,6 +62,14 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
     };
   }, [cle, router]);
 
+  // Envoi pas encore parti : la page se relit de temps en temps, pour ne pas rester sur « Envoi au PC… »
+  const enAttente = resultats.some((r) => r.etat === "attente");
+  useEffect(() => {
+    if (!enAttente) return;
+    const boucle = setInterval(() => router.refresh(), 60_000);
+    return () => clearInterval(boucle);
+  }, [enAttente, router]);
+
   if (resultats.length === 0) return null;
   const pretes = new Map(resultats.filter((r) => r.etat === "prete" && r.url).map((r) => [r.id, r]));
   const choisies = cochees.filter((id) => pretes.has(id)).map((id) => ({ id, titre: pretes.get(id)!.titre, url: pretes.get(id)!.url! }));
@@ -79,7 +87,9 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
               <video src={r.url} controls playsInline className="max-h-[60vh] w-full rounded-xl bg-black" />
             ) : (
               <div className="flex aspect-video items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
-                {r.etat === "annulee" ? (
+                {r.etat === "non_partie" ? (
+                  <span className="text-alerte">Cette vidéo n&apos;est pas partie : l&apos;envoi a été coupé. Supprimez-la, puis envoyez-la de nouveau.</span>
+                ) : r.etat === "annulee" ? (
                   <div className="flex flex-col items-center gap-3">
                     <span className="text-sourdine">Vidéo annulée.</span>
                     <Reessayer id={r.id} />

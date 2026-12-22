@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { avecReprise } from "../src/lib/renvoi-site.ts";
+const attendu: number[] = [];
+const dort = async (ms: number) => void attendu.push(ms);
+let n = 0;
+assert.equal(await avecReprise(async () => { if (++n < 3) throw new Error("503"); return "ok"; }, [1, 2, 3], dort), "ok");
+assert.deepEqual([n, attendu], [3, [1, 2]]);
+n = 0;
+await assert.rejects(avecReprise(async () => { n++; throw new Error("503"); }, [1, 2], dort), /très occupé/);
+assert.equal(n, 3);
+n = 0;
+assert.deepEqual(await avecReprise(async () => { n++; return { erreur: "Photo invalide." }; }, [1], dort), { erreur: "Photo invalide." });
+assert.equal(n, 1);
+console.log("renvoi du site : OK");

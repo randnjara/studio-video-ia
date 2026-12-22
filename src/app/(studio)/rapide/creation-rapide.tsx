@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { dureeEtCalcul, envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto, planche } from "@/lib/envoi-photo";
+import { avecReprise } from "@/lib/renvoi-site";
 import { langueParlee } from "@/lib/voix-auto";
 import { promptRapide } from "@/lib/risques";
 import { HISTOIRE_MAX, SUITE_MODELE_MAX, parolesDuTexte } from "@/lib/serie";
@@ -361,7 +362,7 @@ export function CreationRapide({
       const chemin = await envoyerVoix(projet.id, v.f);
       setEtape("Lancement de la vidéo…");
       const gestes = histoire && cameraTexte ? `${histoire}, ${cameraTexte}` : histoire;
-      const r = await lancerLipsync(projet.id, { photo, gestes, voix: { mode: "audio", chemin, duree: v.duree, nom: v.f.name } });
+      const r = await avecReprise(() => lancerLipsync(projet.id, { photo, gestes, voix: { mode: "audio", chemin, duree: v.duree, nom: v.f.name } }));
       if ("erreur" in r) throw new Error(r.erreur);
       router.push(`/projets/${projet.id}/clips?lances=1`);
     } catch (e) {

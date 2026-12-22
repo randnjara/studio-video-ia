@@ -46,7 +46,8 @@ export async function ContenuLipsync() {
       id: p.id,
       titre: p.title.replace(/^Lip-sync · /, ""),
       date: p.created_at,
-      etat: !t ? "attente" : t.status === "en_cours" ? "en_cours" : t.status === "annulee" ? "annulee" : t.status === "terminee" && t.video_path ? "prete" : "echec",
+      // Sans vidéo demandée après 5 minutes : l'envoi a été coupé, elle ne partira plus
+      etat: !t ? (Date.now() - Date.parse(p.created_at) > 5 * 60_000 ? "non_partie" : "attente") : t.status === "en_cours" ? "en_cours" : t.status === "annulee" ? "annulee" : t.status === "terminee" && t.video_path ? "prete" : "echec",
       url: t?.video_path ? (lien.get(t.video_path) ?? null) : null,
       erreur: t?.error ?? null,
     };

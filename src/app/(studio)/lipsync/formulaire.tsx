@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { dureeAudio, dureeEtCalcul, envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto } from "@/lib/envoi-photo";
+import { avecReprise } from "@/lib/renvoi-site";
 import { genreDecrit, langueParlee, voixAuto } from "@/lib/voix-auto";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerLipsync } from "./actions";
@@ -134,7 +135,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
         voixChoisie = { mode: "audio", chemin: await envoyerVoix(projet.id, audio!), duree, nom: audio!.name };
       }
       setEtape("Lancement de la vidéo…");
-      const r = await lancerLipsync(projet.id, { photo, gestes, voix: voixChoisie });
+      const r = await avecReprise(() => lancerLipsync(projet.id, { photo, gestes, voix: voixChoisie }));
       if ("erreur" in r) throw new Error(r.erreur);
       // Pas d'étapes de projet : on reste ici, la vidéo apparaît dans « Vos vidéos lip-sync » quand elle est finie
       setEtape(null);
