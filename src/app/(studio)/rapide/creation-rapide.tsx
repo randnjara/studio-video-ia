@@ -32,8 +32,8 @@ const GESTES_MAX = 1000;
 const MODELE_MAX_MO = 500;
 import { type ChoixGenre, GENRES, type Genre, detecterGenre } from "@/lib/genres";
 import type { RepliqueRapide } from "@/lib/serie-rapide";
-import { GESTES_PRODUIT, PRODUITS_MAX, type GesteProduit, actionProduit } from "@/lib/produit-en-main";
-import { demanderImageProduit, refaireImageProduit, suivreImageProduit, validerImageProduit } from "./produit-actions";
+import { GESTES_PRODUIT, type GesteProduit, LIEUX_MAX, actionLieux, actionProduit } from "@/lib/produit-en-main";
+import { demanderImagesPub, refaireImagePub, suivreImagesPub, validerImagesPub } from "./produit-actions";
 import { lancerLipsync } from "../lipsync/actions";
 import { creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
 
@@ -127,11 +127,10 @@ function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse:
   return total < 90 ? "1 min" : total < 3600 ? `${Math.round(total / 60)} min` : `${(total / 3600).toFixed(1)} h`;
 }
 
-// Image de la personne avec le produit, et ce qui a servi à la faire
-type ImageProduit = {
-  fichier: File; produits: { f: File; url: string }[]; lieu?: File; geste: GesteProduit; format: string; projet: string; sceneId: string;
-  etat: "en_cours" | "terminee" | "echouee"; chemin?: string; url?: string; erreur?: string;
-};
+type Fichier = { f: File; url: string };
+// Publicité : une image par lieu (les personnes avec les produits), et ce qui a servi à la faire
+type UneImage = { sceneId: string; etat: "en_cours" | "terminee" | "echouee"; chemin?: string; url?: string; erreur?: string };
+type ImagesPub = { photos: Fichier[]; produits: Fichier[]; lieux: Fichier[]; geste: string; format: string; projet: string; nombre: number; images: UneImage[] };
 
 export type VoixRapide = { id: string; nom: string; langue: string; genre: "femme" | "homme" | "autre" };
 
@@ -173,31 +172,38 @@ export function CreationRapide({
   const [modele, setModele] = useState<File | null>(null);
   const [apercuModele, setApercuModele] = useState<string | null>(null);
   const [dureeModele, setDureeModele] = useState(0);
-  const [fichier, setFichier] = useState<File | null>(null);
-  const [apercu, setApercu] = useState<string | null>(null);
+  // Publicité : autant de photos de personnes, de lieux et de produits que l'on veut ; une de chaque dans les autres menus
+  const maintes = specialite === "publicite";
+  const [photos, setPhotos] = useState<Fichier[]>([]);
+  const fichier = photos[0]?.f ?? null;
   // Photos en plus (facultatives) : le lieu, gardé tel quel, et un produit / objet à montrer
-  const [enPlus, setEnPlus] = useState<{ lieu?: { f: File; url: string } }>({});
-  // Publicité : jusqu'à 4 produits ; un seul dans les autres menus
-  const [produits, setProduits] = useState<{ f: File; url: string }[]>([]);
-  const produitsMax = specialite === "publicite" ? PRODUITS_MAX : 1;
-  const ajouterProduits = (fichiers: FileList | null) => {
+  const [lieux, setLieux] = useState<Fichier[]>([]);
+  const [produits, setProduits] = useState<Fichier[]>([]);
+  const ajouter = (avant: Fichier[], fichiers: FileList | File[] | null) => {
     const neufs = [...(fichiers ?? [])].filter((f) => f.type.startsWith("image/")).map((f) => ({ f, url: URL.createObjectURL(f) }));
-    if (!neufs.length) return;
-    const tous = produitsMax === 1 ? neufs.slice(0, 1) : [...produits, ...neufs].slice(0, produitsMax);
-    setProduits(tous);
-    // « Seulement visible » ne sait montrer qu'un produit
-    if (tous.length > 1) setGeste((g) => (g === "visible" ? "auto" : g));
+    return !neufs.length ? avant : maintes ? [...avant, ...neufs] : neufs.slice(0, 1);
+  };
+  const ajouterLieux = (fichiers: FileList | null) => {
+    const tous = ajouter(lieux, fichiers);
+    setLieux(tous.slice(0, LIEUX_MAX));
+    if (tous.length > LIEUX_MAX) setErreur(`Une publicité a ${LIEUX_MAX} vidéos au plus : les ${LIEUX_MAX} premiers lieux sont gardés.`);
   };
   const entreeLieu = useRef<HTMLInputElement>(null);
   const entreeProduit = useRef<HTMLInputElement>(null);
   const [texte, setTexte] = useState("");
   const genre: ChoixGenre = specialite ?? "auto";
   // Publicité : ce que la personne fait du produit de la photo ; « visible » = seulement dans le décor, comme avant
-  const [geste, setGeste] = useState<GesteProduit | "visible">("auto");
-  const [image, setImage] = useState<ImageProduit | null>(null);
-  const [voulu, setVoulu] = useState("");
-  const infosPub = specialite === "publicite" && produits.length && fichier && geste !== "visible" && !modele ? actionProduit(geste, produits.length) : "";
-  const histoire = [texte.trim(), infosPub].filter(Boolean).join("\n");
+  const [gestes, setGestes] = useState<(GesteProduit | "visible")[]>(["auto"]);
+  // Plusieurs gestes à la suite (tenir, puis montrer…) ; « Auto » et « Seulement visible » restent seuls
+  const basculerGeste = (g: GesteProduit | "visible") =>
+    setGestes((l) => {
+      if (g === "auto" || g === "visible") return [g];
+      const autres = l.filter((x) => x !== "auto" && x !== "visible" && x !== g);
+      const suite = l.includes(g) ? autres : [...autres, g];
+      return suite.length ? suite : ["auto"];
+    });
+  const [image, setImage] = useState<ImagesPub | null>(null);
+  const [voulu, setVoulu] = useState<Record<string, string>>({});
   const [camera, setCamera] = useState<(typeof CAMERAS)[number]["id"]>("auto");
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
   const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
@@ -222,8 +228,9 @@ export function CreationRapide({
 
   const choisirPhoto = (f: File | null | undefined) => {
     if (!f || !f.type.startsWith("image/")) return;
-    setFichier(f);
-    setApercu(URL.createObjectURL(f));
+    const premiere = !maintes || !photos.length;
+    setPhotos((l) => ajouter(l, [f]));
+    if (!premiere) return;
     // Le format suit la photo : portrait → 9:16, paysage → 16:9, carrée → 1:1
     const img = new Image();
     img.onload = () => {
@@ -243,62 +250,83 @@ export function CreationRapide({
   const suffixeModele = [GENRES[genreVu].mouvement, cameraTexte].filter(Boolean).join(", ");
   // Paroles repérées dans le prompt (entre guillemets) : aperçu de qui parle ; l'IA du PC fait le vrai découpage
   const { paroles } = parolesDuTexte(texte);
-  const tropLong = Boolean(voixAudio) && histoire.length > GESTES_MAX;
-  // Publicité avec la photo du produit : d'abord l'image de la personne avec le produit, puis la vidéo depuis cette image
-  const enMain = specialite === "publicite" && geste !== "visible" && !modele && !suiteDe && fichier && produits.length ? { fichier, produits, lieu: enPlus.lieu?.f } : null;
-  // L'image ne vaut que pour les photos, le geste et le format avec lesquels elle a été faite
+  // Publicité avec un produit, ou plusieurs photos : d'abord l'image des personnes avec les produits (une par lieu), puis
+  // la vidéo depuis ces images. Une voix audio fait une seule vidéo : elle se passe dans le premier lieu.
+  const plusieurs = photos.length > 1 || lieux.length > 1 || produits.length > 1;
+  const seulementVisible = gestes[0] === "visible" && !plusieurs && !voixAudio;
+  const gestesUtiles = gestes[0] === "visible" ? (["auto"] as GesteProduit[]) : (gestes as GesteProduit[]);
+  const enMain = maintes && !modele && !suiteDe && photos.length > 0 && (plusieurs || (produits.length > 0 && !seulementVisible));
+  const lieuxUtiles = voixAudio ? Math.min(1, lieux.length) : lieux.length;
+  // Les images ne valent que pour les photos, le geste et le format avec lesquels elles ont été faites
   const imageFaite =
-    enMain && image && image.fichier === enMain.fichier && image.produits === enMain.produits && image.lieu === enMain.lieu && image.geste === geste && image.format === format ? image : null;
+    enMain && image && image.photos === photos && image.produits === produits && image.lieux === lieux && image.geste === gestesUtiles[0] && image.format === format &&
+    image.images.length >= Math.max(1, lieuxUtiles) ? image : null;
+  const imagesUtiles = imageFaite?.images.slice(0, Math.max(1, lieuxUtiles)) ?? [];
+  const imagesPretes = imagesUtiles.length > 0 && imagesUtiles.every((x) => x.chemin);
+  const imagesEnCours = imagesUtiles.some((x) => x.etat === "en_cours");
+  const infosPub = enMain
+    ? [produits.length ? actionProduit(gestesUtiles, imageFaite?.nombre || produits.length) : "", actionLieux(lieuxUtiles)].filter(Boolean).join(" ")
+    : "";
+  const histoire = [texte.trim(), infosPub].filter(Boolean).join("\n");
+  const tropLong = Boolean(voixAudio) && histoire.length > GESTES_MAX;
   const pret = Boolean(voixAudio ? fichier && !tropLong && !etape : (fichier || suiteDe) && histoire && !etape);
 
-  // L'image se fait sur le PC : on regarde toutes les 5 s
-  const suivie = image?.etat === "en_cours" ? image.sceneId : null;
+  // Les images se font sur le PC : on regarde toutes les 5 s
+  const suivies = image?.images.filter((x) => x.etat === "en_cours").map((x) => x.sceneId).join(",") ?? "";
   const projetSuivi = image?.projet;
   useEffect(() => {
-    if (!suivie || !projetSuivi) return;
+    if (!suivies || !projetSuivi) return;
     const t = setInterval(() => {
-      suivreImageProduit(projetSuivi, suivie)
-        .then((x) => setImage((i) => (i?.sceneId === suivie && x.etat !== "en_cours" ? { ...i, ...x } : i)))
+      suivreImagesPub(projetSuivi, suivies.split(","))
+        .then((etats) => setImage((i) => (i?.projet === projetSuivi ? { ...i, images: i.images.map((x) => (x.etat === "en_cours" && etats[x.sceneId] ? { ...x, ...etats[x.sceneId] } : x)) } : i)))
         .catch(() => undefined);
     }, 5000);
     return () => clearInterval(t);
-  }, [suivie, projetSuivi]);
+  }, [suivies, projetSuivi]);
 
-  async function creerImage() {
-    if (!enMain || geste === "visible") return;
+  async function creerImages() {
+    if (!enMain) return;
     setErreur(null);
     try {
       setEtape("Envoi des photos…");
       const projet = await creerProjetRapide(`Publicité ${texte.trim().split(/\s+/).slice(0, 5).join(" ")}`, format);
       if ("erreur" in projet) throw new Error(projet.erreur);
-      const [photo, produit, lieu] = await Promise.all([envoyerPhoto(projet.id, enMain.fichier), envoyerPhoto(projet.id, await planche(enMain.produits.map((x) => x.f))), enMain.lieu ? envoyerPhoto(projet.id, enMain.lieu) : undefined]);
-      setEtape("L'IA regarde le produit…");
-      const r = await demanderImageProduit(projet.id, { photo, produit, lieu, geste, nombre: enMain.produits.length });
+      const envoyer = async (l: Fichier[]) => envoyerPhoto(projet.id, await planche(l.map((x) => x.f)));
+      const [photo, produit, places] = await Promise.all([
+        envoyer(photos),
+        produits.length ? envoyer(produits) : undefined,
+        Promise.all(lieux.slice(0, lieuxUtiles).map((x) => envoyerPhoto(projet.id, x.f))),
+      ]);
+      setEtape("L'IA regarde les photos…");
+      const r = await demanderImagesPub(projet.id, { photo, personnes: photos.length, produit, produits: produits.length, lieux: places, geste: gestesUtiles[0] });
       if ("erreur" in r) throw new Error(r.erreur);
-      setVoulu("");
-      setImage({ ...enMain, geste, format, projet: projet.id, sceneId: r.sceneId, etat: "en_cours" });
+      setVoulu({});
+      setImage({ photos, produits, lieux, geste: gestesUtiles[0], format, projet: projet.id, nombre: r.produits, images: r.sceneIds.map((sceneId) => ({ sceneId, etat: "en_cours" })) });
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
     }
     setEtape(null);
   }
 
-  async function refaireImage() {
+  async function refaireImage(sceneIds: string[]) {
     if (!imageFaite) return;
     setErreur(null);
     setEtape("Nouvelle image…");
-    const r = await refaireImageProduit(imageFaite.projet, imageFaite.sceneId, voulu).catch(() => ({ erreur: "La demande n'est pas partie. Réessayez." }));
-    if ("erreur" in r) setErreur(r.erreur);
-    else setImage({ ...imageFaite, etat: "en_cours", chemin: undefined, url: undefined });
+    for (const id of sceneIds) {
+      const r = await refaireImagePub(imageFaite.projet, id, voulu[id] ?? "").catch(() => ({ erreur: "La demande n'est pas partie. Réessayez." }));
+      if ("erreur" in r) setErreur(r.erreur);
+      else setImage((i) => i && { ...i, images: i.images.map((x) => (x.sceneId === id ? { sceneId: id, etat: "en_cours" } : x)) });
+    }
     setEtape(null);
   }
 
-  // Projet et photo de départ : l'image validée avec le produit, sinon un nouveau projet et la photo envoyée
-  async function depart(titre: string): Promise<{ id: string; photo?: string }> {
-    if (imageFaite?.chemin) {
-      const r = await validerImageProduit(imageFaite.projet, imageFaite.sceneId);
+  // Projet et photo de départ : les images validées, sinon un nouveau projet et la photo envoyée
+  async function depart(titre: string): Promise<{ id: string; photo?: string; departs?: string[] }> {
+    if (imageFaite && imagesPretes) {
+      const r = await validerImagesPub(imageFaite.projet, imageFaite.images.map((x) => x.sceneId));
       if ("erreur" in r) throw new Error(r.erreur);
-      return { id: imageFaite.projet, photo: imageFaite.chemin };
+      const departs = imagesUtiles.map((x) => x.chemin!);
+      return { id: imageFaite.projet, photo: departs[0], departs };
     }
     const projet = await creerProjetRapide(titre, format);
     if ("erreur" in projet) throw new Error(projet.erreur);
@@ -344,7 +372,7 @@ export function CreationRapide({
 
   async function creer() {
     if (!pret) return;
-    if (enMain && !imageFaite?.chemin) return imageFaite ? refaireImage() : creerImage();
+    if (enMain && !imagesPretes) return imageFaite ? refaireImage(imagesUtiles.filter((x) => x.etat === "echouee").map((x) => x.sceneId)) : creerImages();
     setErreur(null);
     if (voixAudio) return creerAvecVoix(voixAudio);
     try {
@@ -358,7 +386,7 @@ export function CreationRapide({
       if (!photo && !suiteDe && fichier) {
         setEtape("Envoi de la photo…");
         photo = await envoyerPhoto(projet.id, fichier);
-        if (!modele && enPlus.lieu) lieu = await envoyerPhoto(projet.id, enPlus.lieu.f);
+        if (!modele && lieux.length) lieu = await envoyerPhoto(projet.id, lieux[0].f);
         if (!modele && produits.length) produit = await envoyerPhoto(projet.id, produits[0].f);
       }
       if (modele && photo) {
@@ -382,6 +410,7 @@ export function CreationRapide({
       setEtape("L'IA prépare les vidéos et les paroles…");
       const r = await lancerSerieRapide(projet.id, {
         photo,
+        departs: projet.departs,
         lieu,
         produit,
         suiteDe: suiteDe || undefined,
@@ -438,7 +467,6 @@ export function CreationRapide({
       setSuiteDe("");
       setVoixAudio({ f, url: URL.createObjectURL(f), duree });
       setOnglet("voix");
-      setGeste((g) => (g === "visible" ? "auto" : g));
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Audio illisible.");
     }
@@ -477,6 +505,15 @@ export function CreationRapide({
       </button>
       <span className="text-xs text-sourdine">{libelle}</span>
     </div>
+  );
+  // Les photos déjà mises, puis (publicité) toujours un « + » pour en ajouter
+  const vignettes = (liste: Fichier[], poser: (l: Fichier[]) => void, libelle: string, champ: React.RefObject<HTMLInputElement | null>) => (
+    <>
+      {liste.map((x, k) => (
+        <Vignette key={x.url} url={x.url} libelle={liste.length > 1 ? `${libelle} ${k + 1}` : libelle} ajouter={() => champ.current?.click()} retirer={() => poser(liste.filter((y) => y !== x))} />
+      ))}
+      {(maintes || !liste.length) && <Vignette libelle={liste.length ? `+ ${libelle}` : libelle} ajouter={() => champ.current?.click()} />}
+    </>
   );
   return (
     <div className="flex flex-col gap-4">
@@ -526,14 +563,12 @@ export function CreationRapide({
           {/* Images à gauche, texte à droite */}
           <div className={specialite === "publicite" ? "flex flex-col gap-4 sm:flex-row" : "flex gap-4"}>
             <div className={`flex shrink-0 flex-wrap gap-2 ${specialite === "publicite" ? "sm:max-w-64" : ""}`}>
-              {onglet !== "suite" && <Vignette url={apercu} libelle="Photo" ajouter={() => entree.current?.click()} />}
+              {onglet !== "suite" && !maintes && <Vignette url={photos[0]?.url} libelle="Photo" ajouter={() => entree.current?.click()} />}
+              {onglet !== "suite" && maintes && vignettes(photos, setPhotos, "Photo", entree)}
               {((onglet === "reference" && !voixAudio) || (specialite === "publicite" && onglet !== "gestes" && onglet !== "suite" && !suiteDe)) && !modele && (
                 <>
-                  <Vignette url={enPlus.lieu?.url} libelle="Lieu" ajouter={() => entreeLieu.current?.click()} retirer={() => setEnPlus((e) => ({ ...e, lieu: undefined }))} />
-                  {produits.map((x, k) => (
-                    <Vignette key={x.url} url={x.url} libelle={produitsMax > 1 ? `Produit ${k + 1}` : "Produit"} ajouter={() => entreeProduit.current?.click()} retirer={() => setProduits((l) => l.filter((y) => y !== x))} />
-                  ))}
-                  {produits.length < produitsMax && <Vignette libelle={produits.length ? "Autre produit" : "Produit"} ajouter={() => entreeProduit.current?.click()} />}
+                  {vignettes(lieux, setLieux, "Lieu", entreeLieu)}
+                  {vignettes(produits, setProduits, "Produit", entreeProduit)}
                 </>
               )}
               {onglet === "gestes" && <Vignette url={apercuModele} video libelle="Gestes" ajouter={() => entreeModele.current?.click()} retirer={retirerModele} />}
@@ -575,24 +610,42 @@ export function CreationRapide({
               </span>
             </div>
           </div>
-          {specialite === "publicite" && produits.length > 0 && !modele && !suiteDe && (
-            <Puces titre={produits.length > 1 ? "Les produits" : "Le produit"} options={voixAudio || produits.length > 1 ? GESTES_PRODUIT : [...GESTES_PRODUIT, { id: "visible" as const, libelle: "Seulement visible" }]} valeur={geste} choisir={setGeste} />
+          {maintes && produits.length > 0 && !modele && !suiteDe && (
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Ce que la personne fait du produit">
+              <span className="w-28 shrink-0 text-sm font-semibold">{produits.length > 1 ? "Les produits" : "Le produit"}</span>
+              {[...GESTES_PRODUIT, ...(voixAudio || plusieurs ? [] : [{ id: "visible" as const, libelle: "Seulement visible" }])].map((o) => {
+                const rang = seulementVisible ? (o.id === "visible" ? 0 : -1) : o.id === "visible" ? -1 : gestesUtiles.indexOf(o.id);
+                return (
+                  <button key={o.id} type="button" aria-pressed={rang >= 0} onClick={() => basculerGeste(o.id)} className={`rounded-full border px-4 py-1.5 text-sm transition ${rang >= 0 ? "degrade border-transparent font-semibold text-white shadow-sm" : "border-ligne bg-surface-2/60 hover:border-accent"}`}>
+                    {rang >= 0 && gestesUtiles.length > 1 ? `${rang + 1}. ` : ""}{o.libelle}
+                  </button>
+                );
+              })}
+              <span className="text-xs text-sourdine">Plusieurs choix possibles : ils se suivent dans l&apos;ordre des clics.</span>
+            </div>
           )}
+          {enMain && voixAudio && lieux.length > 1 && <p className="text-sm text-sourdine">Avec une voix audio, la vidéo est d&apos;un seul tenant : elle se passe dans le lieu 1.</p>}
           {imageFaite && (
-            <div className="flex flex-wrap items-start gap-4 rounded-xl bg-surface-2/50 p-3">
-              {imageFaite.etat === "en_cours" ? (
-                <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="size-5 animate-spin" aria-hidden /> Le PC fait l&apos;image de la personne avec le produit. Gardez cette page ouverte.</p>
-              ) : (
-                <>
-                  {imageFaite.etat === "terminee" && <img src={imageFaite.url} alt="La personne avec le produit" className="max-h-96 max-w-full rounded-lg" />}
-                  <div className="flex min-w-60 flex-1 flex-col gap-2">
-                    {imageFaite.etat === "terminee" ? <p className="font-semibold">La vidéo partira de cette image. Regardez les mains et le produit.</p> : <p className="message-erreur">{imageFaite.erreur}</p>}
-                    {imageFaite.etat === "terminee" && <button type="button" className="bouton self-start" disabled={!pret} onClick={creer}>Filmer avec cette image</button>}
-                    <input className="champ text-sm" value={voulu} maxLength={500} placeholder="Ce qui doit changer (facultatif) : ex. dans la main gauche" aria-label="Ce qui doit changer" onChange={(e) => setVoulu(e.target.value)} />
-                    <button type="button" className="bouton-discret self-start" disabled={Boolean(etape)} onClick={refaireImage}>Refaire l&apos;image</button>
+            <div className="flex flex-col gap-3 rounded-xl bg-surface-2/50 p-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {imagesEnCours ? (
+                  <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="size-5 animate-spin" aria-hidden /> Le PC fait {imagesUtiles.length > 1 ? `les images : ${imagesUtiles.filter((x) => x.chemin).length} sur ${imagesUtiles.length}` : "l'image"}. Gardez cette page ouverte.</p>
+                ) : imagesPretes ? (
+                  <>
+                    <p className="font-semibold">{imagesUtiles.length > 1 ? "La vidéo passera d'une image à l'autre." : "La vidéo partira de cette image."} Regardez les visages, les mains et les produits.</p>
+                    <button type="button" className="bouton" disabled={!pret} onClick={creer}>{imagesUtiles.length > 1 ? "Filmer avec ces images" : "Filmer avec cette image"}</button>
+                  </>
+                ) : <p className="text-sm">Refaites les images en échec pour continuer.</p>}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {imagesUtiles.map((x, k) => x.etat !== "en_cours" && (
+                  <div key={x.sceneId} className="flex flex-col gap-2">
+                    {x.url ? <img src={x.url} alt={`Image de départ ${k + 1}`} className="max-h-96 max-w-full self-start rounded-lg" /> : <p className="message-erreur">{x.erreur}</p>}
+                    <input className="champ text-sm" value={voulu[x.sceneId] ?? ""} maxLength={500} placeholder="Ce qui doit changer (facultatif) : ex. dans la main gauche" aria-label={`Ce qui doit changer, image ${k + 1}`} onChange={(e) => setVoulu({ ...voulu, [x.sceneId]: e.target.value })} />
+                    <button type="button" className="bouton-discret self-start" disabled={Boolean(etape)} onClick={() => refaireImage([x.sceneId])}>Refaire l&apos;image</button>
                   </div>
-                </>
-              )}
+                ))}
+              </div>
             </div>
           )}
           {/* Réglages en ligne + envoi */}
@@ -650,8 +703,8 @@ export function CreationRapide({
               <button
                 type="button"
                 onClick={creer}
-                disabled={!pret || imageFaite?.etat === "en_cours"}
-                title={pret ? (enMain && !imageFaite?.chemin ? "Créer l'image avec le produit" : "Créer la vidéo") : tropLong ? `Texte trop long avec une voix (${GESTES_MAX} caractères au plus)` : voixAudio ? "Ajoutez la photo de la personne" : "Ajoutez une photo et un texte"}
+                disabled={!pret || imagesEnCours}
+                title={pret ? (enMain && !imagesPretes ? "Créer l'image de départ" : "Créer la vidéo") : tropLong ? `Texte trop long avec une voix (${GESTES_MAX} caractères au plus)` : voixAudio ? "Ajoutez la photo de la personne" : "Ajoutez une photo et un texte"}
                 aria-label="Créer la vidéo"
                 className="degrade flex size-10 items-center justify-center rounded-full shadow-[0_6px_20px_-6px_var(--accent)] transition disabled:opacity-35 disabled:shadow-none"
               >
@@ -659,10 +712,10 @@ export function CreationRapide({
               </button>
             </span>
           </div>
-          <input ref={entree} type="file" accept="image/*,video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
+          <input ref={entree} type="file" accept="image/*,video/mp4,video/quicktime,video/webm" multiple={maintes} className="hidden" onChange={(e) => { const l = [...(e.target.files ?? [])]; choisirFichier(l[0]); if (maintes && l[0]?.type.startsWith("image/") && l.length > 1) setPhotos((x) => ajouter(x, l.slice(1))); e.target.value = ""; }} />
           <input ref={entreeVoix} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" className="hidden" onChange={(e) => { void choisirVoix(e.target.files?.[0]); e.target.value = ""; }} />
-          <input ref={entreeLieu} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f?.type.startsWith("image/")) setEnPlus((x) => ({ ...x, lieu: { f, url: URL.createObjectURL(f) } })); e.target.value = ""; }} />
-          <input ref={entreeProduit} type="file" accept="image/*" multiple={produitsMax > 1} className="hidden" onChange={(e) => { ajouterProduits(e.target.files); e.target.value = ""; }} />
+          <input ref={entreeLieu} type="file" accept="image/*" multiple={maintes} className="hidden" onChange={(e) => { ajouterLieux(e.target.files); e.target.value = ""; }} />
+          <input ref={entreeProduit} type="file" accept="image/*" multiple={maintes} className="hidden" onChange={(e) => { setProduits(ajouter(produits, e.target.files)); e.target.value = ""; }} />
           <input ref={entreeModele} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => choisirFichier(e.target.files?.[0])} />
         </div>
       </div>

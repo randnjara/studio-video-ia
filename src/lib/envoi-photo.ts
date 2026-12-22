@@ -20,14 +20,15 @@ async function reduire(fichier: File): Promise<Blob> {
   }
 }
 
-// Plusieurs produits : une seule planche sur fond blanc, une case par produit (le moteur d'images lit 3 photos au plus)
+// Plusieurs photos (personnes ou produits) : une seule planche sur fond blanc, une case par photo (le moteur d'images lit 3 photos au plus)
 export async function planche(fichiers: File[]): Promise<File> {
   if (fichiers.length < 2) return fichiers[0];
-  const CASE = 900;
+  const colonnes = Math.ceil(Math.sqrt(fichiers.length));
+  const CASE = Math.floor(1800 / colonnes);
   const MARGE = 30;
   const canvas = document.createElement("canvas");
-  canvas.width = CASE * 2;
-  canvas.height = CASE * Math.ceil(fichiers.length / 2);
+  canvas.width = CASE * colonnes;
+  canvas.height = CASE * Math.ceil(fichiers.length / colonnes);
   const dessin = canvas.getContext("2d")!;
   dessin.fillStyle = "#fff";
   dessin.fillRect(0, 0, canvas.width, canvas.height);
@@ -36,11 +37,11 @@ export async function planche(fichiers: File[]): Promise<File> {
     if (!image) throw new Error(`« ${f.name} » est illisible.`);
     const echelle = (CASE - 2 * MARGE) / Math.max(image.width, image.height);
     const [l, h] = [image.width * echelle, image.height * echelle];
-    dessin.drawImage(image, (k % 2) * CASE + (CASE - l) / 2, Math.floor(k / 2) * CASE + (CASE - h) / 2, l, h);
+    dessin.drawImage(image, (k % colonnes) * CASE + (CASE - l) / 2, Math.floor(k / colonnes) * CASE + (CASE - h) / 2, l, h);
   }
   const contenu = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.92));
-  if (!contenu) throw new Error("Les photos des produits n'ont pas pu être réunies.");
-  return new File([contenu], "produits.jpg", { type: "image/jpeg" });
+  if (!contenu) throw new Error("Les photos n'ont pas pu être réunies.");
+  return new File([contenu], "planche.jpg", { type: "image/jpeg" });
 }
 
 // Envoie la photo directement du navigateur vers le stockage du projet et renvoie son chemin.
