@@ -26,7 +26,7 @@ def lire(chemin):
 
 
 def reperes(images, detecteur, petit=960):
-    """Par image : centre de la bouche, largeur et bas du visage (pixels du clip), lissés dans le temps."""
+    """Par image : milieu de la bouche, nez, bas et largeur du visage, milieu des yeux (pixels du clip), lissés dans le temps."""
     h, l = images[0].shape[:2]
     e = min(1.0, petit / max(h, l))
     trouves, avant = {}, None
@@ -41,19 +41,27 @@ def reperes(images, detecteur, petit=960):
         b = min(boites, key=lambda b: np.hypot(b[0] - avant[0], b[1] - avant[1])) if avant is not None else max(boites, key=lambda b: b[2] - b[0])
         avant = b
         nez, g, d = b[9:11], b[11:13], b[13:15]
-        trouves[i] = [(g[0] + d[0]) / 2, (g[1] + d[1]) / 2, nez[1], b[3], b[2] - b[0]]
+        trouves[i] = [(g[0] + d[0]) / 2, (g[1] + d[1]) / 2, nez[1], b[3], b[2] - b[0], (b[5] + b[7]) / 2, (b[6] + b[8]) / 2]
     if len(trouves) < max(1, len(images) // 2):
         raise ValueError("Visage introuvable sur le clip")
     cles = sorted(trouves)
-    t = np.stack([np.interp(range(len(images)), cles, [trouves[k][j] for k in cles]) for j in range(5)], axis=1)
+    t = np.stack([np.interp(range(len(images)), cles, [trouves[k][j] for k in cles]) for j in range(7)], axis=1)
     noyau = np.array([1, 2, 3, 2, 1], dtype=float) / 9
     bord = np.pad(t, ((2, 2), (0, 0)), mode="edge")
-    return np.stack([np.convolve(bord[:, j], noyau, mode="valid") for j in range(5)], axis=1)
+    return np.stack([np.convolve(bord[:, j], noyau, mode="valid") for j in range(7)], axis=1)
 
 
-def masque(repere, hauteur, largeur, marge=1.0):
-    """Bas du visage (sous le nez jusqu'au menton), 0 à 1."""
-    x, y, nez, bas, lv = repere
+def masque(repere, hauteur, largeur, marge=1.0, zone="bouche"):
+    """Partie du visage faite par LongCat. « visage » : des joues au menton, penchée comme la tête (les yeux restent ceux
+    du clip) ; « bouche » : sous le nez jusqu'au menton."""
+    x, y, nez, bas, lv, yx, yy = repere
+    if zone == "visage":
+        d = max(4.0, float(np.hypot(x - yx, y - yy)))  # des yeux à la bouche
+        m = np.zeros((hauteur, largeur), np.uint8)
+        centre = (int(yx + (x - yx) * 1.05), int(yy + (y - yy) * 1.05))
+        angle = float(np.degrees(np.arctan2(y - yy, x - yx))) - 90
+        cv2.ellipse(m, centre, (max(2, int(0.50 * lv * marge)), max(2, int(0.80 * d * marge))), angle, 0, 360, 255, -1)
+        return m
     haut = nez + 0.25 * (y - nez)
     bas = bas + 0.05 * lv
     m = np.zeros((hauteur, largeur), np.uint8)
@@ -62,8 +70,8 @@ def masque(repere, hauteur, largeur, marge=1.0):
 
 
 class SurSource:
-    def __init__(self, pipe, images, detecteur, graine):
-        self.pipe, self.images = pipe, images
+    def __init__(self, pipe, images, detecteur, graine, zone="bouche", marge=1.15):
+        self.pipe, self.images, self.zone, self.marge = pipe, images, zone, marge
         self.h, self.l = images[0].shape[:2]
         self.reperes = reperes(images, detecteur)
         self.gen = torch.Generator(device=0)
@@ -93,8 +101,8 @@ class SurSource:
             if self.depart + i >= n:
                 parimage.append(np.ones((lh, ll), np.float32))
                 continue
-            x, y, nez, bas, lv = self.reperes[self.depart + i] * s
-            m = masque((x - dx, y - dy, nez - dy, bas - dy, lv), h, l, 1.15)
+            x, y, nez, bas, lv, yx, yy = self.reperes[self.depart + i] * s
+            m = masque((x - dx, y - dy, nez - dy, bas - dy, lv, yx - dx, yy - dy), h, l, self.marge, self.zone)
             parimage.append((cv2.resize(m, (ll, lh), interpolation=cv2.INTER_AREA) > 40).astype(np.float32))
         lots = [parimage[:1]] + [parimage[k : k + 4] for k in range(1, self.fenetre, 4)]
         m = torch.from_numpy(np.stack([np.max(x, axis=0) for x in lots])).to(0)[None, None]
@@ -140,7 +148,7 @@ class SurSource:
             nouvelle = fond.copy()
             zone = nouvelle[max(0, y0) : max(0, y0) + gh, max(0, x0) : max(0, x0) + gl]
             zone[:] = g[: zone.shape[0], : zone.shape[1]]
-            m = masque(self.reperes[i], self.h, self.l)
+            m = masque(self.reperes[i], self.h, self.l, 1.0, self.zone)
             flou = max(3, int(self.reperes[i][4] * 0.06)) * 2 + 1
             doux = cv2.GaussianBlur(m, (flou, flou), 0).astype(np.float32) / 255
             # Même teinte de peau : écart mesuré sur le bord de la bouche, lissé d'une image à l'autre
