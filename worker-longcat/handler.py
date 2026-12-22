@@ -18,6 +18,7 @@ Modèle : DiT INT8 (≈ 14 Go) + distillation (8 étapes), chargé une fois et g
 """
 
 import datetime
+import gc
 import math
 import os
 import sys
@@ -262,6 +263,14 @@ def en_1080p(images, largeur_finale, hauteur_finale, par_lot=4):
             signaler("finition", 100 * min(len(images), i + par_lot) / len(images), "passage en Full HD 1080p")
 
 
+def liberer_carte():
+    """Rend à la carte la mémoire gardée par la vidéo précédente : sans cela, une deuxième vidéo à la suite s'arrêtait
+    parfois sur « CUDA driver error: out of memory » (vu du 14 au 22/12/2026)."""
+    gc.collect()
+    torch.cuda.empty_cache()
+    print(f"Carte : {torch.cuda.mem_get_info()[0] / 2**30:.1f} Go libres, {torch.cuda.memory_reserved() / 2**30:.1f} Go réservés", flush=True)
+
+
 def generer(entree):
     for champ in ("audio_url", "upload_url", "video_path", "image_url"):
         if not entree.get(champ):
@@ -269,6 +278,7 @@ def generer(entree):
     charger()
     pipe = ETAT["pipe"]
     pipe.scheduler.__dict__.pop("step", None)  # une vidéo précédente coupée en route ne doit rien laisser
+    liberer_carte()
     # Calcul en 480p (720p : « CUDA out of memory » sur la carte de 48 Go), puis passage en Full HD
     resolution = os.environ.get("LONGCAT_RESOLUTION", "480p")
     graine = int(entree.get("seed", 42)) % 99_999_999

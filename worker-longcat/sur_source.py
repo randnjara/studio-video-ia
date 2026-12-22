@@ -55,18 +55,35 @@ def masque(repere, hauteur, largeur, marge=1.0, zone="bouche"):
     """Partie du visage faite par LongCat. « visage » : des joues au menton, penchée comme la tête (les yeux restent ceux
     du clip) ; « bouche » : sous le nez jusqu'au menton."""
     x, y, nez, bas, lv, yx, yy = repere
-    if zone == "visage":
+    if zone in ("visage", "entier"):
         d = max(4.0, float(np.hypot(x - yx, y - yy)))  # des yeux à la bouche
         m = np.zeros((hauteur, largeur), np.uint8)
-        centre = (int(yx + (x - yx) * 1.05), int(yy + (y - yy) * 1.05))
+        # « entier » : du front au menton, yeux compris
+        milieu, demi_l, demi_h = (0.55, 0.56, 1.45) if zone == "entier" else (1.05, 0.50, 0.80)
+        centre = (int(yx + (x - yx) * milieu), int(yy + (y - yy) * milieu))
         angle = float(np.degrees(np.arctan2(y - yy, x - yx))) - 90
-        cv2.ellipse(m, centre, (max(2, int(0.50 * lv * marge)), max(2, int(0.80 * d * marge))), angle, 0, 360, 255, -1)
+        cv2.ellipse(m, centre, (max(2, int(demi_l * lv * marge)), max(2, int(demi_h * d * marge))), angle, 0, 360, 255, -1)
         return m
     haut = nez + 0.25 * (y - nez)
     bas = bas + 0.05 * lv
     m = np.zeros((hauteur, largeur), np.uint8)
     cv2.ellipse(m, (int(x), int((haut + bas) / 2)), (max(2, int(0.40 * lv * marge)), max(2, int((bas - haut) / 2 * marge))), 0, 0, 360, 255, -1)
     return m
+
+
+def teinte(fond, nouvelle, doux, zone):
+    """Écart de teinte entre la peau du clip et celle de LongCat, sur le bord de la zone. Seule la peau compte : un objet
+    tenu près du menton, les cheveux ou le décor donnaient leur couleur aux joues (boîte bleue, 22/12/2026).
+    Renvoie (écart ou None si trop peu de peau, moyenne simple pour le journal)."""
+    bord = (doux > 0.05) & (doux < 0.6)
+    if not bord.any():
+        return None, np.zeros(3)
+    a, b = fond[bord].astype(np.float32), nouvelle[bord].astype(np.float32)
+    peau = np.median(fond[zone > 0].astype(np.float32), axis=0)
+    ok = (np.abs(a - peau).max(1) < 60) & (np.abs(b - peau).max(1) < 60) & (np.abs(a - b).max(1) < 40)
+    if ok.sum() < 200:
+        return None, (a - b).mean(0)
+    return np.clip(np.median(a[ok] - b[ok], axis=0), -12, 12), (a - b).mean(0)
 
 
 class SurSource:
@@ -137,6 +154,7 @@ class SurSource:
         h, l = calculees.shape[1:3]
         s, dx, dy = self.geometrie(h, l)
         gl, gh, n, ecart = round(l / s), round(h / s), len(self.images), None
+        pire = (-1.0, 0, [], [])
         x0, y0 = round(dx / s), round(dy / s)
         for i, g in enumerate(agrandir(calculees, gl, gh)):
             fond = self.images[min(i, n - 1)]
@@ -151,12 +169,13 @@ class SurSource:
             m = masque(self.reperes[i], self.h, self.l, 1.0, self.zone)
             flou = max(3, int(self.reperes[i][4] * 0.06)) * 2 + 1
             doux = cv2.GaussianBlur(m, (flou, flou), 0).astype(np.float32) / 255
-            # Même teinte de peau : écart mesuré sur le bord de la bouche, lissé d'une image à l'autre
-            bord = (doux > 0.05) & (doux < 0.6)
-            e = (fond[bord].astype(np.float32).mean(0) - nouvelle[bord].astype(np.float32).mean(0)) if bord.any() else np.zeros(3)
-            ecart = e if ecart is None else 0.8 * ecart + 0.2 * e
+            # Même teinte de peau : écart mesuré sur le bord de la zone, lissé d'une image à l'autre
+            e, naif = teinte(fond, nouvelle, doux, m)
+            ecart = (e if e is not None else np.zeros(3)) if ecart is None else ecart if e is None else 0.8 * ecart + 0.2 * e
+            pire = max(pire, (float(np.abs(ecart).max()), i, ecart.round(1).tolist(), naif.round(1).tolist()))
             nouvelle = np.clip(nouvelle.astype(np.float32) + ecart, 0, 255)
             if n < len(calculees) and i >= n - RAMPE:  # la voix continue après le clip : passage progressif
                 doux = np.maximum(doux, (i - (n - RAMPE) + 1) / (RAMPE + 1))
             d = doux[..., None]
             yield (d * nouvelle + (1 - d) * fond).round().astype(np.uint8)
+        print(f"Teinte de peau : correction la plus forte {pire[2]} à l'image {pire[1]} (moyenne simple : {pire[3]})", flush=True)
