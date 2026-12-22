@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { gestesEcrits } from "@/lib/gestes";
-import { CONSIGNE_OBJETS, lireObjets, motsMalgaches, nommer } from "@/lib/objets-photo";
+import { type Boite, CONSIGNE_OBJETS, lireObjets, motsMalgaches, nommer } from "@/lib/objets-photo";
 import { decouperPrises, promptPrise } from "@/lib/prises-objets";
 import { LIEN_TRAVAIL_S } from "@/lib/reprise";
 import { annulerJob, lancerPhotoRunPod, lancerPriseObjets, lireStatut } from "@/lib/runpod";
@@ -20,7 +20,7 @@ type Etat = {
   photoUrl?: string;
   ratees?: number;
   scene?: string;
-  cibles?: { nom: string; rang: number }[];
+  cibles?: { nom: string; rang: number; boite: Boite }[];
   images?: Record<string, { vide: Travail; tient: Travail }>;
   clips?: (Travail & { fin: string })[];
 };
@@ -108,18 +108,19 @@ export async function avancerObjets(
         return "attendre";
       }
       const lu = r === "attendre" ? null : lireObjets(r);
-      if (!lu && r !== "attendre" && (s.ratees ?? 0) < 1) {
+      const sansBoite = lu?.cibles.some((c) => c.prendre && !c.boite);
+      if ((!lu || sansBoite) && r !== "attendre" && (s.ratees ?? 0) < 1) {
         // Réponse illisible : une seconde lecture (lien neuf, donc demande neuve)
         await ecrire({ ...s, ratees: 1, photoUrl: await lien(p.photo) });
         return "attendre";
       }
-      const cibles = (lu?.cibles ?? []).filter((c) => c.prendre).filter((c, i, l) => l[i - 1]?.rang !== c.rang);
+      const cibles = (lu?.cibles ?? []).filter((c) => c.prendre && c.boite).filter((c, i, l) => l[i - 1]?.rang !== c.rang);
       if (!lu || !cibles.length) {
         await ecrire({ ...s, etape: "aucun" });
         return null;
       }
       s.scene = lu.scene;
-      s.cibles = cibles.map((c) => ({ nom: nommer(c, lu.objets.length), rang: c.rang }));
+      s.cibles = cibles.map((c) => ({ nom: nommer(c, lu.objets.length), rang: c.rang, boite: c.boite! }));
       s.images = {};
       for (const c of s.cibles)
         s.images[c.rang] ??= { vide: { chemin: `${dossier}-vide${c.rang}.jpg` }, tient: { chemin: `${dossier}-tient${c.rang}.jpg` } };
@@ -127,18 +128,18 @@ export async function avancerObjets(
     }
 
     if (s.etape === "images") {
-      const image = async (t: Travail, prompt: string, refs: string[]) => {
-        t.job = await lancerPhotoRunPod({ prompt, referenceUrls: refs, format: p.format, seed: p.seed, imagePath: t.chemin, uploadUrl: await depot(t.chemin), serveur: SERVEURS_LOCAUX.photo });
+      const image = async (t: Travail, prompt: string, refs: string[], coupes?: (Boite | null)[]) => {
+        t.job = await lancerPhotoRunPod({ prompt, referenceUrls: refs, coupes, format: p.format, seed: p.seed, imagePath: t.chemin, uploadUrl: await depot(t.chemin), serveur: SERVEURS_LOCAUX.photo });
       };
       const photo = await lien(p.photo);
       let finies = true;
       for (const [rang, im] of Object.entries(s.images!)) {
-        const nom = s.cibles!.find((c) => String(c.rang) === rang)!.nom;
+        const { nom, boite } = s.cibles!.find((c) => String(c.rang) === rang)!;
         if (!im.vide.job) await image(im.vide, `Remove ${nom}. Where it stood there is only the bare surface and an empty gap. Do not move or change anything else: all the other objects keep their exact places, the person, the hands, the place and the framing stay identical.`, [photo]);
         const vide = await suivre(im.vide, "photo", SERVEURS_LOCAUX.photo);
         if (typeof vide === "string") throw new Error(vide);
         if (vide && !im.tient.job)
-          await image(im.tient, `In the first image, the person now holds in one hand ${nom} taken from the second image, raised at chest height beside the shoulder, below the chin, its front facing the camera, fingers around its sides, the same real size and the same label as in the second image. The face stays fully visible. The other arm is relaxed. Everything standing in the first image stays exactly where it is, with the empty gap; nothing else is added. Same person, face, hair, clothes, place, framing and light as the first image.`, [await lien(im.vide.chemin), photo]);
+          await image(im.tient, `In the first image, the person now holds in the right hand the object shown in the second image, raised at chest height in front of the shoulder, below the chin, front label facing the camera, fingers around its sides, small like the objects standing in the first image. The face stays fully visible. The other arm hangs relaxed. The objects of the first image stay exactly where they are, with the empty gap; nothing is added next to them. Same person, face, hair, clothes, place, framing and light.`, [await lien(im.vide.chemin), photo], [null, boite]);
         const tient = im.tient.job ? await suivre(im.tient, "photo", SERVEURS_LOCAUX.photo) : false;
         if (typeof tient === "string") throw new Error(tient);
         finies &&= tient;

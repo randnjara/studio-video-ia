@@ -475,9 +475,12 @@ export async function lancerPhotoRunPod(p: {
   imagePath: string;
   uploadUrl: string;
   serveur?: string;
+  // Par référence : la partie à regarder [x0, y0, x1, y1], de 0 à 1000 (un seul objet de la photo)
+  coupes?: (number[] | null)[];
 }): Promise<string> {
   const input = {
     mode: "image",
+    ...(p.coupes ? { coupes: p.coupes } : {}),
     prompt: p.prompt,
     reference_urls: p.referenceUrls,
     format: p.format,

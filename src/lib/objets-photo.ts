@@ -2,7 +2,9 @@
 // L'IA du PC lit la photo (couleurs, textes, ordre de gauche à droite) ; ici : consigne, mots malgaches, réponse vérifiée.
 
 export type ObjetPhoto = { rang: number; couleur: string; texte: string; forme: string };
-export type Cible = ObjetPhoto & { demande: string; prendre: boolean };
+// « boite » : place de l'objet dans la photo, de 0 à 1000 (absente si la réponse n'en donne pas une bonne)
+export type Boite = [number, number, number, number];
+export type Cible = ObjetPhoto & { demande: string; prendre: boolean; boite?: Boite };
 
 // L'IA comprend mal le malgache : les mots qui désignent un objet sont donnés aussi en anglais
 const MALGACHE: [RegExp, string][] = [
@@ -53,12 +55,19 @@ export const motsMalgaches = (texte: string) => MALGACHE.reduce((t, [m, en]) => 
 
 export const CONSIGNE_OBJETS = `You look at one photo and a request. The request can be in ANY language (some words are translated in brackets): first understand its colours, ordinal numbers and names in English. It says what with objects of the photo.
 1. "objets": list EVERY product or item standing within reach of the person, strictly from the LEFT of the image to the RIGHT. Never list plants, pots, furniture, shelves, decoration, clothes, jewellery or anything in the background. For each: "rang" (1 = leftmost), "couleur" (precise main colour in English: red, dark red, burgundy, light blue, navy, turquoise, beige, gold...), "texte" (the letters or numbers really readable on it, "" if none), "forme" (one English word: box, bottle...).
-2. "cibles": only the objects the person must take, hold, show or point at, in the order of the request. For each: "demande" (the words of the request that name it) "rang" (the rang of the matching object, 0 if none matches) and "prendre" (true if the person must take, pick up, lift, hold or present it in the hand; false if they only point at it, look at it or talk about it). Match by readable text first, then colour, then position. A position counts from the left unless the request says from the right. "last" is the rightmost. A position given with a colour counts only the objects of that colour ("the second red one" = the second among the red ones). When several objects share a colour, the text or the position given in the request decides.
+2. "cibles": only the objects the person must take, hold, show or point at, in the order of the request. For each: "demande" (the words of the request that name it) "rang" (the rang of the matching object, 0 if none matches) and "prendre" (true if the person must take, pick up, lift, hold or present it in the hand; false if they only point at it, look at it or talk about it) and "boite": the tight bounding box of that object alone in the image, [x0, y0, x1, y1], from 0 to 1000 (0,0 = top left). Match by readable text first, then colour, then position. A position counts from the left unless the request says from the right. "last" is the rightmost. A position given with a colour counts only the objects of that colour ("the second red one" = the second among the red ones). When several objects share a colour, the text or the position given in the request decides.
 Colours and words in the request do not have to be exact: choose the object that matches best.
 3. "scene": one short English sentence: who the person is (apparent age, clothes with colours) and what they stand or sit behind or beside. No product names.
 Reply with ONE JSON object only: {"objets": [...], "cibles": [...], "scene": "..."}`;
 
 const net = (v: unknown, max: number) => String(v ?? "").replace(/[\r\n"{}<>]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+
+export function lireBoite(v: unknown): Boite | null {
+  if (!Array.isArray(v) || v.length !== 4) return null;
+  const b = v.map((n) => Math.round(Number(n)));
+  if (b.some((n) => !Number.isFinite(n) || n < 0 || n > 1000) || b[2] - b[0] < 5 || b[3] - b[1] < 5) return null;
+  return b as Boite;
+}
 
 export function lireObjets(reponse: string | null): { objets: ObjetPhoto[]; cibles: Cible[]; scene: string } | null {
   if (!reponse) return null;
@@ -77,7 +86,7 @@ export function lireObjets(reponse: string | null): { objets: ObjetPhoto[]; cibl
   const cibles = (Array.isArray(j?.cibles) ? j.cibles : []).slice(0, 12).flatMap((c): Cible[] => {
     const x = (c ?? {}) as Record<string, unknown>;
     const o = objets[Math.round(Number(x.rang)) - 1];
-    return o ? [{ ...o, demande: net(x.demande, 80), prendre: x.prendre !== false }] : [];
+    return o ? [{ ...o, demande: net(x.demande, 80), prendre: x.prendre !== false, ...(lireBoite(x.boite) ? { boite: lireBoite(x.boite)! } : {}) }] : [];
   });
   return { objets, cibles, scene: net(j?.scene, 240) };
 }
