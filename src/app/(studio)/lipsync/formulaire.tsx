@@ -233,7 +233,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
             {mode !== "texte" && ecoute ? <audio controls src={ecoute} className="w-full" /> : null}
             <input
               className="border-t border-ligne bg-transparent pt-2 text-sm outline-none placeholder:text-encre/45"
-              placeholder="Qui parle et ses gestes (facultatif) : ex. une femme prend la boîte bleue, la montre, puis prend la troisième. La voix suit la langue du texte."
+              placeholder="Qui parle et ses gestes (facultatif) : ex. une femme montre la casserole puis sourit. La voix suit la langue du texte."
               aria-label="Gestes"
               maxLength={1000}
               value={gestes}
