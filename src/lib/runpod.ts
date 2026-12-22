@@ -361,6 +361,8 @@ export async function lancerGeneration(p: {
   resolution?: Resolution;
   // Durée choisie plus longue que la voix : la voix est complétée par du silence, le clip source garde toute sa durée
   garderDureeSource?: boolean;
+  // Lip-sync LongCat : clips déjà faits où la personne prend les objets demandés ; LongCat n'y pose que la bouche
+  clipsObjets?: string[];
   serveur?: string;
 }): Promise<string> {
   const lipsyncHaut = p.moteur === "lipsync" && p.resolution !== undefined && p.resolution !== "480p";
@@ -372,6 +374,7 @@ export async function lancerGeneration(p: {
           image_url: p.imageUrl,
           audio_url: p.audioUrl,
           ...(p.sourceVideoUrl ? { source_video_url: p.sourceVideoUrl } : {}),
+          ...(p.clipsObjets?.length ? { source_video_urls: p.clipsObjets } : {}),
           ...(p.visage ? { visage: p.visage } : {}),
           ...(p.departUrl ? { depart_url: p.departUrl } : {}),
           ...(p.avecSon ? { avec_son: true, garder_duree_source: true } : {}),
@@ -442,6 +445,21 @@ export async function lancerGeneration(p: {
           : POLICE_VIDEO_LOCAL
         : POLICE_VIDEO;
   const data = await appel(p.moteur, "/run", { method: "POST", body: JSON.stringify({ input, policy }) }, p.serveur);
+  return String(data.id);
+}
+
+// Lip-sync : clip muet où la personne prend les objets demandés (voir objets-lipsync.ts). « moments » : l'image à voir à
+// une seconde précise (l'objet dans la main). Sans finition : elle est faite une seule fois, après la bouche.
+export async function lancerPriseObjets(p: {
+  prompt: string; imageUrl: string; moments: { url: string; seconde: number }[]; format: string; duree: number; seed: number;
+  videoPath: string; uploadUrl: string; fin: { chemin: string; uploadUrl: string }; serveur: string;
+}): Promise<string> {
+  const input = {
+    prompt: p.prompt, image_url: p.imageUrl, images_cles: p.moments.map((m) => ({ ...m, force: 0.45 })), resolution: "1080p",
+    format: p.format, duration: p.duree, seed: p.seed, video_path: p.videoPath, upload_url: p.uploadUrl,
+    last_frame_path: p.fin.chemin, last_frame_upload_url: p.fin.uploadUrl, sans_finition: true,
+  };
+  const data = await appel("ltx-720", "/run", { method: "POST", body: JSON.stringify({ input, policy: POLICE_VIDEO_LOCAL }) }, p.serveur);
   return String(data.id);
 }
 

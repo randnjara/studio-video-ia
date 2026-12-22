@@ -2,7 +2,7 @@
 // L'IA du PC lit la photo (couleurs, textes, ordre de gauche à droite) ; ici : consigne, mots malgaches, réponse vérifiée.
 
 export type ObjetPhoto = { rang: number; couleur: string; texte: string; forme: string };
-export type Cible = ObjetPhoto & { demande: string };
+export type Cible = ObjetPhoto & { demande: string; prendre: boolean };
 
 // L'IA comprend mal le malgache : les mots qui désignent un objet sont donnés aussi en anglais
 const MALGACHE: [RegExp, string][] = [
@@ -52,16 +52,17 @@ export const motsMalgaches = (texte: string) => MALGACHE.reduce((t, [m, en]) => 
 
 export const CONSIGNE_OBJETS = `You look at one photo and a request. The request can be in ANY language (some words are translated in brackets): first understand its colours, ordinal numbers and names in English. It says what with objects of the photo.
 1. "objets": list EVERY product or item standing within reach of the person, strictly from the LEFT of the image to the RIGHT. Never list plants, pots, furniture, shelves, decoration, clothes, jewellery or anything in the background. For each: "rang" (1 = leftmost), "couleur" (precise main colour in English: red, dark red, burgundy, light blue, navy, turquoise, beige, gold...), "texte" (the letters or numbers really readable on it, "" if none), "forme" (one English word: box, bottle...).
-2. "cibles": only the objects the person must take, hold, show or point at, in the order of the request. For each: "demande" (the words of the request that name it) and "rang" (the rang of the matching object, 0 if none matches). Match by readable text first, then colour, then position. A position counts from the left unless the request says from the right. "last" is the rightmost. A position given with a colour counts only the objects of that colour ("the second red one" = the second among the red ones). When several objects share a colour, the text or the position given in the request decides.
+2. "cibles": only the objects the person must take, hold, show or point at, in the order of the request. For each: "demande" (the words of the request that name it) "rang" (the rang of the matching object, 0 if none matches) and "prendre" (true if the person must take, pick up, lift, hold or present it in the hand; false if they only point at it, look at it or talk about it). Match by readable text first, then colour, then position. A position counts from the left unless the request says from the right. "last" is the rightmost. A position given with a colour counts only the objects of that colour ("the second red one" = the second among the red ones). When several objects share a colour, the text or the position given in the request decides.
 Colours and words in the request do not have to be exact: choose the object that matches best.
-Reply with ONE JSON object only: {"objets": [...], "cibles": [...]}`;
+3. "scene": one short English sentence: who the person is (apparent age, clothes with colours) and what they stand or sit behind or beside. No product names.
+Reply with ONE JSON object only: {"objets": [...], "cibles": [...], "scene": "..."}`;
 
 const net = (v: unknown, max: number) => String(v ?? "").replace(/[\r\n"{}<>]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
-export function lireObjets(reponse: string | null): { objets: ObjetPhoto[]; cibles: Cible[] } | null {
+export function lireObjets(reponse: string | null): { objets: ObjetPhoto[]; cibles: Cible[]; scene: string } | null {
   if (!reponse) return null;
   const t = reponse.replace(/<think>[\s\S]*?<\/think>/g, "");
-  let j: { objets?: unknown; cibles?: unknown } | null = null;
+  let j: { objets?: unknown; cibles?: unknown; scene?: unknown } | null = null;
   try {
     j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
   } catch {
@@ -75,9 +76,9 @@ export function lireObjets(reponse: string | null): { objets: ObjetPhoto[]; cibl
   const cibles = (Array.isArray(j?.cibles) ? j.cibles : []).slice(0, 12).flatMap((c): Cible[] => {
     const x = (c ?? {}) as Record<string, unknown>;
     const o = objets[Math.round(Number(x.rang)) - 1];
-    return o ? [{ ...o, demande: net(x.demande, 80) }] : [];
+    return o ? [{ ...o, demande: net(x.demande, 80), prendre: x.prendre !== false }] : [];
   });
-  return { objets, cibles };
+  return { objets, cibles, scene: net(j?.scene, 240) };
 }
 
 const RANG = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
