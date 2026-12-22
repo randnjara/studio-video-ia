@@ -31,6 +31,17 @@ export async function lancerLipsync(projectId: string, p: { photo: string; geste
     if (!Number.isFinite(duree) || duree < 0.5) return { erreur: "La voix est trop courte ou illisible." };
   }
 
+  // Même envoi rejoué après un refus du site (voir renvoi-site.ts) : déjà parti, rien à refaire ; coupé au milieu, on repart
+  const { data: dejaLa } = await supabase
+    .from("scenes")
+    .select("id, takes!takes_scene_id_fkey(id)")
+    .eq("project_id", projectId)
+    .eq("position", 1)
+    .eq("image_path", p.photo)
+    .maybeSingle();
+  if (dejaLa && (dejaLa.takes as unknown[]).length) return { ok: true as const };
+  if (dejaLa) await supabase.from("scenes").delete().eq("id", dejaLa.id);
+
   const { data: plan, error } = await supabase
     .from("scenes")
     .insert({
