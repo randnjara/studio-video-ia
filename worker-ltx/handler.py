@@ -328,6 +328,13 @@ def generer(entree):
             except Exception as e:
                 print(f"Photo d'origine non rappelée : {e}", flush=True)
         photo.save(depart, quality=95)
+        # Images clés : ce que l'on doit voir à un moment précis (« images_cles » : [{url, seconde, force}])
+        cles = []
+        for k, cle in enumerate((entree.get("images_cles") or [])[:12]):
+            chemin = os.path.join(dossier, f"cle{k}.jpg")
+            ImageOps.fit(telecharger_image(cle["url"]), (largeur, hauteur), Image.LANCZOS).save(chemin, quality=95)
+            position = max(1, min(n - 1, round(float(cle["seconde"]) * vitesse * IMAGES_PAR_SECONDE)))
+            cles += ["--image", chemin, str(position), str(max(0.0, min(1.0, float(cle.get("force", 1))))), "guide"]
         forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
         essais = len(forces) if combat else 2  # plan calme : deux essais, comme avant
         gardes = []
@@ -341,7 +348,7 @@ def generer(entree):
                 "--gemma-root", GEMMA,
                 "--spatial-upsampler-path", AGRANDISSEUR,
                 "--quantization", "fp8-cast",
-                "--image", depart, "0", "1.0", *rappelee,
+                "--image", depart, "0", "1.0", *rappelee, *cles,
                 "--height", str(hauteur), "--width", str(largeur),
                 "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
                 "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
