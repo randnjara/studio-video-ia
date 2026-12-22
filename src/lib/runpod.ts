@@ -455,7 +455,7 @@ export async function lancerPriseObjets(p: {
   videoPath: string; uploadUrl: string; fin: { chemin: string; uploadUrl: string }; serveur: string;
 }): Promise<string> {
   const input = {
-    prompt: p.prompt, image_url: p.imageUrl, images_cles: p.moments.map((m) => ({ ...m, force: 0.45 })), resolution: "1080p",
+    prompt: p.prompt, image_url: p.imageUrl, images_cles: p.moments, resolution: "1080p",
     format: p.format, duration: p.duree, seed: p.seed, video_path: p.videoPath, upload_url: p.uploadUrl,
     last_frame_path: p.fin.chemin, last_frame_upload_url: p.fin.uploadUrl, sans_finition: true,
   };

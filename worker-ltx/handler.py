@@ -300,6 +300,33 @@ def saut_au_depart(video):
         return False
 
 
+# Prise d'un objet : force des images clés à chaque essai. Plus fort, l'image arrive d'un coup (l'objet saute dans la
+# main) ; plus faible, le geste est plus libre (essais du 22/12/2026).
+FORCES_CLES = [0.35, 0.28, 0.42, 0.3]
+SAUT_MAX = 10.0
+
+
+def plus_grand_saut(video):
+    """Écart moyen (0 à 255) de la plus brusque coupure du clip : une image très différente de la précédente, alors que
+    ses voisines ne bougent pas autant. Un geste rapide reste sous 7, un objet qui apparaît d'un coup dépasse 14."""
+    import numpy as np
+
+    avant, ecarts = None, []
+    with av.open(video) as c:
+        for image in c.decode(video=0):
+            k = 480 / max(image.width, image.height)
+            petite = image.reformat(width=round(image.width * k), height=round(image.height * k), format="rgb24").to_ndarray().astype(np.int16)
+            if avant is not None:
+                ecarts.append(float(np.abs(petite - avant).mean()))
+            avant = petite
+    pire = 0.0
+    for i, e in enumerate(ecarts):
+        voisins = ecarts[max(0, i - 1) : i] + ecarts[i + 1 : i + 2]
+        if e > 1.8 * max(voisins, default=0):
+            pire = max(pire, e)
+    return pire
+
+
 def generer(entree):
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
@@ -333,12 +360,14 @@ def generer(entree):
         for k, cle in enumerate((entree.get("images_cles") or [])[:12]):
             chemin = os.path.join(dossier, f"cle{k}.jpg")
             ImageOps.fit(telecharger_image(cle["url"]), (largeur, hauteur), Image.LANCZOS).save(chemin, quality=95)
-            position = max(1, min(n - 1, round(float(cle["seconde"]) * vitesse * IMAGES_PAR_SECONDE)))
-            cles += ["--image", chemin, str(position), str(max(0.0, min(1.0, float(cle.get("force", 1))))), "guide"]
+            cles.append((chemin, max(1, min(n - 1, round(float(cle["seconde"]) * vitesse * IMAGES_PAR_SECONDE))), cle.get("force")))
         forces = [float(entree["rappel_force"])] * 3 if entree.get("rappel_force") is not None else RAPPELS
         essais = len(forces) if combat else 2  # plan calme : deux essais, comme avant
+        if cles:
+            forces, essais = [0.0] * len(FORCES_CLES), len(FORCES_CLES)
         gardes = []
         for essai, force in enumerate(forces[:essais]):
+            posees = [x for c, p, f in cles for x in ("--image", c, str(p), str(FORCES_CLES[essai] if f is None else f), "guide")]
             # Image posée avant le plan : LTX la regarde tout du long sans l'afficher
             rappelee = ["--image", rappel, str(int(entree.get("rappel_position", RAPPEL_POSITION))), str(force), "guide"] if rappel and force > 0 else []
             sortie = os.path.join(dossier, f"clip{essai}.mp4")
@@ -348,7 +377,7 @@ def generer(entree):
                 "--gemma-root", GEMMA,
                 "--spatial-upsampler-path", AGRANDISSEUR,
                 "--quantization", "fp8-cast",
-                "--image", depart, "0", "1.0", *rappelee, *cles,
+                "--image", depart, "0", "1.0", *rappelee, *posees,
                 "--height", str(hauteur), "--width", str(largeur),
                 "--num-frames", str(n), "--frame-rate", str(IMAGES_PAR_SECONDE),
                 "--seed", str((int(entree.get("seed", 0)) + essai * 7919) % 2**31),
@@ -373,6 +402,15 @@ def generer(entree):
                 return {"error": f"LTX-2.3 a échoué (code {p.returncode}) : {fin}"}
             if vitesse > 1:
                 sortie = accelerer(sortie, vitesse, dossier, combat, str(entree["prompt"]), int(entree.get("seed", 0)) + essai, not entree.get("voix_url"))
+            if cles:
+                saut = plus_grand_saut(sortie)
+                print(f"Prise d'objet, essai {essai + 1} (force {FORCES_CLES[essai]}) : plus grand saut {saut:.1f}", flush=True)
+                gardes.append((0, -saut, sortie))
+                if saut <= SAUT_MAX:
+                    break
+                if essai + 1 < essais:
+                    signaler("calcul", None, "geste trop brusque : refait tout seul", forcer=True)
+                continue
             immobile, score = clip_fige(sortie, combat, vitesse)
             manque = False
             # Une voix est posée sur toute la durée : le clip n'est pas raccourci
