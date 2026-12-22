@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { GESTES_AUTO } from "@/lib/gestes";
 import { journaliser } from "@/lib/journal";
 import { arreterEssais, demanderParoles, marquerEnProduction } from "@/lib/production";
 import { moteursDisponibles } from "@/lib/runpod";
@@ -11,8 +12,6 @@ import { lancerCreation } from "@/lib/voix-serveur";
 // enregistrement au micro) = une vidéo où la personne dit cette voix. Gestes : ceux demandés, sinon le moteur les choisit.
 // Rangée dans un petit projet (catégorie « clip ») comme la création rapide, pour la retrouver, la prolonger ou la monter.
 
-// Sans consigne : la personne parle face caméra et ses gestes accompagnent naturellement les mots (voir PAROLE)
-const GESTES_AUTO = "The person talks to the camera, natural expressive gestures that follow the meaning of the words";
 
 type VoixLipsync =
   | { mode: "texte"; texte: string; voixId: string }
