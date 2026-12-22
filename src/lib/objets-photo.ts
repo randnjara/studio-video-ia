@@ -43,8 +43,9 @@ const MALGACHE: [RegExp, string][] = [
   [/\b(maitso)\b(?! (?:manga|tanora|maivana|antitra|matroka))/gi, "green"],
   [/\b(fotsy)\b/gi, "white"],
   [/\b(mainty)\b/gi, "black"],
-  [/\b(raiso|ndrao|mandray|alao|maka)\b/gi, "take"],
-  [/\b(asehoy|aseho|mampiseho|atoroy|manondro)\b/gi, "show"],
+  [/\b(raiso|ndrao|mandray|alao|maka|tazomy|mitazona|tano)\b/gi, "take"],
+  [/\b(asehoy|aseho|mampiseho)\b/gi, "show"],
+  [/\b(tondroy|atondroy|atoroy|manondro)\b/gi, "point at, not take"],
   [/\b(apetraho|mametraka|avereno|mamerina)\b/gi, "put back"],
   [/\b(avy eo|dia avy eo)\b/gi, "then"],
 ];
