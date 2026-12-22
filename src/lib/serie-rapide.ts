@@ -356,8 +356,8 @@ export async function creerSerie(
 }
 
 // Noms des références « lieu » et « produit » : cités dans la description, ils font partir leur photo avec elle
-const REF_LIEU = "decor";
-const REF_PRODUIT = "produit";
+export const REF_LIEU = "decor";
+export const REF_PRODUIT = "produit";
 
 // Image de départ faite avec les photos données : les personnes dans le lieu tel quel, le produit bien visible
 function imageDeDepart(lieu: boolean, produit: boolean) {
