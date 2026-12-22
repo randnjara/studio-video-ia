@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { modeLocal } from "@/lib/gpu-local";
 import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { GENRES } from "@/lib/libelles";
+import { deLAtelier } from "@/lib/interview-types";
 import { cleNom } from "@/lib/noms";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
 import { ANNULATIONS_PAR_APPEL, BUCKET, aSuivre } from "@/lib/production";
@@ -305,7 +306,7 @@ async function envoyerPhotos(
           cadrage: plan.cadrage ?? undefined,
           angle: plan.angle ?? undefined,
           lieu: plan.lieu ?? undefined,
-          intention: plan.intention ?? undefined,
+          intention: deLAtelier(plan.intention) ? undefined : (plan.intention ?? undefined),
           pose_debut: plan.pose_debut ?? undefined,
           a_eviter: prise.a_eviter ?? undefined,
           voulu: prise.voulu ?? undefined,
@@ -434,8 +435,9 @@ export async function suivrePhotos(
 // Prise unique : toutes les lignes suivantes du film prennent cette photo, comme photo de secours. Elles partent de la
 // dernière image de la ligne précédente ; la photo ne sert que si cette image manque.
 export async function propagerPhoto(supabase: SupabaseClient, sceneId: string, imagePath: string) {
-  const { data: plan } = await supabase.from("scenes").select("project_id, position").eq("id", sceneId).single();
-  if (!plan) return;
+  const { data: plan } = await supabase.from("scenes").select("project_id, position, intention").eq("id", sceneId).single();
+  // Atelier « Interview » : chaque caméra garde sa propre image
+  if (!plan || deLAtelier(plan.intention)) return;
   await supabase.from("scenes").update({ image_path: imagePath }).eq("project_id", plan.project_id).gt("position", plan.position);
 }
 

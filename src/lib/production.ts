@@ -9,6 +9,7 @@ import { type Reference, referencesCitees } from "@/lib/photos";
 import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
+import { COUPE, deLAtelier } from "@/lib/interview-types";
 import { GESTES_ECRITS, GESTES_LIBRES, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
@@ -216,6 +217,17 @@ export async function photoDeDepart(
       .maybeSingle();
     if (photo?.status === "en_cours") return "attendre";
     if (photo?.status === "terminee" && photo.image_path) return { chemin: photo.image_path, consigne };
+  }
+  // Atelier « Interview » : changement de caméra. La vidéo part de la photo de la personne, ou de l'image créée pour cette
+  // caméra (portée par une séquence, partagée par les autres) ; elle attend cette image.
+  const intention = (plan as { intention?: string | null }).intention ?? "";
+  if (intention.startsWith(COUPE)) {
+    const porteuse = intention.slice(COUPE.length + 1);
+    if (!porteuse) return seule;
+    const { data: photos } = await supabase.from("photos").select("status, image_path").eq("scene_id", porteuse).order("created_at", { ascending: false });
+    const prete = photos?.find((p) => p.status === "terminee" && p.image_path);
+    if (photos?.[0]?.status === "en_cours") return "attendre";
+    return prete ? { chemin: prete.image_path!, consigne } : "rate";
   }
   const { data: prec } = await supabase
     .from("scenes")
@@ -738,7 +750,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     const departLipsync = source && plan && !parle ? await departDuPlanPrecedent(supabase, plan as LignePlan) : null;
     if (departLipsync === "attendre") continue;
     if (depart === "rate") {
-      await echecEssai(supabase, essai, "Le clip précédent a échoué : celui-ci n'est pas parti, pour garder le raccord. Relancez le précédent, puis celui-ci.");
+      await echecEssai(supabase, essai, String(plan?.intention ?? "").startsWith(COUPE) ? "L'image de cette caméra n'a pas pu être créée : refaites l'image, puis cette vidéo." : "Le clip précédent a échoué : celui-ci n'est pas parti, pour garder le raccord. Relancez le précédent, puis celui-ci.");
       continue;
     }
     const { data: pris } = await supabase
@@ -762,7 +774,11 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       // Durée choisie dans « Plans » : le clip d'action la prend ; le lip-sync garde celle du clip qu'il double
       const dureeVoulue = dureeChoisie(controle);
       const dureeSon = son ? Math.max(0.5, Number(son.audio_fin_s) - Number(son.audio_debut_s)) || 0 : 0;
-      const dureeBrute = unePasse
+      // Atelier « Interview » : l'image muette dure la voix qui passe dessus, avec un peu de marge pour ne pas couper le dernier mot
+      const atelier = deLAtelier(plan.intention);
+      const dureeBrute = atelier && essai.moteur === "ltx-720" && dureeSon
+        ? dureeSon + 0.35
+        : unePasse
         ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0)
         : essai.moteur === "ltx-720" && dureeSon
         ? // Action parlée : le clip dure au moins toute la voix (10 s au plus)
@@ -819,13 +835,13 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
           essai.moteur === "ltx-720"
             ? // L'action seule (voir prompt-ltx.ts) ; avec voix, la personne crie pendant l'action
               promptLtx(cameraCalmeLtx(depart.consigne, Math.min(6, dureeBrute)), fiches(String(plan.image_description ?? ""))) +
-              (parle ? ` ${CRIS_ACTION}` : "")
+              (parle && !atelier ? ` ${CRIS_ACTION}` : "")
             : consigneVideo(
                 depart.consigne,
                 fiches(String(plan.image_description ?? "")),
                 essai.moteur === "lipsync",
                 parleAlImage(morceau, plan.voiceover_text),
-                duMenuLipsync(projet?.title) && gestesEcrits(depart.consigne),
+                atelier || (duMenuLipsync(projet?.title) && gestesEcrits(depart.consigne)),
               ),
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",
