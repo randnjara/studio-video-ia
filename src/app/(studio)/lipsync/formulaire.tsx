@@ -3,15 +3,14 @@
 import { ArrowUp, FileAudio, Loader2, Mic, Plus, Square, Type, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { dureeAudio, dureeEtCalcul, envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto } from "@/lib/envoi-photo";
-import { createClient } from "@/lib/supabase/client";
 import { genreDecrit, langueParlee, voixAuto } from "@/lib/voix-auto";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerLipsync } from "./actions";
 
 export type VoixLipsync = { id: string; nom: string; langue: string; genre: string };
 
-const AUDIO_MAX_MO = 200;
 type Mode = "texte" | "audio" | "micro";
 
 // Image de départ d'une vidéo : son image à 0,1 s (le moteur part d'une image ; la bouche et les gestes sont refaits)
@@ -37,16 +36,6 @@ async function imageDeLaVideo(f: File): Promise<File> {
     return new File([blob], "image-video.jpg", { type: "image/jpeg" });
   } finally {
     URL.revokeObjectURL(url);
-  }
-}
-
-// Durée exacte d'un audio (les enregistrements du micro n'annoncent pas leur durée au lecteur)
-async function dureeAudio(f: Blob): Promise<number> {
-  const ctx = new AudioContext();
-  try {
-    return (await ctx.decodeAudioData(await f.arrayBuffer())).duration;
-  } finally {
-    void ctx.close();
   }
 }
 
@@ -129,10 +118,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
     try {
       let duree = 0;
       if (mode !== "texte" && audio) {
-        if (audio.size > AUDIO_MAX_MO * 1024 * 1024) throw new Error(`Audio trop lourd (${AUDIO_MAX_MO} Mo au plus).`);
-        duree = await dureeAudio(audio).catch(() => {
-          throw new Error("Audio illisible : essayez un fichier MP3 ou WAV.");
-        });
+        duree = await lireDureeVoix(audio);
         setDureeVoix(duree);
       }
       setEtape("Création…");
@@ -145,11 +131,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
       if (mode === "texte") voixChoisie = { mode: "texte", texte, voixId };
       else {
         setEtape("Envoi de la voix…");
-        const ext = (audio!.name.split(".").pop() || "mp3").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp3";
-        const chemin = `${projet.id}/voix/${crypto.randomUUID()}.${ext}`;
-        const { error } = await createClient().storage.from("medias").upload(chemin, audio!, { contentType: audio!.type || "audio/mpeg" });
-        if (error) throw new Error(`Envoi de la voix impossible : ${error.message}`);
-        voixChoisie = { mode: "audio", chemin, duree, nom: audio!.name };
+        voixChoisie = { mode: "audio", chemin: await envoyerVoix(projet.id, audio!), duree, nom: audio!.name };
       }
       setEtape("Lancement de la vidéo…");
       const r = await lancerLipsync(projet.id, { photo, gestes, voix: voixChoisie });
@@ -265,9 +247,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
           <span className="text-ligne">|</span>
           {mode === "texte" ? null : (
             <span className="text-encre/85">
-              {dureeVoix
-                ? `${Math.floor(dureeVoix / 60) ? `${Math.floor(dureeVoix / 60)} min ` : ""}${Math.round(dureeVoix % 60)} s · ≈ ${Math.max(2, Math.round(dureeVoix * 0.9))} min de calcul`
-                : "Durée de la voix"}
+              {dureeVoix ? dureeEtCalcul(dureeVoix) : "Durée de la voix"}
             </span>
           )}
           {mode === "texte" ? null : <span className="text-sourdine">·</span>}
