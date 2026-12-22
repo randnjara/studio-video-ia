@@ -12,14 +12,14 @@ type Echec = { erreur: string };
 
 export async function demanderImageProduit(
   projectId: string,
-  p: { photo: string; produit: string; lieu?: string; geste: GesteProduit; nom: string },
+  p: { photo: string; produit: string; lieu?: string; geste: GesteProduit },
 ): Promise<{ sceneId: string } | Echec> {
   const { supabase, profile } = await requireProfile();
   const bon = (x?: string) => Boolean(x?.startsWith(`${projectId}/photos/`) && !x.includes(".."));
   if (!bon(p.photo) || !bon(p.produit) || (p.lieu && !bon(p.lieu))) return { erreur: "Photo invalide." };
   const geste = estGeste(p.geste) ? p.geste : "auto";
   const { data: lien } = await supabase.storage.from("medias").createSignedUrl(p.produit, 15 * 60);
-  const regard = lien?.signedUrl ? await texteLocal(CONSIGNE_REGARD, demandeRegard(geste, String(p.nom ?? "")), process.env, lien.signedUrl) : null;
+  const regard = lien?.signedUrl ? await texteLocal(CONSIGNE_REGARD, demandeRegard(geste), process.env, lien.signedUrl) : null;
   const vue = lireRegard(regard, geste);
   const { data: refs, error } = await supabase
     .from("film_refs")
