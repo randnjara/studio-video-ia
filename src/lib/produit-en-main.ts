@@ -146,7 +146,11 @@ export function actionProduit(gestes: GesteProduit[], nombre = 1) {
           : "La personne tient déjà le produit sur la première image."
         : ACTION_PRODUIT[premier];
   const puis = suite.filter((g): g is PriseProduit => g !== "auto").map((g) => ENSUITE[g]);
-  return puis.length ? `${debut} Ensuite, dans cet ordre et sans à-coup : ${puis.join(" ; puis ")}. C'est toujours le même produit, jusqu'à la fin.` : debut;
+  if (!puis.length) return debut;
+  const enchaine = puis.join(" ; puis ");
+  return nombre > 1
+    ? `${debut} Pour chaque produit, dans cet ordre et sans à-coup : ${enchaine}.`
+    : `${debut} Ensuite, dans cet ordre et sans à-coup : ${enchaine}. C'est toujours le même produit, jusqu'à la fin.`;
 }
 
 export const actionLieux = (lieux: number) =>
