@@ -9,6 +9,7 @@ import { type Reference, referencesCitees } from "@/lib/photos";
 import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
+import { GESTES_ECRITS, GESTES_LIBRES, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
 import { MOTEURS, type Moteur, type Resolution, annulerJob, estMoteur, estResolution, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
@@ -92,12 +93,13 @@ const resolutionDe = (moteur: Moteur) =>
 // Lip-sync : la bouche suit la voix off, la consigne du tableau ne décrit que gestes, regard et caméra
 // Montage du 2 décembre : personnage figé, mains posées presque tout le film. On demande donc le langage du corps d'une
 // vraie conversation (mains, tête, épaules), en plus du geste principal du tableau.
-const CORPS_PARLE =
-  "Natural conversational body language like a real person explaining something: the hands move to accompany the words (open palms, hand on the chest, explaining gestures at chest height, then back to rest), the head nods and moves gently with the rhythm of the speech, shoulders and torso alive, eyebrows and eyes expressive.";
+const CORPS_PARLE = GESTES_LIBRES;
 // Visage tourné vers la caméra (face ou 3/4) : de profil, la bouche refaite d'après la voix se voit à peine
 const VISAGE_PARLE =
   "The person who speaks keeps the face towards the camera, front or three-quarter, never in profile, the mouth clearly visible; anyone listening keeps the mouth closed and reacts with the face.";
 const PAROLE = `The person speaks, the mouth clearly articulates every syllable of the voice, expressive face. ${VISAGE_PARLE} ${CORPS_PARLE}`;
+// Menu « Lip-sync » avec des gestes écrits : ces gestes seuls (voir gestes.ts)
+const PAROLE_GESTES_ECRITS = PAROLE.replace(CORPS_PARLE, GESTES_ECRITS);
 
 // Autres moteurs, sur un plan qui a son morceau de voix off : ils n'entendent pas la voix, la bouche est donc animée
 // par le texte (elle parle pendant tout le plan, calé sur la réplique audio ; pas mot à mot comme le lip-sync)
@@ -134,8 +136,8 @@ export function cameraCalmeLtx(texte: string, duree = 6): string {
 const CRIS_ACTION =
   "The characters shout their lines angrily during the action, mouths opening wide on each shout. Sound: impacts, quick footsteps, effort breaths, natural ambience, no music.";
 
-const consigneVideo = (consigne: string, fiches: string, lipsync = false, parle = false) =>
-  [`${consigne.trim().replace(/[.\s]+$/, "")}.`, lipsync ? PAROLE : parle ? PAROLE_TEXTE : "", fiches, STABILITE]
+const consigneVideo = (consigne: string, fiches: string, lipsync = false, parle = false, gestesSeuls = false) =>
+  [`${consigne.trim().replace(/[.\s]+$/, "")}.`, lipsync ? (gestesSeuls ? PAROLE_GESTES_ECRITS : PAROLE) : parle ? PAROLE_TEXTE : "", fiches, STABILITE]
     .filter(Boolean)
     .join(" ");
 
@@ -652,7 +654,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
   const avecVoix = enAttente.filter((e) => e.moteur === "lipsync" || e.moteur === "ltx-720").map((e) => e.id);
   const scenesIds = [...new Set(enAttente.map((e) => e.scene_id))];
   const [{ data: projet }, { data: scenes }, fiches, { data: sons }, morceaux, { data: choix }] = await Promise.all([
-    supabase.from("projects").select("aspect_ratio").eq("id", projectId).single(),
+    supabase.from("projects").select("aspect_ratio, title").eq("id", projectId).single(),
     supabase
       .from("scenes")
       // Toutes les colonnes : le cadrage et le plan continu sont lus si la migration 0016 est passée
@@ -823,6 +825,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
                 fiches(String(plan.image_description ?? "")),
                 essai.moteur === "lipsync",
                 parleAlImage(morceau, plan.voiceover_text),
+                duMenuLipsync(projet?.title) && gestesEcrits(depart.consigne),
               ),
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",
