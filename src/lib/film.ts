@@ -5,6 +5,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GENRES, genreDesPlans } from "./genres";
+import { deLAtelier } from "./interview-types";
 import { type PlanFilm, TAILLE_FILM, cheminFilm, videosDuFilm } from "./film-choix";
 
 export { cheminFilm, videosDuFilm };
@@ -17,7 +18,7 @@ export async function lancerFilm(supabase: SupabaseClient, projectId: string, en
   const [{ data: plans }, { data: projet }] = await Promise.all([
     supabase
       .from("scenes")
-      .select("position, validated_take_id, motion_prompt, takes!takes_scene_id_fkey(id, moteur, status, video_path, created_at)")
+      .select("position, validated_take_id, motion_prompt, intention, takes!takes_scene_id_fkey(id, moteur, status, video_path, created_at)")
       .eq("project_id", projectId),
     supabase.from("projects").select("aspect_ratio").eq("id", projectId).maybeSingle(),
   ]);
@@ -30,7 +31,7 @@ export async function lancerFilm(supabase: SupabaseClient, projectId: string, en
   const videos = (liens ?? []).map((l) => l.signedUrl).filter(Boolean);
   if (videos.length !== choix.chemins.length || !depot?.signedUrl) return "Les vidéos n'ont pas pu être lues.";
   // Musique de fond du genre (drame, mariage, action…), faite sur mesure par le PC à la durée du film
-  const genre = genreDesPlans(((plans ?? []) as unknown as PlanFilm[]).map((p) => p.motion_prompt ?? ""));
+  const genre = (plans ?? []).some((p) => deLAtelier(p.intention)) ? "temoignage" : genreDesPlans(((plans ?? []) as unknown as PlanFilm[]).map((p) => p.motion_prompt ?? ""));
   const [largeur, hauteur] = TAILLE_FILM[(projet?.aspect_ratio as string) ?? "16:9"] ?? TAILLE_FILM["16:9"];
   try {
     const r = await fetch(`${url}/film`, {

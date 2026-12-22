@@ -56,12 +56,13 @@ const sections = (equipe: boolean): Section[] => [
       { href: "/creer/mariage", libelle: "Événementiel", Icone: CalendarHeart },
       { href: "/creer/clip", libelle: "Musique & Performance", Icone: Music },
       {
-        href: "/creer/temoignage",
+        href: "/interview",
         libelle: "Interview & Reportage",
         Icone: Video,
         sous: [
-          { href: "/creer/temoignage", libelle: "Témoignage face caméra" },
-          { href: "/creer/vlog", libelle: "Vlog & Souvenirs" },
+          { href: "/interview", libelle: "Atelier interview" },
+          { href: "/creer/temoignage", libelle: "Témoignage rapide" },
+          { href: "/creer/vlog", libelle: "Vlog rapide" },
         ],
       },
       { href: "/creer/explication", libelle: "Éducation & Formation", Icone: GraduationCap },
