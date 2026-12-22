@@ -10,6 +10,7 @@ import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
 import { COUPE, deLAtelier } from "@/lib/interview-types";
+import { arreterObjets, avancerObjets, type Prises } from "@/lib/objets-lipsync";
 import { GESTES_ECRITS, GESTES_LIBRES, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
@@ -680,7 +681,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
     // Autres moteurs : la réplique audio de chaque plan (durée exacte, et la personne parle à l'image)
     morceauxVoix(supabase, scenesIds),
     // Choix de « Création rapide » notés sur l'essai (vitesse, 1080p) : voir ChoixRapide
-    supabase.from("takes").select("id, controle").in("id", enAttente.map((e) => e.id)),
+    supabase.from("takes").select("id, controle, seed").in("id", enAttente.map((e) => e.id)),
   ]);
   // Lip-sync : les clips « Visage fidèle » des plans, à doubler (voir source-lipsync.ts). Tant qu'un clip VACE du projet
   // est en calcul, les lip-sync attendent : le PC charge un seul modèle à la fois (5 à 7 min pour en changer), on fait
@@ -753,6 +754,26 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       await echecEssai(supabase, essai, String(plan?.intention ?? "").startsWith(COUPE) ? "L'image de cette caméra n'a pas pu être créée : refaites l'image, puis cette vidéo." : "Le clip précédent a échoué : celui-ci n'est pas parti, pour garder le raccord. Relancez le précédent, puis celui-ci.");
       continue;
     }
+    // Menu « Lip-sync », gestes qui prennent un objet de la photo : le geste est préparé d'abord (images, puis LTX)
+    let prises: Prises | null = null;
+    if (unePasse && modeLocal() && plan && depart && duMenuLipsync(projet?.title)) {
+      const ligne = (choix ?? []).find((c) => c.id === essai.id) as { controle?: unknown; seed?: number } | undefined;
+      const r = await avancerObjets(supabase, projectId, {
+        takeId: essai.id,
+        controle: ligne?.controle,
+        gestes: String(plan.motion_prompt ?? ""),
+        photo: depart.chemin,
+        format: projet?.aspect_ratio ?? "16:9",
+        dureeVoix: sonEssai ? Math.max(0.5, Number(sonEssai.audio_fin_s) - Number(sonEssai.audio_debut_s)) || 5 : 5,
+        seed: Number(ligne?.seed ?? 1),
+      });
+      if (r === "attendre") continue;
+      if (r && "erreur" in r) {
+        await echecEssai(supabase, essai, r.erreur);
+        continue;
+      }
+      prises = r;
+    }
     const { data: pris } = await supabase
       .from("takes")
       .update({ runpod_job_id: marqueEnvoi() })
@@ -779,7 +800,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       const dureeBrute = atelier && essai.moteur === "ltx-720" && dureeSon
         ? dureeSon + 0.35
         : unePasse
-        ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0)
+        ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0, prises?.duree ?? 0)
         : essai.moteur === "ltx-720" && dureeSon
         ? // Action parlée : le clip dure au moins toute la voix (10 s au plus)
           Math.min(10, Math.max(dureeVoulue ?? (Number(plan.duration_s) || 5), Math.ceil(dureeSon)))
@@ -829,10 +850,14 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
       if (envoi && (envoi.error || !envoi.data)) throw new Error("Impossible de préparer l'envoi de la vidéo.");
       if (son && !lienSon?.data?.signedUrl) throw new Error("Morceau de voix off introuvable dans le stockage.");
+      const liensPrises = prises ? (await supabase.storage.from(BUCKET).createSignedUrls(prises.chemins, LIEN_TRAVAIL_S)).data?.map((l) => l.signedUrl ?? "") : undefined;
+      if (prises && (!liensPrises?.length || liensPrises.some((l) => !l))) throw new Error("Clip du geste introuvable dans le stockage.");
       const jobId = await lancerGeneration({
         moteur: essai.moteur,
-        prompt:
-          essai.moteur === "ltx-720"
+        clipsObjets: liensPrises,
+        prompt: prises
+          ? "The person talks to the camera with a friendly expression, clear natural lip movements, small natural head movements, calm hands."
+          : essai.moteur === "ltx-720"
             ? // L'action seule (voir prompt-ltx.ts) ; avec voix, la personne crie pendant l'action
               promptLtx(cameraCalmeLtx(depart.consigne, Math.min(6, dureeBrute)), fiches(String(plan.image_description ?? ""))) +
               (parle && !atelier ? ` ${CRIS_ACTION}` : "")
@@ -1062,7 +1087,7 @@ export async function suivreEssais(
 export async function arreterEssais(supabase: SupabaseClient, projectId: string, sceneId?: string) {
   let requete = supabase
     .from("takes")
-    .select("id, scene_id, runpod_job_id, moteur, scenes!takes_scene_id_fkey!inner(project_id, status)")
+    .select("id, scene_id, runpod_job_id, moteur, controle, scenes!takes_scene_id_fkey!inner(project_id, status)")
     .eq("status", "en_cours")
     .eq("scenes.project_id", projectId);
   // « Annuler » d'un plan : seulement ses vidéos
@@ -1090,6 +1115,8 @@ export async function arreterEssais(supabase: SupabaseClient, projectId: string,
       arretes.map((e) => e.id),
     )
     .eq("status", "en_cours");
+
+  await Promise.all(arretes.map((e) => arreterObjets(e.controle)));
 
   // Les plans reviennent « à valider » s'ils ont déjà une vidéo réussie, sinon « brouillon »
   const encore = new Set(essais.filter((e) => restants.includes(e.id)).map((e) => e.scene_id));
