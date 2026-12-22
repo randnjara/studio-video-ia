@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 import time
 import traceback
+from fractions import Fraction
 from io import BytesIO
 
 import av
@@ -308,7 +309,8 @@ SAUT_MAX = 10.0
 
 def plus_grand_saut(video):
     """Écart moyen (0 à 255) de la plus brusque coupure du clip : une image très différente de la précédente, alors que
-    ses voisines ne bougent pas autant. Un geste rapide reste sous 7, un objet qui apparaît d'un coup dépasse 14."""
+    ses voisines ne bougent pas autant. Un geste rapide reste sous 7, un objet qui apparaît d'un coup dépasse 14.
+    Rend aussi le nombre d'images à retirer au tout début si le cadre y bouge d'un coup."""
     import numpy as np
 
     avant, ecarts = None, []
@@ -319,12 +321,42 @@ def plus_grand_saut(video):
             if avant is not None:
                 ecarts.append(float(np.abs(petite - avant).mean()))
             avant = petite
-    pire = 0.0
+    pire, debut = 0.0, 0
     for i, e in enumerate(ecarts):
         voisins = ecarts[max(0, i - 1) : i] + ecarts[i + 1 : i + 2]
         if e > 1.8 * max(voisins, default=0):
-            pire = max(pire, e)
-    return pire
+            if i < 3:
+                debut = i + 1 if e > 4 else debut
+            else:
+                pire = max(pire, e)
+    return pire, debut
+
+
+def sans_premieres(video, combien):
+    """Retire les toutes premières images : le cadre de la photo n'est pas exactement celui des images clés, et il bouge
+    d'un coup à la première image. La dernière image est tenue d'autant : la durée ne change pas."""
+    sortie = video.replace(".mp4", "-net.mp4")
+    try:
+        with av.open(video) as source, av.open(sortie, "w") as cible:
+            flux, derniere, n = None, None, 0
+            images = (x.reformat(format="yuv420p") for k, x in enumerate(source.decode(video=0)) if k >= combien)
+            for image in images:
+                if flux is None:
+                    flux = cible.add_stream("libx264", rate=IMAGES_PAR_SECONDE)
+                    flux.width, flux.height, flux.pix_fmt = image.width, image.height, "yuv420p"
+                    flux.options = {"crf": "12", "preset": "fast"}
+                image.pts, image.time_base, n, derniere = n, Fraction(1, IMAGES_PAR_SECONDE), n + 1, image
+                cible.mux(flux.encode(image))
+            tenue = derniere.to_ndarray()
+            for _ in range(combien):
+                image = av.VideoFrame.from_ndarray(tenue, format="yuv420p")
+                image.pts, image.time_base, n = n, Fraction(1, IMAGES_PAR_SECONDE), n + 1
+                cible.mux(flux.encode(image))
+            cible.mux(flux.encode())
+    except Exception as e:
+        print(f"Départ non corrigé : {e}", flush=True)
+        return video
+    return sortie
 
 
 def generer(entree):
@@ -403,7 +435,9 @@ def generer(entree):
             if vitesse > 1:
                 sortie = accelerer(sortie, vitesse, dossier, combat, str(entree["prompt"]), int(entree.get("seed", 0)) + essai, not entree.get("voix_url"))
             if cles:
-                saut = plus_grand_saut(sortie)
+                saut, debut_net = plus_grand_saut(sortie)
+                if debut_net:
+                    sortie = sans_premieres(sortie, debut_net)
                 print(f"Prise d'objet, essai {essai + 1} (force {FORCES_CLES[essai]}) : plus grand saut {saut:.1f}", flush=True)
                 gardes.append((0, -saut, sortie))
                 if saut <= SAUT_MAX:
