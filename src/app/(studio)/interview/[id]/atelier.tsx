@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronLeft, ChevronRight, ImagePlus, Mic, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, ImagePlus, Mic, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Roue } from "@/components/bouton-envoi";
@@ -25,6 +25,8 @@ export function Atelier({ id, titre: titreDepart, depart, voix, liens: liensDepa
   const [travail, setTravail] = useState<string | null>(null);
   const [erreur, setErreur] = useState("");
   const [note, setNote] = useState("");
+  // Les onze étapes restent cachées : photos, voix off et un bouton suffisent
+  const [avance, setAvance] = useState(false);
   const [garde, setGarde] = useState<"ok" | "attente" | "echec">("ok");
   const etat = useRef(depart);
   const nom = useRef(titreDepart);
@@ -205,7 +207,6 @@ export function Atelier({ id, titre: titreDepart, depart, voix, liens: liensDepa
           await comprendre();
           if (etat.current.verifier) {
             changer((x) => ({ ...x, enRoute: false, etape: 5 }));
-            setNote("Vérifiez le script et qui parle, puis cliquez sur « Continuer ».");
             return;
           }
         }
@@ -253,6 +254,10 @@ export function Atelier({ id, titre: titreDepart, depart, voix, liens: liensDepa
   const d = TYPES[i.type];
   const visibles = I.visibles(i);
   const pretes = i.sequences.filter((s) => av.videos[s.id]?.etat === "terminee").length;
+  const ratees = i.sequences.flatMap((s, k) => (av.videos[s.id]?.etat === "echouee" ? [{ id: s.id, rang: k + 1, erreur: av.videos[s.id]?.erreur }] : []));
+  const lances = i.sequences.some((s) => av.videos[s.id]) || Object.keys(av.images).length > 0;
+  const toutLance = i.sequences.length > 0 && i.sequences.every((s) => ["terminee", "en_cours"].includes(av.videos[s.id]?.etat ?? ""));
+  const aVerifier = !avance && i.verifier && i.script.length > 0 && !i.sequences.length && !travail;
   const complet = visibles.every((p) => p.photo) && (i.source === "audio" ? i.audio : i.sujet || i.script.length);
   const aller = (etape: number) => changer((x) => ({ ...x, etape }));
   const outils = { id, i, changer, liens, av, voix, travail: travail !== null, faire, setAv, setErreur, photoPersonne, deposerPhoto, obtenirScript, comprendre, decoupage, mettreEnScene, preparerTout, filmer, enregistrer, poser };
@@ -319,20 +324,16 @@ export function Atelier({ id, titre: titreDepart, depart, voix, liens: liensDepa
           )}
         </div>
         {i.source === "audio" && (
-          <details open={Boolean(i.texteVoix) || (Boolean(i.audio) && i.langue === "mg" && !i.script.length)}>
+          <details>
             <summary className="cursor-pointer text-sm font-semibold">Texte de la voix off (conseillé en malgache)</summary>
             <p className="mt-1 text-sm text-sourdine">Le PC comprend mal le malgache parlé. Avec le vrai texte, les gestes et les images suivent le sens des mots.{i.personnes.length > 1 && ` À plusieurs, commencez chaque prise de parole par le nom : « ${i.personnes[0].nom} : … ».`}</p>
             <textarea aria-label="Texte de la voix off" className="champ mt-2" rows={4} value={i.texteVoix} placeholder={i.personnes.length > 1 ? i.personnes.map((p) => `${p.nom} : …`).join("\n") : "Collez ici le texte lu dans la voix off"} onChange={(e) => changer((x) => ({ ...x, texteVoix: e.target.value }))} />
-            {i.script.length > 0 && i.texteVoix.trim() && <button type="button" className="bouton-discret mt-2" disabled={travail !== null} onClick={() => changer((x) => ({ ...x, script: I.poserTexte(x, x.texteVoix), etape: 5 }))}>Poser ce texte sur la voix</button>}
+            {i.script.length > 0 && i.texteVoix.trim() && <button type="button" className="bouton-discret mt-2" disabled={travail !== null} onClick={() => { changer((x) => ({ ...x, script: I.poserTexte(x, x.texteVoix), etape: 5 })); setAvance(true); }}>Poser ce texte sur la voix</button>}
           </details>
         )}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={!i.decorPhoto} disabled={travail !== null} onChange={(e) => changer((x) => ({ ...x, decorPhoto: !e.target.checked, sequences: [] }))} /> Créer un nouveau décor (sinon le décor de la photo est gardé)</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={i.verifier} onChange={(e) => changer((x) => ({ ...x, verifier: e.target.checked }))} /> Me laisser vérifier qui parle avant de filmer</label>
-        </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="degrade inline-flex items-center gap-2 rounded-xl px-5 py-3 font-semibold disabled:opacity-50" disabled={travail !== null || !complet} onClick={() => void toutGenerer(i.script.length > 0)}>
-            {travail ? <Roue /> : <Sparkles aria-hidden className="size-5" />} {i.script.length ? "Continuer" : "Tout générer"}
+          <button type="button" className="degrade inline-flex items-center gap-2 rounded-xl px-5 py-3 font-semibold disabled:opacity-50" disabled={travail !== null || !complet || toutLance} onClick={() => void toutGenerer(i.script.length > 0)}>
+            {travail ? <Roue /> : <Sparkles aria-hidden className="size-5" />} {toutLance ? (actif ? "Le PC travaille" : "Terminé") : i.script.length ? "Continuer" : "Tout générer"}
           </button>
           {actif && !travail && (
             <button type="button" className="bouton-danger" onClick={() => window.confirm("Arrêter les images et vidéos en cours ?") && void faire("Arrêt…", async () => { await arreterInterview(id); setAv(await suivre(id)); })}>Arrêter</button>
@@ -345,6 +346,43 @@ export function Atelier({ id, titre: titreDepart, depart, voix, liens: liensDepa
         {note && <p className="message-ok">{note}</p>}
       </section>
 
+      {aVerifier && (
+        <section className="carte flex flex-col gap-5" aria-label="Qui parle ?">
+          <p className="font-semibold">Vérifiez qui parle, puis cliquez sur « Continuer ».</p>
+          <EtapeScript {...outils} />
+        </section>
+      )}
+
+      {lances && i.sequences.length > 0 && (
+        <section className="carte flex flex-col gap-4" aria-label="Votre vidéo">
+          <h2 className="text-lg font-semibold">Votre vidéo</h2>
+          {av.film ? (
+            <>
+              <video controls src={av.film} className="max-h-[70vh] w-full rounded-xl bg-black" />
+              <a href={av.film} download="interview.mp4" className="bouton self-start"><Download aria-hidden className="size-4" /> Télécharger</a>
+            </>
+          ) : (
+            <>
+              <div role="progressbar" aria-label="Vidéos prêtes" aria-valuenow={pretes} aria-valuemin={0} aria-valuemax={i.sequences.length} className="h-2 overflow-hidden rounded-full bg-surface-2">
+                <div className="degrade h-full" style={{ width: `${(100 * pretes) / i.sequences.length}%` }} />
+              </div>
+              <p className="text-sm text-sourdine">{pretes} sur {i.sequences.length} prêtes. Le film s&apos;assemble tout seul à la fin ; vous pouvez fermer la page.</p>
+            </>
+          )}
+          {ratees.map((x) => <p key={x.id} className="message-erreur">Séquence {x.rang} : {x.erreur || "la vidéo a échoué."} Cliquez sur « Continuer » pour la relancer.</p>)}
+        </section>
+      )}
+
+      <button type="button" className="bouton-discret self-start" aria-expanded={avance} onClick={() => setAvance(!avance)}>
+        <ChevronDown aria-hidden className={`size-4 ${avance ? "rotate-180" : ""}`} /> Réglages avancés
+      </button>
+
+      {avance && (
+      <>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={!i.decorPhoto} disabled={travail !== null} onChange={(e) => changer((x) => ({ ...x, decorPhoto: !e.target.checked, sequences: [] }))} /> Créer un nouveau décor (sinon le décor de la photo est gardé)</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={i.verifier} onChange={(e) => changer((x) => ({ ...x, verifier: e.target.checked }))} /> Me laisser vérifier qui parle avant de filmer</label>
+        </div>
       <nav aria-label="Étapes" className="flex gap-1 overflow-x-auto pb-1">
         {I.ETAPES.map((t, k) => {
           const fait = [true, Boolean(i.sujet), visibles.every((p) => p.photo), true, i.script.length > 0, i.sequences.length > 0, i.sequences.length > 0, i.sequences.length > 0, i.sequences.length > 0, i.sequences.length > 0 && pretes === i.sequences.length, Boolean(av.film)][k];
@@ -373,6 +411,8 @@ export function Atelier({ id, titre: titreDepart, depart, voix, liens: liensDepa
           <button type="button" className="bouton-discret" disabled={i.etape === I.ETAPES.length} onClick={() => aller(i.etape + 1)}>Suivant <ChevronRight aria-hidden className="size-4" /></button>
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }
