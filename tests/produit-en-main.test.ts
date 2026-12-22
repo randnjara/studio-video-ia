@@ -20,5 +20,5 @@ assert.match(d, /chest height\. The fingers/);
 assert.match(d, /waist up/);
 assert.ok(!/\bdecor\b/.test(d));
 assert.match(descriptionImage(lireRegard(ia, "cote"), { ...noms, decor: "decor" }), /in the decor .*Full shot/);
-assert.match(demandeRegard("montrer", "Savon"), /Savon[\s\S]*"montrer"/);
+assert.match(demandeRegard("montrer"), /"montrer"/);
 console.log("produit en main : OK");

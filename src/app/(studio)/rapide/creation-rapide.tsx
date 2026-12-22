@@ -181,22 +181,11 @@ export function CreationRapide({
   const entreeProduit = useRef<HTMLInputElement>(null);
   const [texte, setTexte] = useState("");
   const genre: ChoixGenre = specialite ?? "auto";
-  // Publicité : ce qui est vendu, son prix et le message de fin (ajoutés au texte pour l'IA du PC)
-  const [pub, setPub] = useState({ produit: "", prix: "", slogan: "" });
   // Publicité : ce que la personne fait du produit de la photo ; « visible » = seulement dans le décor, comme avant
   const [geste, setGeste] = useState<GesteProduit | "visible">("auto");
   const [image, setImage] = useState<ImageProduit | null>(null);
   const [voulu, setVoulu] = useState("");
-  const infosPub =
-    specialite === "publicite"
-      ? [
-          pub.produit.trim() && `Produit vendu : ${pub.produit.trim()}${pub.prix.trim() ? `, au prix de ${pub.prix.trim()}` : ""}. Le produit est bien visible et mis en valeur.`,
-          enPlus.produit && fichier && geste !== "visible" && !modele && ACTION_PRODUIT[geste],
-          pub.slogan.trim() && `Dernière image : le produit bien visible, avec le message « ${pub.slogan.trim()} ».`,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      : "";
+  const infosPub = specialite === "publicite" && enPlus.produit && fichier && geste !== "visible" && !modele ? ACTION_PRODUIT[geste] : "";
   const histoire = [texte.trim(), infosPub].filter(Boolean).join("\n");
   const [camera, setCamera] = useState<(typeof CAMERAS)[number]["id"]>("auto");
   const [format, setFormat] = useState<(typeof FORMATS)[number]["id"]>("16:9");
@@ -269,11 +258,11 @@ export function CreationRapide({
     setErreur(null);
     try {
       setEtape("Envoi des photos…");
-      const projet = await creerProjetRapide(`Publicité ${pub.produit.trim() || texte.trim().split(/\s+/).slice(0, 5).join(" ")}`, format);
+      const projet = await creerProjetRapide(`Publicité ${texte.trim().split(/\s+/).slice(0, 5).join(" ")}`, format);
       if ("erreur" in projet) throw new Error(projet.erreur);
       const [photo, produit, lieu] = await Promise.all([envoyerPhoto(projet.id, enMain.fichier), envoyerPhoto(projet.id, enMain.produit), enMain.lieu ? envoyerPhoto(projet.id, enMain.lieu) : undefined]);
       setEtape("L'IA regarde le produit…");
-      const r = await demanderImageProduit(projet.id, { photo, produit, lieu, geste, nom: pub.produit });
+      const r = await demanderImageProduit(projet.id, { photo, produit, lieu, geste });
       if ("erreur" in r) throw new Error(r.erreur);
       setVoulu("");
       setImage({ ...enMain, geste, format, projet: projet.id, sceneId: r.sceneId, etat: "en_cours" });
@@ -572,13 +561,6 @@ export function CreationRapide({
               </span>
             </div>
           </div>
-          {specialite === "publicite" && (
-            <div className="grid gap-2 sm:grid-cols-3">
-              <input className="champ text-sm" value={pub.produit} maxLength={120} placeholder="Produit vendu (ex. : plaque à induction)" aria-label="Produit vendu" onChange={(e) => setPub((x) => ({ ...x, produit: e.target.value }))} />
-              <input className="champ text-sm" value={pub.prix} maxLength={40} placeholder="Prix (facultatif)" aria-label="Prix" onChange={(e) => setPub((x) => ({ ...x, prix: e.target.value }))} />
-              <input className="champ text-sm" value={pub.slogan} maxLength={120} placeholder="Message de fin (facultatif)" aria-label="Message de fin" onChange={(e) => setPub((x) => ({ ...x, slogan: e.target.value }))} />
-            </div>
-          )}
           {specialite === "publicite" && enPlus.produit && !modele && !suiteDe && (
             <Puces titre="Le produit" options={voixAudio ? GESTES_PRODUIT : [...GESTES_PRODUIT, { id: "visible" as const, libelle: "Seulement visible" }]} valeur={geste} choisir={setGeste} />
           )}

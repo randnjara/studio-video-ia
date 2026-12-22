@@ -24,9 +24,8 @@ const VOULU: Record<PriseProduit, string> = {
   cote: "The product rests on the floor or on a table and the person stands beside it, one hand on it.",
 };
 
-export function demandeRegard(geste: GesteProduit, nom: string) {
+export function demandeRegard(geste: GesteProduit) {
   return [
-    nom.trim() ? `The seller calls this product: "${nom.trim().slice(0, 120)}".` : "",
     'Give {"objet": "what the product is, with its real size in centimetres, in at most 20 words", "prise": "tenir" | "montrer" | "utiliser" | "cote", "comment": "one English sentence of at most 40 words: where each hand is, how the fingers hold or touch the product, at what height, which side faces the camera"}.',
     geste === "auto"
       ? '"prise": "tenir" for a product one person easily holds; "cote" for anything too big or too heavy to hold (furniture, fridge, large battery, vehicle).'
