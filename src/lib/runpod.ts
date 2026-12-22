@@ -480,7 +480,8 @@ export async function lancerPhotoRunPod(p: {
 }): Promise<string> {
   const input = {
     mode: "image",
-    ...(p.coupes ? { coupes: p.coupes } : {}),
+    // La première référence est la photo sans l'objet : le serveur en tire la place exacte de l'objet
+    ...(p.coupes ? { coupes: p.coupes, coupe_exacte: true } : {}),
     prompt: p.prompt,
     reference_urls: p.referenceUrls,
     format: p.format,
