@@ -30,10 +30,17 @@ const MALGACHE: [RegExp, string][] = [
   [/\b(manga maivana|manga tanora)\b/gi, "light blue"],
   [/\b(manga antitra|manga matroka)\b/gi, "dark blue"],
   [/\b(mena antitra|mena matroka)\b/gi, "dark red"],
+  [/\b(beizy|volom-pasika|volompasika)\b/gi, "beige"],
+  [/\b(turquoise|manga maitso|maitso manga)\b/gi, "turquoise"],
+  [/\b(maitso tanora|maitso maivana)\b/gi, "light green"],
+  [/\b(maitso antitra|maitso matroka)\b/gi, "dark green"],
+  [/\b(volon-tsokola|sokola)\b/gi, "brown"],
+  [/\b(volom-bolamena)\b/gi, "gold"],
+  [/\b(volom-bolafotsy)\b/gi, "silver"],
   [/\b(mavo)\b(?! \()/gi, "yellow"],
   [/\b(mena)\b(?! (?:antitra|matroka))/gi, "red"],
-  [/\b(manga)\b(?! (?:maivana|tanora|antitra|matroka))/gi, "blue"],
-  [/\b(maitso)\b/gi, "green"],
+  [/(?<!maitso )\b(manga)\b(?! (?:maitso|maivana|tanora|antitra|matroka))/gi, "blue"],
+  [/\b(maitso)\b(?! (?:manga|tanora|maivana|antitra|matroka))/gi, "green"],
   [/\b(fotsy)\b/gi, "white"],
   [/\b(mainty)\b/gi, "black"],
   [/\b(raiso|ndrao|mandray|alao|maka)\b/gi, "take"],
@@ -44,8 +51,8 @@ const MALGACHE: [RegExp, string][] = [
 export const motsMalgaches = (texte: string) => MALGACHE.reduce((t, [m, en]) => t.replace(m, (x) => `${x} (${en})`), texte);
 
 export const CONSIGNE_OBJETS = `You look at one photo and a request. The request can be in ANY language (some words are translated in brackets): first understand its colours, ordinal numbers and names in English. It says what with objects of the photo.
-1. "objets": list EVERY separate object standing within reach of the person (not the shelves or the background), strictly from the LEFT of the image to the RIGHT. For each: "rang" (1 = leftmost), "couleur" (main colour, one English word), "texte" (the letters or numbers really readable on it, "" if none), "forme" (one English word: box, bottle...).
-2. "cibles": only the objects the person must take, hold, show or point at, in the order of the request. For each: "demande" (the words of the request that name it) and "rang" (the rang of the matching object, 0 if none matches). Match by readable text first, then colour, then position. A position counts from the left unless the request says from the right. "last" is the rightmost.
+1. "objets": list EVERY product or item standing within reach of the person, strictly from the LEFT of the image to the RIGHT. Never list plants, pots, furniture, shelves, decoration, clothes, jewellery or anything in the background. For each: "rang" (1 = leftmost), "couleur" (precise main colour in English: red, dark red, burgundy, light blue, navy, turquoise, beige, gold...), "texte" (the letters or numbers really readable on it, "" if none), "forme" (one English word: box, bottle...).
+2. "cibles": only the objects the person must take, hold, show or point at, in the order of the request. For each: "demande" (the words of the request that name it) and "rang" (the rang of the matching object, 0 if none matches). Match by readable text first, then colour, then position. A position counts from the left unless the request says from the right. "last" is the rightmost. A position given with a colour counts only the objects of that colour ("the second red one" = the second among the red ones). When several objects share a colour, the text or the position given in the request decides.
 Colours and words in the request do not have to be exact: choose the object that matches best.
 Reply with ONE JSON object only: {"objets": [...], "cibles": [...]}`;
 
