@@ -186,7 +186,7 @@ def travail(e, tmp):
         os.chdir("/app/LatentSync")
         synchro.charger()
         images = synchro.synchroniser(
-            images, n, wav, vues, etapes=max(5, min(50, int(e.get("etapes_bouche") or 20))), guidage=max(1.0, min(3.0, float(e.get("guidage_bouche") or 1.5))),
+            images, n, wav, vues, etapes=max(5, min(50, int(e.get("etapes_bouche") or 20))), guidage=max(1.0, min(3.0, float(e.get("guidage_bouche") or 2.0))),
             seed=int(e.get("seed") or 1247) % 2**32, avancer=lambda p: signaler("bouche", p, "bouche synchronisée avec la voix"))
 
     ips = int(e.get("fps") or 30)
