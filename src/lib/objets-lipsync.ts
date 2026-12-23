@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
-import { type Boite, CONSIGNE_OBJETS, lireObjets, motsMalgaches, nommer, objetAPrendre } from "@/lib/objets-photo";
+import { type Boite, CONSIGNE_OBJETS, finitParReposer, lireObjets, motsMalgaches, nommer, objetAPrendre } from "@/lib/objets-photo";
 import { IPS, type Mot, type Part, consigneDuGeste, coteDe, partagerVoix } from "@/lib/prises-objets";
 import { LIEN_TRAVAIL_S } from "@/lib/reprise";
 import { annulerJob, lancerClipObjet, lancerMotsDeLaVoix, lancerTravailPhoto, lireSortie } from "@/lib/runpod";
@@ -163,6 +163,7 @@ export async function avancerObjets(
       if (!cibles.length) return await finir("aucun");
       // Dans l'ordre des moments, quand ils sont tous connus
       if (cibles.every((c) => c.prise !== null)) cibles.sort((a, b) => a.prise! - b.prise!);
+      if (finitParReposer(p.gestes)) cibles[cibles.length - 1].reposer = true;
       s.pronom = lu.pronom;
       s.cibles = cibles.map((c) => ({
         nom: nommer(c, lu.objets.length),

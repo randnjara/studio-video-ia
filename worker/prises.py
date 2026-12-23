@@ -68,8 +68,10 @@ def suivre(images, place):
     for i in range(0, len(images), 2):
         image = petite(images[i])
         ici = decale(base, image, round(x0 + 0.1 * larg), round(x1 - 0.1 * larg), a, b, marge)
-        partis = sum(decale(base, image, x, round(x + pas), a, b, marge) > 38 for x in blocs)
-        sortie.append((i, ici, partis / 2))
+        partis = [x for x in blocs if decale(base, image, x, round(x + pas), a, b, marge) > 38]
+        # Un voisin emporté vide au moins deux morceaux côte à côte ; un seul, c'est l'ombre du bras ou un reflet
+        partis = [x for x in partis if any(0 < abs(x - y) < 1.5 * pas for y in partis)]
+        sortie.append((i, ici, len(partis) / 2))
     return sortie
 
 
