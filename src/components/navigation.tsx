@@ -14,6 +14,7 @@ import {
   type LucideIcon,
   Megaphone,
   Music,
+  PersonStanding,
   Plus,
   Settings,
   Users,
@@ -73,6 +74,7 @@ const sections = (equipe: boolean): Section[] => [
     entrees: [
       { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
       { href: "/voix", libelle: "Studio d'enregistrement", Icone: Mic },
+      { href: "/animation-voix", libelle: "Animation & Voix", Icone: PersonStanding },
       { href: "/changer-voix", libelle: "Changeur de voix", Icone: VenetianMask },
     ],
   },

@@ -1,0 +1,192 @@
+// Menu « Animation & Voix » : réglages choisis par la personne, et partage du mouvement entre les clips Wan 2.2.
+// Sans import : testable seul (tests/animation-voix.test.ts), utilisable dans le navigateur comme sur le serveur.
+
+export const PREFIXE_ANIMATION = "Animation & Voix · ";
+export const duMenuAnimation = (titre: string | null | undefined) => (titre ?? "").startsWith(PREFIXE_ANIMATION);
+
+export const RESOLUTIONS = ["480p", "720p", "1080p"] as const;
+export const FORMATS = ["9:16", "16:9", "1:1"] as const;
+export const CADENCES = [24, 25, 30] as const;
+
+export type Reglages = {
+  // Image de départ (et de fin), ou vidéo déjà faite dont seule la bouche est refaite
+  photo?: string;
+  fin?: string;
+  gestes?: string; // vidéo dont les mouvements sont recopiés
+  // Images clés : la vidéo passe par chacune au moment choisi. Timeline : ce que la personne fait, et quand
+  cles: { photo: string; t: number }[];
+  actions: { debut: number; fin: number; texte: string }[];
+  source?: string;
+  voix?: string;
+  synchro: boolean;
+  prompt: string;
+  negatif: string;
+  duree: number; // secondes
+  resolution: (typeof RESOLUTIONS)[number];
+  format: (typeof FORMATS)[number] | "origine";
+  fps: (typeof CADENCES)[number];
+  seed: number;
+  mouvement: "rapide" | "fort";
+  etapes?: number;
+  guidage?: number;
+  etapesBouche?: number;
+  guidageBouche?: number;
+};
+
+const borne = (v: unknown, min: number, max: number) => {
+  const n = Number(v);
+  return v === null || v === undefined || v === "" || !Number.isFinite(n) ? undefined : Math.min(max, Math.max(min, n));
+};
+const entier = (n: number | undefined) => (n === undefined ? undefined : Math.round(n));
+
+// Réglages reçus du navigateur, remis dans les limites des moteurs. Une phrase si quelque chose manque.
+export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projetId: string): Reglages | string {
+  const fichier = (v: unknown, dossier: string) => (typeof v === "string" && v.startsWith(`${projetId}/${dossier}/`) && !v.includes("..") ? v : undefined);
+  const photo = fichier(p.photo, "photos");
+  const source = fichier(p.source, "mouvements");
+  const voix = fichier(p.voix, "voix");
+  const prompt = String(p.prompt ?? "").trim().slice(0, 40_000);
+  if (!photo && !source) return "Ajoutez l'image de la personne, ou une vidéo déjà faite.";
+  if (source && !voix) return "Ajoutez la voix à poser sur la vidéo.";
+  const duree = borne(p.duree, 1, 3600);
+  if (!duree) return "Choisissez la durée de la vidéo.";
+  const liste = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []).slice(0, 500);
+  const fin = fichier(p.fin, "photos");
+  const cles = liste(p.cles).map((c) => ({ photo: fichier(c?.photo, "photos"), t: borne(c?.t, 0, 3600) }));
+  if (cles.some((c) => !c.photo || c.t === undefined)) return "Une image clé n'a pas d'image ou pas de moment.";
+  const reperes = [0, ...cles.map((c) => c.t!), ...(fin ? [duree] : [])].sort((a, b) => a - b);
+  if (cles.some((c) => c.t! > duree)) return `Une image clé est placée après la fin de la vidéo (${duree.toFixed(1)} s).`;
+  if (reperes.some((t, i) => i > 0 && t - reperes[i - 1] < ECART_CLES_S - 1e-6)) return "Laissez au moins 1 seconde entre deux images clés (l'image de départ est à 0 s, l'image finale à la fin).";
+  const actions = liste(p.actions)
+    .map((a) => ({ debut: borne(a?.debut, 0, 3600), fin: borne(a?.fin, 0, 3600), texte: String(a?.texte ?? "").trim().slice(0, 5000) }))
+    .filter((a) => a.texte);
+  if (actions.some((a) => a.debut === undefined || a.fin === undefined || a.fin <= a.debut)) return "Dans la timeline, la fin d'un mouvement doit venir après son début.";
+  if (actions.some((a) => a.debut! >= duree)) return `Un mouvement de la timeline commence après la fin de la vidéo (${duree.toFixed(1)} s).`;
+  if (!source && !prompt && !actions.length && !fin && !cles.length) return "Décrivez les mouvements de la personne, dans le prompt ou la timeline.";
+  const parmi = <T,>(liste: readonly T[], v: unknown, defaut: T) => (liste.includes(v as T) ? (v as T) : defaut);
+  return {
+    ...(source ? { source } : { photo, fin, gestes: fichier(p.gestes, "mouvements") }),
+    cles: source ? [] : (cles as Reglages["cles"]).sort((a, b) => a.t - b.t),
+    actions: source ? [] : (actions as Reglages["actions"]).sort((a, b) => a.debut - b.debut),
+    voix,
+    synchro: Boolean(voix) && p.synchro !== false,
+    prompt,
+    negatif: String(p.negatif ?? "").trim().slice(0, 3000),
+    duree: Math.round(duree * 1000) / 1000,
+    resolution: parmi(RESOLUTIONS, p.resolution, "1080p"),
+    format: source && p.format === "origine" ? "origine" : parmi(FORMATS, p.format, "9:16"),
+    fps: parmi(CADENCES, Number(p.fps), 30),
+    seed: entier(borne(p.seed, 0, 2_147_483_647)) ?? Math.floor(Math.random() * 2_000_000_000),
+    mouvement: p.mouvement === "fort" ? "fort" : "rapide",
+    etapes: entier(borne(p.etapes, 2, 50)),
+    guidage: borne(p.guidage, 1, 10),
+    etapesBouche: entier(borne(p.etapesBouche, 5, 50)),
+    guidageBouche: borne(p.guidageBouche, 1, 3),
+  };
+}
+
+// Partage de la vidéo en séquences. Chaque image clé est une coupe exacte (Wan part de l'une et arrive sur l'autre : c'est
+// la transition) ; un mouvement de la timeline ouvre une séquence quand il y a la place, pour commencer au bon moment.
+// Une séquence dure 5,5 s au plus (la durée que Wan 2.2 tient bien) : au-delà, elle est coupée en parts égales.
+export const CLIP_MAX_S = 5.5;
+export const ECART_CLES_S = 1;
+const ECART_MOUVEMENT_S = 2;
+const PAS = 0.25; // 4 images à 16 images/s, le pas du modèle : aucune dérive d'une séquence à l'autre
+const auPas = (t: number) => Math.round(t / PAS) * PAS;
+
+export type Sequence = { debut: number; duree: number; depart?: string; fin?: string };
+
+export function decouper(g: Pick<Reglages, "duree" | "photo" | "fin" | "cles" | "actions">): Sequence[] {
+  const total = Math.max(1, Math.ceil(g.duree / PAS - 1e-6) * PAS);
+  const images = new Map<number, string>([[0, g.photo!]]);
+  for (const c of g.cles) images.set(Math.min(total, auPas(c.t)), c.photo);
+  if (g.fin) images.set(total, g.fin);
+  const coupes = [...new Set([0, total, ...images.keys()])];
+  for (const a of g.actions) {
+    const t = auPas(a.debut);
+    if (t < total && coupes.every((c) => Math.abs(c - t) >= ECART_MOUVEMENT_S)) coupes.push(t);
+  }
+  coupes.sort((a, b) => a - b);
+  const sequences: Sequence[] = [];
+  for (let i = 0; i + 1 < coupes.length; i++) {
+    const [a, b] = [coupes[i], coupes[i + 1]];
+    const n = Math.max(1, Math.ceil((b - a) / CLIP_MAX_S - 1e-6));
+    const bords = Array.from({ length: n + 1 }, (_, k) => (k === n ? b : a + auPas(((b - a) * k) / n)));
+    for (let k = 0; k < n; k++)
+      sequences.push({ debut: bords[k], duree: bords[k + 1] - bords[k], ...(k === 0 && images.has(a) ? { depart: images.get(a) } : {}), ...(k === n - 1 && images.has(b) ? { fin: images.get(b) } : {}) });
+  }
+  return sequences;
+}
+
+// Ce que l'IA texte (ou, à défaut, Wan) doit savoir de chaque séquence
+const s1 = (t: number) => t.toFixed(1);
+const dedans = (g: Pick<Reglages, "actions">, q: Sequence) => g.actions.filter((a) => a.debut < q.debut + q.duree - 0.05 && a.fin > q.debut + 0.05);
+export function demandeTextes(g: Reglages, sequences: Sequence[]) {
+  const lignes = sequences.map((q, k) => {
+    const l = dedans(g, q).map((a) => {
+      const [x, y] = [Math.max(0, a.debut - q.debut), Math.min(q.duree, a.fin - q.debut)];
+      return `from ${s1(x)} s to ${s1(y)} s of this clip${a.debut < q.debut - 0.05 ? " (continues from the previous clip)" : ""}: ${a.texte}`;
+    });
+    return `Clip ${k + 1}: ${s1(q.debut)} s to ${s1(q.debut + q.duree)} s${q.fin ? "; it must end on another given picture, so the movement leads there" : ""}. ${l.length ? `Movements: ${l.join(" | ")}` : g.actions.length ? "No movement asked here." : ""}`;
+  });
+  return `Number of clips: ${sequences.length}.\n${lignes.join("\n")}\nRequest: ${g.prompt || "(only the movements above)"}`;
+}
+
+export const CONSIGNE_MOUVEMENT = `You write prompts for Wan 2.2 image-to-video. You receive the start picture, the list of consecutive clips with their times, sometimes the movement wanted at each moment, and a request. They are written in any language (often Malagasy or French).
+Reply with ONE JSON object only: {"clips": ["...", "..."]} with exactly the requested number of English texts, in time order.
+Rules:
+- Translate faithfully. Every action asked for appears once, in the asked order, in the clip where it happens. A movement listed for a clip belongs to that clip; times written in the request decide the clip too.
+- Inside a clip, keep the order and the rhythm: "first", "then", "in the last second".
+- Never add an action, an object or a person that is not requested. If a clip has nothing to do, the person only keeps natural small movements.
+- Name objects by what is seen in the picture: colour, shape, place in the row, readable text.
+- For an object taken in hand: say which object, that one hand picks it up from the table, lifts it to chest height beside the body, shows it to the camera, never in front of the face; say it is put back in the same place only if requested.
+- Each clip starts exactly where the previous one ends.
+- One paragraph of plain action sentences per clip, at most 110 words, present tense, natural human speed.
+- Camera fixed unless the request asks for a camera movement.`;
+
+export const CONSIGNE_CORRECTION = `You write a prompt for a video inpainting model that redraws only one painted zone of a video. You receive a picture of the video and a request written in any language (often Malagasy or French).
+Reply with ONE JSON object only: {"clips": ["..."]} with one English text, at most 80 words, describing what must be seen in the zone and how it fits the rest of the picture (light, colours, place, movement). Describe the wanted result, never what is wrong or removed: if something must disappear, describe the surface or background that is there instead. Add nothing that is not requested.`;
+
+// Réponse illisible ou incomplète : null
+export function lireClips(texte: string | null | undefined, n: number): string[] | null {
+  const brut = (texte ?? "").match(/\{[\s\S]*\}/)?.[0];
+  if (!brut) return null;
+  try {
+    const clips = (JSON.parse(brut) as { clips?: unknown }).clips;
+    if (!Array.isArray(clips)) return null;
+    const l = clips.map((c) => String(typeof c === "string" ? c : "").replace(/\s+/g, " ").trim().slice(0, 1500));
+    return l.length === n && l.every(Boolean) ? l : null;
+  } catch {
+    return null;
+  }
+}
+
+// IA texte injoignable : la demande telle quelle, ses phrases partagées entre les clips
+// Sans l'IA texte : les mouvements de la timeline tels quels, ou les phrases de la demande partagées
+export function textesDeSecours(g: Reglages, sequences: Sequence[]): string[] {
+  if (!g.actions.length) return partagerPhrases(g.prompt, sequences.length);
+  return sequences.map((q) => [g.prompt, ...dedans(g, q).map((a) => a.texte)].filter(Boolean).join(". ") || "The person keeps the same pose with natural small movements.");
+}
+
+export function partagerPhrases(prompt: string, n: number): string[] {
+  const phrases = prompt.split(/(?<=[.!?;\n])\s+/).map((p) => p.trim()).filter(Boolean);
+  if (!phrases.length) return Array.from({ length: Math.max(1, n) }, () => "The person moves naturally and calmly.");
+  if (n <= 1) return Array.from({ length: Math.max(1, n) }, () => prompt.trim());
+  return Array.from({ length: n }, (_, k) => {
+    const part = phrases.slice(Math.floor((k * phrases.length) / n), Math.floor(((k + 1) * phrases.length) / n));
+    return part.length ? part.join(" ") : "The person keeps the same pose with natural small movements, breathing and blinking.";
+  });
+}
+
+export const promptDuClip = (texte: string, parle: boolean, transition = false) =>
+  [
+    texte.trim().replace(/([^.!?])$/, "$1."),
+    transition ? "One continuous natural movement leads smoothly from the first picture to the last picture, without any cut, fade or morphing." : "",
+    parle ? "The person talks naturally to the camera; the face stays towards the camera, never covered by a hand or an object." : "",
+    "Same person, same face, same clothes, same objects and same place throughout. Natural hands with five fingers, smooth movement at natural human speed.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+export const NEGATIF_ANIMATION =
+  "blurry, distorted hands, extra fingers, extra arms, morphing, deformed face, face covered, duplicated objects, objects changing colour, cut, flickering, text, watermark, static frame";

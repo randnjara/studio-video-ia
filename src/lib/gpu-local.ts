@@ -15,6 +15,8 @@ export const SERVEURS_LOCAUX = {
   voix: "local-voix",
   // Action avec son : LTX-2.3 (Lightricks), ajouté à côté de Wan
   ltx: "local-ltx",
+  // Menu « Animation & Voix » : bouche refaite d'après la voix sur une vidéo déjà faite (LatentSync 1.6)
+  latentsync: "local-latentsync",
 } as const;
 
 // Le serveur de la vidéo qui parle la fait en une passe depuis la photo : pas de clip d'action à faire avant
