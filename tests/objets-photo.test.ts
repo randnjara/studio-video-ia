@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { lireObjets, motsMalgaches, nommer } from "../src/lib/objets-photo.ts";
+import { finitParReposer, lireObjets, motsMalgaches, nommer } from "../src/lib/objets-photo.ts";
 assert.equal(motsMalgaches("Raiso ilay fahatelo, avy eo ilay volomboasary"), "Raiso (take) ilay fahatelo (third), avy eo (then) ilay volomboasary (orange)");
 assert.match(motsMalgaches("ilay manga maivana"), /light blue/);
 assert.doesNotMatch(motsMalgaches("ilay manga maivana"), /\(blue\)/);
@@ -11,4 +11,9 @@ assert.deepEqual(v.cibles.map((c) => c.rang), [2]);
 assert.equal(nommer(v.objets[0], 2), "the red box marked “JUNCAI” (first from the left)");
 assert.equal(lireObjets("rien"), null);
 assert.equal(lireObjets('{"objets":[]}'), null);
+assert.ok(finitParReposer("Raiso ilay fahatelo rehefa lazaiko, asehoy ny camera, dia avereno amin'ny toerany."));
+assert.ok(finitParReposer("Prends la bleue puis la rouge et repose-la"));
+assert.ok(finitParReposer("Take the blue box, show it, put it back."));
+assert.ok(!finitParReposer("Raiso ny 003, avereno, dia raiso ny Juncai"));
+assert.ok(!finitParReposer("Raiso ilay manga"));
 console.log("objets de la photo : OK");

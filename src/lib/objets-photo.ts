@@ -95,6 +95,14 @@ export function lireObjets(reponse: string | null): { objets: ObjetPhoto[]; cibl
   return { objets, cibles, pronom: j?.pronom === "her" || j?.pronom === "his" ? j.pronom : "their" };
 }
 
+// La demande finit par « remets-la » : le dernier objet pris est reposé. L'IA du PC l'oublie parfois en malgache.
+const PRENDRE = /\b(raiso|ndrao|mandray|alao|maka|tazomy|take|grab|pick|prends|prenez|prendre|prend|attrape)\b/gi;
+const REPOSER = /\b(avereno|averiny?|mamerina|apetraho|apetrany|mametraka|put (?:it|them|this|that)? ?(?:back|down)|repose[rz]?|remets|remettre|remettez)\b/gi;
+export function finitParReposer(gestes: string) {
+  const dernier = (r: RegExp) => [...gestes.matchAll(r)].at(-1)?.index ?? -1;
+  return dernier(REPOSER) > dernier(PRENDRE);
+}
+
 const RANG = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 export const nommer = (o: ObjetPhoto, total: number) =>
   `the ${[o.couleur.toLowerCase(), o.forme.toLowerCase()].filter(Boolean).join(" ")}${o.texte ? ` marked “${o.texte}”` : ""}${total > 1 ? ` (${RANG[o.rang] ?? `number ${o.rang}`} from the left)` : ""}`;
