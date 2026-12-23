@@ -52,7 +52,7 @@ from huggingface_hub import hf_hub_download, list_repo_files
 from PIL import Image, ImageFilter, ImageOps
 
 from amelioration import finitions
-from decoupe import ecart, garder_source, note_retrait, vers_cadre
+from decoupe import avec_marges, ecart, garder_source, note_retrait, vers_cadre
 from attention import activer as activer_sage, sans_sage
 from gpu import verifier_carte
 from prises import travail as travail_de_prise
@@ -707,14 +707,19 @@ def encadrer(image, boite):
     return copie
 
 
+TAILLES_CADRE = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
+
+
 def generer_main(pipe, entree):
     """Lip-sync, « prends la boîte bleue » : la même image, la main posée sur l'objet demandé, encore sur la table. LongCat
     part de cette image et fait tout le geste. La première image faite (sans l'objet) sert seulement à lire sa place exacte."""
     largeur, hauteur = TAILLES_PHOTO.get(entree.get("format"), TAILLES_PHOTO["16:9"])
     nom, cote, graine = entree.get("nom") or "the object", entree.get("cote"), int(entree.get("seed", 0))
     # La place est lue sur la photo d'origine ; la vidéo en coupe parfois les bords
-    boite = vers_cadre(entree["boite"], telecharger_image(entree["photo_url"]).size, (largeur, hauteur))
-    source = ImageOps.fit(telecharger_image(entree["reference_urls"][0]), (largeur, hauteur), Image.LANCZOS)
+    cadre_video = TAILLES_CADRE.get(entree.get("format"), TAILLES_CADRE["16:9"])
+    boite = vers_cadre(entree["boite"], telecharger_image(entree["photo_url"]).size, cadre_video)
+    # Le cadre exact de la vidéo, sans rien couper de plus (l'IA des images travaille à une taille à peine différente)
+    source = ImageOps.fit(telecharger_image(entree["reference_urls"][0]), cadre_video, Image.LANCZOS).resize((largeur, hauteur), Image.LANCZOS)
     debut = time.time()
 
     def une(essai, image, consigne):
@@ -766,7 +771,7 @@ def generer_main(pipe, entree):
     if photo is None:
         return {"error": "la main n'a pas pu être posée sur l'objet."}
     tampon = BytesIO()
-    photo.save(tampon, format="JPEG", quality=95)
+    avec_marges(photo.resize(cadre_video, Image.LANCZOS)).save(tampon, format="JPEG", quality=95)
     signaler("envoi", None, "dépôt de la photo", forcer=True)
     envoi = requests.put(entree["upload_url"], data=tampon.getvalue(), headers={"Content-Type": "image/jpeg", "x-upsert": "true"}, timeout=120)
     if not envoi.ok:

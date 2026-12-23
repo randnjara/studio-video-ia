@@ -122,6 +122,9 @@ def corps_de(image):
 RESEAUX = {}
 
 
+PERSONNE = {}
+
+
 def debut_du_geste(images, place):
     """Dernière image où l'objet est encore exactement à sa place, avant d'être pris ; None s'il ne l'est jamais."""
     s = suivre(images, place)
@@ -131,11 +134,20 @@ def debut_du_geste(images, place):
     return max([k for k, ici, _ in s[:pris] if ici <= 12], default=0)
 
 
+def colonnes_du_cou(k):
+    """Côtés du cou et du menton (parts de la largeur), d'après le visage lu au plus près de cette image."""
+    lus = PERSONNE["points"]
+    visage = lus[min(lus, key=lambda v: abs(v - k))][0][23:91, 0]
+    c, l = (visage.min() + visage.max()) / 2, visage.max() - visage.min()
+    return float(c - 0.75 * l), float(c + 0.75 * l)
+
+
 def bande_du_cou(images, corps):
     """Zone entre le menton et la poitrine où l'on passe de la tête au corps (parts de la hauteur) : son haut, puis son bas
     pour chaque image refaite. Elle s'arrête au-dessus des mains et de l'objet : dans la bande, ils laisseraient une trace sur
     la poitrine. corps : {image de la tête : image du corps}."""
     ks, pas, lus = sorted(corps), 4, {}
+    PERSONNE["points"] = lus
     for k in sorted({round(v / pas) * pas for v in [*corps, *corps.values()]}):
         k = min(k, len(images) - 1)
         lu = corps_de(images[k])
@@ -146,27 +158,30 @@ def bande_du_cou(images, corps):
     reperes = [(q[[5, 6], 1].mean(), q[[5, 6], 1].mean() - q[0, 1], q[[5, 6], 0].min(), q[[5, 6], 0].max()) for q, _ in lus.values()]
     epaules, d, gauche, droite = (float(v) for v in np.median(np.array(reperes), 0))
     haut, large = epaules - 0.15 * d, 1.15 * d
+    # Seul le cou compte : de chaque côté, la limite passe au-dessus des épaules, dans le décor, qui ne bouge pas. Une main ou
+    # un objet levé à côté du cou vient donc entièrement du corps.
+    cou = {k: colonnes_du_cou(k) for k in corps.values()}
 
-    def mains(k):
-        """Hauteur de la main la plus haute devant le buste, vers cette image."""
+    def mains(k, x0, x1):
+        """Hauteur de la main la plus haute sous le cou, vers cette image."""
         hautes = [haut + large]
         for i, (pts, conf) in lus.items():
             m = pts[91:133][conf[91:133] > 0.45]
-            m = m[(m[:, 0] > gauche) & (m[:, 0] < droite)]
-            if abs(i - k) <= pas and len(m) > 5:
+            m = m[(m[:, 0] > x0) & (m[:, 0] < x1)]
+            if abs(i - k) <= pas and len(m) > 2:
                 hautes.append(float(np.sort(m[:, 1])[2]))
         return min(hautes)
 
-    bas = np.array([min(mains(k), mains(corps[k])) for k in ks])
+    bas = np.array([min(mains(k, *cou[corps[k]]), mains(corps[k], *cou[corps[k]])) for k in ks])
     for i in range(0, len(ks), 3):
-        bas[i : i + 3] = np.minimum(bas[i : i + 3], ligne_etrangere(images[ks[i]], images[corps[ks[i]]], haut, float(bas[i : i + 3].min()), gauche, droite))
+        bas[i : i + 3] = np.minimum(bas[i : i + 3], ligne_etrangere(images[ks[i]], images[corps[ks[i]]], haut, float(bas[i : i + 3].min()), *cou[corps[ks[i]]]))
     # D'une image à l'autre, la bande change doucement, sans jamais descendre sur une main
-    large_ = np.pad(bas, 5, "edge")
-    bas = np.array([large_[i : i + 11].min() for i in range(len(bas))])
-    large_ = np.pad(bas, 4, "edge")
-    bas = np.array([large_[i : i + 9].mean() for i in range(len(bas))]) - 0.012
+    large_ = np.pad(bas, 3, "edge")
+    bas = np.array([large_[i : i + 7].min() for i in range(len(bas))])
+    large_ = np.pad(bas, 3, "edge")
+    bas = np.array([large_[i : i + 7].mean() for i in range(len(bas))]) - 0.012
     print(f"Objet reposé : bande de {haut:.3f} à {bas.min():.3f}-{bas.max():.3f} (au plus {haut + large:.3f})", flush=True)
-    return haut, dict(zip(ks, bas.tolist())), gauche, droite, bool(bas.min() - haut >= 0.2 * large)
+    return haut, dict(zip(ks, bas.tolist())), gauche, droite, bool(bas.min() - haut >= 0.09 * large)
 
 
 def ligne_etrangere(tete, corps, haut, bas, gauche, droite):
@@ -214,28 +229,209 @@ def decalages(images, corps, haut, bas, gauche, droite):
     return suite * np.clip(np.arange(1, len(suite) + 1) / 4, 0, 1)[:, None]
 
 
-def deplacer(image, dx, dy, gauche, droite):
-    """La personne (tête et épaules) glisse de (dx, dy) pixels ; loin d'elle, le décor reste où il est."""
+def silhouettes(images, ks, fond):
+    """La personne (0 à 1) sur chaque image : tête, cheveux, cou, épaules. Les couleurs de la personne et du décor sont
+    apprises sur plusieurs images à la fois : sur une seule, les cheveux partaient parfois avec le décor."""
+    import cv2
+
+    ks = list(ks)
+    vues = {k: esquisse(images[k], k) for k in ks}
+    # Le décor sans personne tranche : très différent autour de la tête, c'est elle ; pareil, c'est le décor
+    vide = cv2.resize(fond[..., ::-1], vues[ks[0]][0].shape[1::-1], interpolation=cv2.INTER_AREA)
+    for petit, m in vues.values():
+        ecart = np.abs(cv2.GaussianBlur(petit, (0, 0), 1).astype("f4") - cv2.GaussianBlur(vide, (0, 0), 1)).max(-1)
+        m[(m == cv2.GC_PR_FGD) & (ecart > 40)] = cv2.GC_FGD
+        m[(m != cv2.GC_FGD) & (ecart < 8)] = cv2.GC_BGD
+    choix = [ks[round(i)] for i in np.linspace(0, len(ks) - 1, min(6, len(ks)))]
+    petits, plans = np.concatenate([vues[k][0] for k in choix]), np.concatenate([vues[k][1] for k in choix])
+    fond, sujet = np.zeros((1, 65)), np.zeros((1, 65))
+    cv2.grabCut(petits, plans, None, fond, sujet, 5, cv2.GC_INIT_WITH_MASK)
+    nets = {}
+    for k in ks:
+        petit, m = vues[k]
+        cv2.grabCut(petit, m, None, fond.copy(), sujet.copy(), 2, cv2.GC_EVAL_FREEZE_MODEL)
+        s = np.isin(m, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype("uint8")
+        nets[k] = cv2.morphologyEx(cv2.morphologyEx(s, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))), cv2.MORPH_CLOSE, np.ones((5, 5), "uint8"))
+    sortie = {}
+    for i, k in enumerate(ks):
+        # Un contour raté sur une image est corrigé par ses voisines
+        s = np.median([nets[v] for v in ks[max(0, i - 2) : i + 3]], 0) > 0.5
+        n, zones, t, _ = cv2.connectedComponentsWithStats(s.astype("uint8"))
+        if n > 1:
+            s = zones == 1 + int(np.argmax(t[1:, 4]))
+        h, l = images[k].shape[:2]
+        sortie[k] = cv2.resize(cv2.GaussianBlur(s.astype("f4"), (0, 0), 0.8), (l, h), interpolation=cv2.INTER_LINEAR)
+    return sortie
+
+
+def esquisse(image, k):
+    """L'image en petit, et où chercher la personne d'après les points de « pose » : sûr, peut-être, sûrement pas."""
+    import cv2
+
+    lus = PERSONNE["points"]
+    i = min(lus, key=lambda v: abs(v - k))
+    pts = lus[i][0]
+    l = 270
+    h = round(image.shape[0] * l / image.shape[1]) if image.shape[1] < image.shape[0] else 270
+    l = round(image.shape[1] * h / image.shape[0])
+    petit = cv2.resize(np.ascontiguousarray(image[..., ::-1]), (l, h), interpolation=cv2.INTER_AREA)
+    p = (np.asarray(pts, "f4") * [l, h]).astype("f4")
+    visage = p[23:91]
+    (x0, y0), (x1, y1) = visage.min(0), visage.max(0)
+    lv, hv, cx = x1 - x0, y1 - y0, (x0 + x1) / 2
+    g, d = sorted((p[5], p[6]), key=lambda v: v[0])
+    rond = lambda q: np.round(q).astype("int32")  # noqa: E731
+    m = np.full((h, l), cv2.GC_BGD, "uint8")
+    # Peut-être : cheveux autour du visage, et une large bande autour du corps
+    cv2.ellipse(m, (int(cx), int(y0 + 0.25 * hv)), (int(1.35 * lv), int(1.45 * hv)), 0, 0, 360, cv2.GC_PR_BGD, -1)
+    e = 0.45 * lv
+    cv2.fillPoly(m, [rond([[cx - lv, y1], [cx + lv, y1], [d[0] + 1.6 * e, d[1] - e], [d[0] + 2 * e, h], [g[0] - 2 * e, h], [g[0] - 1.6 * e, d[1] - e]])], cv2.GC_PR_BGD)
+    cv2.ellipse(m, (int(cx), int(y0 + 0.25 * hv)), (int(0.72 * lv), int(0.95 * hv)), 0, 0, 360, cv2.GC_PR_FGD, -1)
+    # Sûr : le visage, le cou, le buste
+    cv2.fillConvexPoly(m, cv2.convexHull(rond(visage)), cv2.GC_FGD)
+    cv2.fillPoly(m, [rond([[cx - 0.25 * lv, y1 - 0.2 * hv], [cx + 0.25 * lv, y1 - 0.2 * hv], [d[0] - 0.1 * lv, d[1] + 0.15 * hv], [d[0] - 0.1 * lv, h], [g[0] + 0.1 * lv, h], [g[0] + 0.1 * lv, g[1] + 0.15 * hv]])], cv2.GC_FGD)
+    return petit, m
+
+
+def details(image, masque, k):
+    """Boucles d'oreilles, mèches fines : hors du contour, mais nettes devant un décor flou. Elles suivent la tête."""
+    import cv2
+
+    lus = PERSONNE["points"]
+    pts = lus[min(lus, key=lambda v: abs(v - k))][0] * [image.shape[1], image.shape[0]]
+    visage = pts[23:91]
+    (x0, y0), (x1, y1) = visage.min(0), visage.max(0)
+    lv, hv = x1 - x0, y1 - y0
+    zone = np.zeros(masque.shape, "uint8")
+    cv2.rectangle(zone, (int(x0 - 0.2 * lv), int(y0)), (int(x1 + 0.2 * lv), int(y1 + 0.25 * hv)), 1, -1)
+    autour = (zone > 0) & (masque < 0.5) & (cv2.dilate(masque, np.ones((2 * int(0.2 * lv) + 1,) * 2, "uint8")) > 0.5)
+    gris = image.astype("f4").mean(-1)
+    net = (np.abs(gris - cv2.GaussianBlur(gris, (0, 0), 4)) > 9) & autour & (cv2.dilate(masque, np.ones((9, 9), "uint8")) < 0.5)
+    if net.sum() > 0.2 * max(1, autour.sum()):
+        return masque  # décor aussi net que la personne : on ne peut pas les distinguer ainsi
+    plus = cv2.morphologyEx(net.astype("uint8"), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)))
+    n, zones, t, _ = cv2.connectedComponentsWithStats(plus)
+    for i in range(1, n):
+        if t[i][4] < 120:
+            plus[zones == i] = 0
+    plus = cv2.dilate(plus, np.ones((5, 5), "uint8"))
+    # Reliés au contour, pour ne pas laisser un vide entre l'oreille et la boucle
+    tout = cv2.morphologyEx(np.maximum(plus, (masque > 0.5).astype("uint8")), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
+    return np.maximum(masque, cv2.GaussianBlur((tout & zone).astype("f4"), (0, 0), 2))
+
+
+def camera_fixe(images):
+    """LongCat fait parfois flotter la caméra (jusqu'à 23 pixels, mesuré le 23/12/2026). Le geste rejoué à l'envers ferait
+    alors aller le bas du décor d'un côté et le haut de l'autre : tout le clip est recalé sur sa première image."""
+    import cv2
+
+    h, l = images[0].shape[:2]
+    k = 540 / min(h, l)
+    t = (round(l * k), round(h * k))
+    gris = [cv2.cvtColor(cv2.resize(np.ascontiguousarray(im), t, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY) for im in images]
+    # Les deux côtés, en haut : le décor, rarement la personne ; ce qui bouge autrement est écarté
+    zone = np.zeros(gris[0].shape, "uint8")
+    zone[: t[1] // 2, : t[0] // 4] = zone[: t[1] // 2, -(t[0] // 4) :] = 255
+    p0 = cv2.goodFeaturesToTrack(gris[0], 200, 0.01, 8, mask=zone)
+    if p0 is None or len(p0) < 20:
+        return images
+    p, bons, pas = p0.copy(), np.ones(len(p0), bool), [(1.0, 0.0, 0.0)]
+    for avant, im in zip(gris, gris[1:]):
+        p, ok, _ = cv2.calcOpticalFlowPyrLK(avant, im, p, None, winSize=(21, 21))
+        bons &= ok[:, 0] > 0
+        if bons.sum() < 15:
+            return images
+        m, dans = cv2.estimateAffinePartial2D(p0[bons], p[bons], ransacReprojThreshold=1.5)
+        if m is None or dans.mean() < 0.4 or abs(m[0, 0] - 1) > 0.05 or np.abs(m[:, 2]).max() > 0.08 * t[0]:
+            return images
+        pas.append((m[0, 0], m[0, 2] / k, m[1, 2] / k))
+    pas = np.array(pas)
+    large = np.pad(pas, ((3, 3), (0, 0)), "edge")
+    pas = np.array([large[i : i + 7].mean(0) for i in range(len(pas))])
+    pas -= pas[0] - [1, 0, 0]
+    sortie, un = [images[0]], np.ones((h, l), "f4")
+    for im, (e, x, y) in zip(images[1:], pas[1:]):
+        m = np.float32([[e, 0, x], [0, e, y]])
+        va = lambda v, **c: cv2.warpAffine(np.ascontiguousarray(v), m, (l, h), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP, **c)  # noqa: E731
+        # Le bord découvert vient de la première image
+        part = cv2.GaussianBlur(cv2.erode(va(un, borderValue=0), np.ones((7, 7), "uint8"), borderValue=1), (0, 0), 2).clip(0, 1)[..., None]
+        sortie.append((va(im, borderMode=cv2.BORDER_REPLICATE) * part + images[0] * (1 - part)).round().clip(0, 255).astype("uint8"))
+    print(f"Caméra recalée : jusqu'à {np.abs(pas[:, 1:]).max():.0f} px", flush=True)
+    return sortie
+
+
+def decor(images, masques, vide):
+    """Le décor sans la personne (caméra fixe) : « vide » est la même image refaite sans personne par l'IA des images, recalée
+    au pixel et aux couleurs du clip. Là où le clip montre lui-même le décor assez souvent, c'est lui qui compte."""
+    import cv2
+
+    h, l = images[0].shape[:2]
+    vide = cv2.resize(np.ascontiguousarray(vide), (l, h), interpolation=cv2.INTER_CUBIC)
+    k = 540 / min(h, l)
+    t = (round(l * k), round(h * k))
+    petit = lambda v: cv2.resize(np.ascontiguousarray(v), t, interpolation=cv2.INTER_AREA)  # noqa: E731
+    libres = {i: cv2.dilate(petit(m), np.ones((9, 9), "uint8")) < 0.02 for i, m in masques.items()}
+    poids = np.sum(list(libres.values()), 0).astype("f4")
+    vu = np.sum([petit(images[i]).astype("f4") * v[..., None] for i, v in libres.items()], 0) / np.maximum(poids, 1)[..., None]
+    sur = poids >= 0.3 * len(masques)
+    # Recalage : des points du décor suivis d'une image à l'autre
+    un, deux = (cv2.cvtColor(v, cv2.COLOR_RGB2GRAY) for v in (petit(vide), vu.round().astype("uint8")))
+    pts = cv2.goodFeaturesToTrack(deux, 600, 0.01, 7, mask=cv2.erode(sur.astype("uint8"), np.ones((15, 15), "uint8")))
+    if pts is not None and len(pts) > 20:
+        arrivee, ok, _ = cv2.calcOpticalFlowPyrLK(deux, un, pts, None, winSize=(31, 31), maxLevel=3)
+        m, bons = cv2.estimateAffine2D(pts[ok[:, 0] > 0], arrivee[ok[:, 0] > 0], ransacReprojThreshold=1.0)
+        if m is not None and np.abs(m[:, :2] - np.eye(2)).max() < 0.05:
+            m[:, 2] /= k
+            vide = cv2.warpAffine(vide, m, (l, h), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    # Mêmes couleurs que le clip : l'écart lu sur le décor visible, étalé doucement sous la personne
+    flou = lambda v: cv2.GaussianBlur(v, (0, 0), 40)  # noqa: E731
+    s_ = sur.astype("f4")
+    ecart = flou((vu - petit(vide).astype("f4")) * s_[..., None]) / np.maximum(flou(s_), 0.02)[..., None]
+    grand = lambda v: cv2.resize(v, (l, h), interpolation=cv2.INTER_CUBIC)  # noqa: E731
+    vide = (vide.astype("f4") + grand(ecart)).clip(0, 255)
+    part = cv2.GaussianBlur(cv2.erode(s_, np.ones((13, 13), "uint8")), (0, 0), 3)
+    return vide + (grand(vu) - vide) * grand(part).clip(0, 1)[..., None]
+
+
+def affiner(image, contour, masque, fond):
+    """Le bord de la découpe : ce qui est pareil au décor n'est pas la personne. Hors du contour (« details »), il faut que
+    ce soit franchement différent."""
+    import cv2
+
+    ecart = np.abs(cv2.GaussianBlur(np.ascontiguousarray(image), (0, 0), 1.5).astype("f4") - cv2.GaussianBlur(fond.astype("f4"), (0, 0), 1.5)).max(-1)
+    c = round(0.045 * min(image.shape[:2])) | 1
+    dedans = cv2.erode(contour, np.ones((c, c), "uint8"))
+    seuil = 10 + 20 * (1 - cv2.dilate(contour, np.ones((7, 7), "uint8")))
+    return np.maximum(dedans, masque * cv2.GaussianBlur(((ecart - seuil) / 14).clip(0, 1), (0, 0), 1))
+
+
+def deplacer_personne(image, masque, fond, dx, dy):
+    """La tête et les épaules glissent de (dx, dy) pixels, le décor derrière ne bouge pas d'un point."""
     import cv2
 
     h, l = image.shape[:2]
-    x = np.arange(l, dtype="f4") / l
-    cote = np.clip(1 - (np.abs(x - (gauche + droite) / 2) - 0.6 * (droite - gauche)) / 0.16, 0, 1)
-    w = np.broadcast_to((cote * cote * (3 - 2 * cote)).astype("f4"), (h, l))
-    gx, gy = np.meshgrid(np.arange(l, dtype="f4"), np.arange(h, dtype="f4"))
-    return cv2.remap(np.ascontiguousarray(image), gx - np.float32(dx) * w, gy - np.float32(dy) * w, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    if abs(dx) + abs(dy) < 0.5:
+        return image
+    m = np.float32([[1, 0, dx], [0, 1, dy]])
+    glisse = lambda v: cv2.warpAffine(np.ascontiguousarray(v), m, (l, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)  # noqa: E731
+    dessus = glisse(masque).clip(0, 1)[..., None]
+    # Là où était la personne (et son bord flou), le décor reconstitué ; ailleurs, l'image elle-même
+    trou = cv2.GaussianBlur(cv2.dilate(masque, np.ones((35, 35), "uint8")), (0, 0), 4)[..., None].clip(0, 1)
+    return ((image * (1 - trou) + fond * trou) * (1 - dessus) + glisse(image) * dessus).round().clip(0, 255).astype("uint8")
 
 
-def reposer(images, depart=0, bande=None):
+def reposer(images, depart, vide, bande=None):
     """L'objet est rendu exactement à sa place : la main refait à l'envers le chemin par lequel elle l'a pris, et la dernière
     image est celle où elle allait le prendre (« depart »). LongCat, lui, le repose quand il veut, ou jamais (1 clip sur 8, essais du 23/12/2026).
     Seul le corps revient en arrière : la tête, donc la bouche et la voix, reste celle du clip, dans l'ordre. Elle est d'abord
     remise d'aplomb sur les épaules (« decalages »). Entre les deux,
     du cou à la poitrine, RIFE passe de l'une à l'autre (un instant différent à chaque hauteur)."""
+    import cv2
     import torch
 
     import amelioration as a
 
+    images = camera_fixe(images)
     n = len(images)
     pivot = (n - 1 + depart) // 2
     corps = {k: max(depart, 2 * pivot - k) for k in range(pivot + 1, n)}
@@ -243,19 +439,30 @@ def reposer(images, depart=0, bande=None):
     if not assez:
         return None
     h, l = images[0].shape[:2]
-    y = np.arange(h) / h
     monte = lambda v: (lambda t: t * t * (3 - 2 * t))(np.clip(v, 0, 1)).astype("f4")  # noqa: E731
-    colonne = lambda v: torch.from_numpy(v)[None, None, :, None].repeat(1, 1, 1, l).to(a.APPAREIL)  # noqa: E731
+    plan = lambda v: torch.from_numpy(np.ascontiguousarray(v, "f4"))[None, None].to(a.APPAREIL)  # noqa: E731
+    x = np.arange(l) / l
     glisse = decalages(images, corps, haut, bas, gauche, droite)
+    ks = sorted({*corps, *corps.values()})
+    # D'abord en gros, pour caler le décor vide ; puis la découpe fine
+    gros = {k: cv2.resize((esquisse(images[k], k)[1] != cv2.GC_BGD).astype("f4"), (l, h)) for k in ks[::4]}
+    masques = silhouettes(images, ks, decor(images, gros, vide))
+    larges = {k: details(images[k], m, k) for k, m in masques.items()}
+    fond = decor(images, larges, vide)
+    masques = {k: affiner(images[k], masques[k], larges[k], fond) for k in corps}
     a.fluidifier(a.en_tenseur([im[:64, :64] for im in images[:2]]))  # charge RIFE
     sortie = list(images[: pivot + 1])
     with torch.inference_mode():
         for k in range(pivot + 1, n):
+            # Hors du cou, la limite monte au-dessus des épaules
+            g, d = colonnes_du_cou(corps[k])
+            loin = monte((np.abs(x - (g + d) / 2) - (d - g) / 2) / (0.6 * (d - g)))
+            y = np.arange(h)[:, None] / h + 1.2 * (bas[k] - haut + 0.05) * loin[None]
             part = (bas[k] - haut) * 0.3
-            instant = colonne(monte((y - haut - part / 2) / (bas[k] - haut - part)))
+            instant = plan(monte((y - haut - part / 2) / (bas[k] - haut - part)))
             # Aux deux bouts de la bande, on revient doucement aux images exactes
-            dehors_haut, dehors_bas = colonne(1 - monte((y - haut) / part)), colonne(monte((y - bas[k] + part) / part))
-            dessus = deplacer(images[k], *glisse[k - pivot - 1], gauche, droite)
+            dehors_haut, dehors_bas = plan(1 - monte((y - haut) / part)), plan(monte((y - bas[k] + part) / part))
+            dessus = deplacer_personne(images[k], masques[k], fond, *glisse[k - pivot - 1])
             tete, dessous = a.en_tenseur([dessus]), a.en_tenseur([images[corps[k]]])
             milieu = a.EN_MEMOIRE["rife"](tete, dessous, instant, [16, 8, 4, 2], True, False).clamp(0, 1)
             image = milieu * (1 - dehors_haut - dehors_bas).clamp(0, 1) + tete * dehors_haut + dessous * dehors_bas
@@ -336,7 +543,9 @@ def travail(entree):
                 deposer(m["upload_url"], wav, "audio/wav")
             return {"morceaux": len(entree["morceaux"])}
         if action == "controler":
-            import cv2
+            from PIL import Image
+
+            from decoupe import avec_marges
 
             images = lire(prendre(entree["video_url"], os.path.join(d, "clip.mp4")), 0, int(entree["images"]))
             if len(images) < 10:
@@ -349,7 +558,7 @@ def travail(entree):
                 # Reposé : seul l'aller compte, la suite en est refaite
                 note, fautes = juger(images[: (len(images) - 1 + depart) // 2 + 1] if repose else images, entree["boite"], bool(entree.get("attente")))
             if repose and note < 9:
-                repris = reposer(images, depart)
+                repris = reposer(images, depart, np.asarray(Image.open(prendre(entree["vide_url"], os.path.join(d, "vide"))).convert("RGB")))
                 if repris is None:
                     note, fautes = 9.0, ["la main est trop près du visage"]
                 else:
@@ -357,7 +566,7 @@ def travail(entree):
                     ecrire(images, video)
                     deposer(entree["video_upload_url"], video, "video/mp4")
             fin = os.path.join(d, "fin.jpg")
-            cv2.imwrite(fin, np.ascontiguousarray(images[-1][..., ::-1]), [cv2.IMWRITE_JPEG_QUALITY, 96])
+            avec_marges(Image.fromarray(images[-1])).save(fin, quality=96)
             deposer(entree["upload_url"], fin, "image/jpeg")
             print(f"Contrôle du geste : note {note:.2f}, {fautes or 'bon'}", flush=True)
             return {"note": round(note, 3), "fautes": fautes, "image_path": entree["image_path"]}
