@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
+import { Assemblage } from "../lipsync/assemblage";
 import { Retouches, type SequenceFaite } from "./retouches";
 import { annulerAnimation, reessayerAnimation, supprimerAnimation } from "./actions";
 
@@ -23,6 +24,8 @@ export type ResultatAnimation = {
   etat: "attente" | "en_cours" | "prete" | "echec" | "annulee" | "non_partie";
   // Dernière version finie, même pendant une retouche
   url: string | null;
+  // Change à chaque retouche : un montage qui contient la vidéo est alors refait
+  version: string;
   importee: boolean;
   sequences: SequenceFaite[];
   erreur: string | null;
@@ -31,6 +34,11 @@ export type ResultatAnimation = {
 export function ResultatsAnimation({ resultats }: { resultats: ResultatAnimation[] }) {
   const router = useRouter();
   const [ouverte, setOuverte] = useState<string | null>(null);
+  // Vidéos cochées pour être assemblées, dans l'ordre où elles ont été cochées
+  const [cochees, setCochees] = useState<string[]>([]);
+  const cocher = (id: string) => setCochees((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  const pretes = new Map(resultats.filter((r) => r.url).map((r) => [r.id, r]));
+  const aAssembler = cochees.flatMap((id) => pretes.get(id) ?? []);
   const choisie = resultats.find((r) => r.id === ouverte && r.url && r.sequences.length && r.etat !== "en_cours");
   const [avancements, setAvancements] = useState<Record<string, Avancement>>({});
   const cle = resultats.filter((r) => r.etat === "en_cours").map((r) => r.id).join(",");
@@ -71,6 +79,10 @@ export function ResultatsAnimation({ resultats }: { resultats: ResultatAnimation
   return (
     <div className="flex flex-col gap-3">
       <h2 className="text-lg font-semibold">Vos vidéos</h2>
+      {pretes.size >= 2 ? (
+        <p className="text-sm text-sourdine">Cochez les vidéos à mettre bout à bout : elles s&apos;assemblent toutes seules.</p>
+      ) : null}
+      <Assemblage choisies={aAssembler.map((r) => ({ id: r.version, titre: r.titre, url: r.url! }))} nom="animation-voix-montage" />
       {choisie ? <Retouches key={choisie.id + choisie.url} id={choisie.id} titre={choisie.titre} importee={choisie.importee} sequences={choisie.sequences} fermer={() => setOuverte(null)} /> : null}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {resultats.map((r) => {
@@ -99,6 +111,12 @@ export function ResultatsAnimation({ resultats }: { resultats: ResultatAnimation
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2">
+                {r.url ? (
+                  <label className="flex shrink-0 cursor-pointer items-center gap-1" title="Assembler cette vidéo avec d'autres">
+                    <input type="checkbox" className="size-4" aria-label={`Assembler ${r.titre}`} checked={cochees.includes(r.id)} onChange={() => cocher(r.id)} />
+                    {cochees.includes(r.id) ? <span className="text-xs font-bold tabular-nums">{aAssembler.findIndex((c) => c.id === r.id) + 1}</span> : null}
+                  </label>
+                ) : null}
                 <span className="min-w-24 flex-1 truncate font-medium">{r.titre}</span>
                 <span className="shrink-0 text-xs text-sourdine">{new Date(r.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span>
                 {r.url && r.sequences.length && !tourne ? (

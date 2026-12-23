@@ -22,7 +22,7 @@ const formeDe = (l: number, h: number) => (h > l * 1.1 ? "9:16" : l > h * 1.1 ? 
 
 // Les vidéos cochées, mises bout à bout dans l'ordre où elles ont été cochées, avec leur voix : le montage se fait tout seul
 // dans le navigateur (même moteur que la page « Montage », 1080p, 30 images/s) dès que deux vidéos sont cochées.
-export function Assemblage({ choisies }: { choisies: Choisie[] }) {
+export function Assemblage({ choisies, nom = "lip-sync-assemble" }: { choisies: Choisie[]; nom?: string }) {
   const [pct, setPct] = useState<number | null>(null);
   const [resultat, setResultat] = useState<{ url: string; extension: string } | null>(null);
   const [erreur, setErreur] = useState("");
@@ -97,7 +97,7 @@ export function Assemblage({ choisies }: { choisies: Choisie[] }) {
       {resultat ? (
         <div className="flex flex-col gap-2">
           <video src={resultat.url} controls playsInline className="max-h-[70vh] w-full rounded-xl bg-black" />
-          <a href={resultat.url} download={`lip-sync-assemble.${resultat.extension}`} className="bouton flex items-center gap-2 self-start px-3 py-1.5">
+          <a href={resultat.url} download={`${nom}.${resultat.extension}`} className="bouton flex items-center gap-2 self-start px-3 py-1.5">
             <Download className="size-4" aria-hidden />
             Télécharger la vidéo assemblée
           </a>
