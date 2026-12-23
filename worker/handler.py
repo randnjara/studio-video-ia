@@ -49,7 +49,7 @@ from diffusers import (
 )
 from diffusers.utils import export_to_video
 from huggingface_hub import hf_hub_download, list_repo_files
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 from amelioration import finitions
 from decoupe import ecart, garder_source, note_retrait, vers_cadre
@@ -592,7 +592,8 @@ CONSIGNE_CADRE = (
     "The neighbours on both sides, outside the frame, stay untouched. Everything else keeps its exact place: the other objects, the person, the hands, the framing."
 )
 CONSIGNE_CONTACT = (
-    "{debut}The hand on the {cote} side of the picture reaches straight down and grips {nom} from above: the fingers touch its top and its front. "
+    "{debut}Move the person's arm on the {cote} side of the picture: that same hand leaves its place and now grips {nom} from above: the fingers touch its top and its front. "
+    "Where that hand was before, there is no hand any more, only the clothes or the background behind it. The person has exactly two hands. "
     "{nom} still stands on the surface, at exactly the same place and size as before. "
     "All the objects stay on the surface in the same row and the same order; none is moved, removed or added. "
     "Only one hand touches it; the other hand keeps its pose. The person, the face, the clothes, the place and the framing stay identical."
@@ -613,8 +614,8 @@ def rangee_changee(source, image, place):
 RESEAUX_POSE = {}
 
 
-def main_sur_objet(image, place, cote):
-    """La main du bon côté est-elle posée sur l'objet ? (note : 0 = parfait ; distance en largeurs d'objet)"""
+def corps_lu(image):
+    """Points du corps et des mains de la personne (pixels) et leur sûreté ; None si personne n'est vu."""
     import cv2
     import pose
 
@@ -623,12 +624,61 @@ def main_sur_objet(image, place, cote):
         if modele not in RESEAUX_POSE:
             RESEAUX_POSE[modele] = cv2.dnn.readNetFromONNX(modele)
     pose._reseaux.update(RESEAUX_POSE)
-    personnes, points = pose.personnes, pose.points
     bgr = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
-    gens = personnes(bgr)
+    gens = pose.personnes(bgr)
     if len(gens) == 0:
+        return None
+    pts, conf = pose.points(bgr, gens[0])
+    return np.asarray(pts, "f4"), np.asarray(conf, "f4")
+
+
+def ancienne_main(source, image, avant, apres, cote):
+    """Part de l'ancienne main encore là alors que le bras est parti vers l'objet (0 : partie ; 1 : une troisième main)."""
+    import cv2
+
+    p, epaule, coude, poignet = (112, 6, 8, 10) if cote == "left" else (91, 5, 7, 9)
+    (pa, ca), (pb, cb) = avant, apres
+    vus = ca[p : p + 21] > 0.3
+    if vus.sum() < 8:
+        return 0.0  # main cachée sur la photo : rien à comparer
+    a, b = (np.asarray(i.convert("RGB").filter(ImageFilter.GaussianBlur(2)), "f4") for i in (source, image))
+    h, l = a.shape[:2]
+    main = pa[p : p + 21][vus]
+    grand = float(np.ptp(main, 0).max())
+    zone, bras = np.zeros((h, l), "uint8"), np.zeros((h, l), "uint8")
+    for x, y in main:
+        cv2.circle(zone, (int(x), int(y)), max(2, int(0.08 * grand)), 1, -1)
+    peau = np.median(a[zone > 0], 0)
+    zone = (zone > 0) & (np.abs(a - peau).max(-1) < 60)
+    # L'ancienne main est restée telle quelle alors que de la peau est apparue à côté : une main de plus a été dessinée
+    x0, y0, x1, y1 = main[:, 0].min(), main[:, 1].min(), main[:, 0].max(), main[:, 1].max()
+    cadre = np.s_[max(0, int(y0 - 1.5 * grand)) : int(y1 + 1.5 * grand), max(0, int(x0 - 1.5 * grand)) : int(x1 + 1.5 * grand)]
+    neuve = (np.abs(b[cadre] - peau).max(-1) < 60) & (np.abs(a[cadre] - peau).max(-1) > 60)
+    neuve = cv2.morphologyEx(neuve.astype("uint8"), cv2.MORPH_OPEN, np.ones((7, 7), "uint8")).sum() / (grand * grand)
+    memes = float((np.abs(a - b).max(-1)[zone] < 14).mean())
+    print(f"Main d'avant : {memes:.2f} inchangée, {neuve:.3f} de peau nouvelle", flush=True)
+    if neuve > 0.03 and memes > 0.7:
+        return memes
+    # Le bras et la main d'aujourd'hui peuvent passer au même endroit : on n'y regarde pas
+    large = max(3, int(0.35 * grand))
+    for u, v in ((epaule, coude), (coude, poignet)):
+        if cb[u] > 0.3 and cb[v] > 0.3:
+            cv2.line(bras, tuple(int(q) for q in pb[u]), tuple(int(q) for q in pb[v]), 1, 2 * large)
+    for (x, y), c in zip(pb[p : p + 21], cb[p : p + 21]):
+        if c > 0.3:
+            cv2.circle(bras, (int(x), int(y)), large, 1, -1)
+    libre = zone & (bras == 0)
+    if libre.sum() < 0.25 * zone.sum():
+        return 0.0
+    return float((np.abs(b[libre] - peau).max(-1) < 60).mean())
+
+
+def main_sur_objet(image, place, cote, source=None, avant=None):
+    """La main du bon côté est-elle posée sur l'objet ? (note : 0 = parfait ; distance en largeurs d'objet)"""
+    lu = corps_lu(image)
+    if lu is None:
         return 9.0
-    pts, conf = points(bgr, gens[0])
+    pts, conf = lu
     l, h = image.size
     x0, y0, x1, y1 = place[0] * l / 1000, place[1] * h / 1000, place[2] * l / 1000, place[3] * h / 1000
     def loin(premier):
@@ -640,7 +690,10 @@ def main_sur_objet(image, place, cote):
         return float(np.sort(d)[: max(3, len(d) // 4)].mean() / (x1 - x0))
     droite, gauche = loin(91), loin(112)  # 91 : main gauche de la personne, à droite de l'image
     bonne, autre = (gauche, droite) if cote == "left" else (droite, gauche)
-    return bonne + max(0, 0.6 - autre)
+    reste = ancienne_main(source, image, avant, lu, cote) if avant is not None else 0.0
+    if reste > 0.3:
+        print(f"Ancienne main encore là ({reste:.2f}) : image refusée", flush=True)
+    return bonne + max(0, 0.6 - autre) + (2.0 if reste > 0.3 else 0.0)
 
 
 def encadrer(image, boite):
@@ -700,17 +753,20 @@ def generer_main(pipe, entree):
     if place is None:
         return {"error": "l'objet demandé n'a pas pu être isolé dans l'image."}
 
+    avant = corps_lu(source)
+
     def contact(essai):
         cadre = essai % 2 == 0
         dit = CONSIGNE_CONTACT.format(cote=cote, nom=nom, debut="Remove the red frame; it only shows which object is meant. " if cadre else "")
         image = une(essai, encadrer(source, place) if cadre else source, dit).resize(source.size, Image.LANCZOS)
-        return main_sur_objet(image, place, cote) + 0.25 * rangee_changee(source, image, place), image
+        image = garder_source(source, image, avant, corps_lu(image))
+        return main_sur_objet(image, place, cote, source, avant) + 0.25 * rangee_changee(source, image, place), image
 
     photo = meilleure("contact", contact)
     if photo is None:
         return {"error": "la main n'a pas pu être posée sur l'objet."}
     tampon = BytesIO()
-    garder_source(source, photo).save(tampon, format="JPEG", quality=95)
+    photo.save(tampon, format="JPEG", quality=95)
     signaler("envoi", None, "dépôt de la photo", forcer=True)
     envoi = requests.put(entree["upload_url"], data=tampon.getvalue(), headers={"Content-Type": "image/jpeg", "x-upsert": "true"}, timeout=120)
     if not envoi.ok:

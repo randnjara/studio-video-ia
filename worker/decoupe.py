@@ -97,11 +97,56 @@ def note_retrait(photo, vide, indice):
     return float(note), place
 
 
-def garder_source(source, image):
-    """L'image refaite, là où elle a vraiment changé (le bras, la main) ; partout ailleurs, la source intacte : le visage,
-    les vêtements et le décor ne sont jamais redessinés."""
+def aligner(source, image):
+    """L'IA rend l'image à peine décalée ou agrandie : remise exactement sur la source."""
     import cv2
 
+    l, h = 640, round(source.height * 640 / source.width)
+    g = lambda i: cv2.GaussianBlur(cv2.cvtColor(np.asarray(i.convert("RGB").resize((l, h), Image.LANCZOS)), cv2.COLOR_RGB2GRAY), (0, 0), 2)  # noqa: E731
+    a, b = g(source), g(image)
+    m = np.eye(2, 3, dtype="f4")
+    try:
+        for _ in range(2):  # au second passage, sans ce qui a vraiment changé (le bras)
+            recale = cv2.warpAffine(b, m, (l, h), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+            fixe = (cv2.dilate((cv2.absdiff(a, recale) > 25).astype("uint8"), np.ones((15, 15), "uint8")) == 0).astype("uint8")
+            _, m = cv2.findTransformECC(a, b, m, cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_COUNT, 80, 1e-6), fixe, 5)
+    except cv2.error:
+        return image
+    if np.abs(m[:, :2] - np.eye(2)).max() > 0.05 or np.abs(m[:, 2]).max() > 0.05 * l:
+        return image  # recalage douteux
+    k = source.width / l
+    m[:, 2] *= k
+    r = cv2.warpAffine(np.asarray(image.convert("RGB")), m, source.size, flags=cv2.INTER_CUBIC + cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    return Image.fromarray(r)
+
+
+def zone_des_bras(corps, taille, echelle):
+    """Avant-bras et mains d'une personne lue par « pose », élargis."""
+    import cv2
+
+    m = np.zeros((taille[1], taille[0]), "uint8")
+    if corps is None:
+        return m
+    pts, conf = np.asarray(corps[0]) * echelle, corps[1]
+    for coude, poignet, main in ((7, 9, 91), (8, 10, 112)):
+        vus = pts[main : main + 21][np.asarray(conf[main : main + 21]) > 0.3]
+        if len(vus) < 8:
+            continue
+        r = max(3, int(0.28 * np.ptp(vus, 0).max()))
+        cv2.fillConvexPoly(m, cv2.convexHull(vus.round().astype("int32")), 1)
+        cv2.polylines(m, [cv2.convexHull(vus.round().astype("int32"))], True, 1, 2 * r)
+        if conf[coude] > 0.3 and conf[poignet] > 0.3:
+            cv2.line(m, tuple(int(v) for v in pts[coude]), tuple(int(v) for v in pts[poignet]), 1, 3 * r)
+    return m
+
+
+def garder_source(source, image, avant=None, apres=None):
+    """L'image refaite, là où elle a vraiment changé (les bras, les mains) ; partout ailleurs, la source intacte : le visage,
+    les vêtements et le décor ne sont jamais redessinés. avant, apres : la personne lue sur les deux images ; ses anciennes et
+    ses nouvelles mains sont prises en entier, sinon des doigts d'avant restent à côté de la main d'après."""
+    import cv2
+
+    image = aligner(source, image)
     d = ecart(source, image)
     k = LARGEUR / 40
     m = cv2.morphologyEx((d > 14).astype("uint8"), cv2.MORPH_OPEN, np.ones((3, 3), "uint8"))
@@ -109,6 +154,8 @@ def garder_source(source, image):
     for i in range(1, n):
         if tailles[i][4] < 0.0012 * m.size:
             m[zones == i] = 0
+    for corps in (avant, apres):
+        m |= zone_des_bras(corps, (m.shape[1], m.shape[0]), LARGEUR / source.width)
     m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(k) | 1, int(k) | 1)))
     m = cv2.GaussianBlur(m.astype("f4"), (0, 0), k / 5)
     m = cv2.resize(m, source.size, interpolation=cv2.INTER_LINEAR)[..., None]
