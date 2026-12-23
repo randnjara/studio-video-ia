@@ -9,8 +9,12 @@ export const marqueEnvoi = () => `${ENVOI}:${Date.now()}`;
 
 export const estEnvoi = (job: string | null | undefined): job is string => job === ENVOI || (typeof job === "string" && job.startsWith(`${ENVOI}:`));
 
-// Un vrai numéro de travail serveur (ni vide, ni marque d'envoi)
-export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job);
+// Lip-sync où la personne prend un objet : la vidéo se fait en plusieurs petits travaux, suivis dans takes.controle.objets
+export const OBJETS = "objets";
+export const estObjets = (job: string | null | undefined): job is string => job === OBJETS;
+
+// Un vrai numéro de travail serveur (ni vide, ni marque d'envoi, ni prise d'objet)
+export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job);
 
 // Temps écoulé depuis la prise pour l'envoi ; « secours » pour l'ancienne marque sans heure
 export function depuisEnvoi(job: string, secours: number, maintenant = Date.now()) {
