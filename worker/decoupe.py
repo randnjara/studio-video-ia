@@ -97,6 +97,19 @@ def note_retrait(photo, vide, indice):
     return float(note), place
 
 
+def avec_marges(image):
+    """LongCat calcule en 480 × 832 (ou 832 × 480) : il coupe les bords d'une image 9:16 ou 16:9, puis la vidéo est encore
+    recoupée. Chaque clip sortait donc agrandi de 3 % par rapport à son image de départ, et le décor sautait d'un clip à
+    l'autre. Ici l'image reçoit d'avance les bords qui seront coupés : la vidéo garde exactement son cadre."""
+    import cv2
+
+    a = np.asarray(image.convert("RGB"))
+    h, l = a.shape[:2]
+    x = max(0, round((h * 480 / 832 - l) / 2)) if h > 1.2 * l else 0
+    y = max(0, round((l * 480 / 832 - h) / 2)) if l > 1.2 * h else 0
+    return Image.fromarray(cv2.copyMakeBorder(a, y, y, x, x, cv2.BORDER_REFLECT_101))
+
+
 def aligner(source, image):
     """L'IA rend l'image à peine décalée ou agrandie : remise exactement sur la source."""
     import cv2

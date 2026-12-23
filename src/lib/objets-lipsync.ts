@@ -32,6 +32,7 @@ type Etat = {
   morceaux?: Morceau[];
   coupe?: Travail;
   montage?: Travail;
+  vide?: Travail & { chemin: string };
   erreur?: string;
 };
 
@@ -67,6 +68,10 @@ async function lirePhoto(photoUrl: string, gestes: string, mots: Mot[], duree: n
     return "attendre";
   }
 }
+
+// La même image sans personne : ce qu'il y a derrière la tête quand l'objet est reposé (le décor reste alors immobile)
+const SANS_PERSONNE =
+  "Remove the person completely. Keep the exact same place, camera, framing, light and every object unchanged; show what was behind the person: the rest of the background and the table, natural and continuous, with the same blur. Nobody in the picture.";
 
 const imagesDe = (m: Part) => Math.round(m.fin * IPS) - Math.round(m.debut * IPS);
 
@@ -213,6 +218,13 @@ export async function avancerObjets(
           m.depart = m.main.chemin;
           m.boite = Array.isArray(r.boite) ? (r.boite as number[]) : cible.boite;
         }
+        if (m.repose && !s.vide?.ok) {
+          s.vide ??= { chemin: `${dossier}-vide.jpg` };
+          const r = await faire(s.vide, "photo", async () =>
+            lancerTravailPhoto({ mode: "image", prompt: SANS_PERSONNE, reference_urls: [await lien(m.depart!)], format: p.format, seed: p.seed, image_path: s.vide!.chemin, upload_url: await depot(s.vide!.chemin) }),
+          );
+          if (!r) break;
+        }
         const nouveau = () => {
           const base = `${dossier}-geste${s.tour}-${k}-${m.clips.length}`;
           m.clips.push({ video: { chemin: `${base}.mp4` }, controle: { image: `${base}.jpg`, video: `${base}-repose.mp4` } });
@@ -233,7 +245,7 @@ export async function avancerObjets(
         const r = await faire(clip.controle, "photo", async () =>
           lancerTravailPhoto({
             mode: "prise", action: "controler", projet_id: projectId, video_url: await lien(clip.video.chemin), boite: m.boite, images: imagesDe(m), repose: m.repose, attente: m.genre === "attente",
-            image_path: clip.controle.image, upload_url: await depot(clip.controle.image), ...(m.repose ? { video_upload_url: await depot(clip.controle.video) } : {}),
+            image_path: clip.controle.image, upload_url: await depot(clip.controle.image), ...(m.repose ? { vide_url: await lien(s.vide!.chemin), video_upload_url: await depot(clip.controle.video) } : {}),
           }),
         );
         if (!r) break;
