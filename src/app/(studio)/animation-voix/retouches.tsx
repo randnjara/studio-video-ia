@@ -16,6 +16,7 @@ export function Retouches({ id, titre, importee, sequences, fermer }: { id: stri
   const router = useRouter();
   const [choix, setChoix] = useState(0);
   const [mode, setMode] = useState<"refaire" | "corriger">(importee ? "corriger" : "refaire");
+  const [remplacer, setRemplacer] = useState(false);
   const [demande, setDemande] = useState("");
   const [debut, setDebut] = useState("0");
   const [fin, setFin] = useState(sequences[0].duree.toFixed(1));
@@ -96,7 +97,7 @@ export function Retouches({ id, titre, importee, sequences, fermer }: { id: stri
         id,
         mode === "refaire"
           ? { type: "refaire", clip: q.clip, demande }
-          : { type: "corriger", clip: q.clip, demande, debut: nombre(debut), fin: nombre(fin), masque: await envoyerPhoto(id, await masque()), reference: reference ? await envoyerPhoto(id, reference) : undefined },
+          : { type: "corriger", clip: q.clip, demande, remplacer, debut: nombre(debut), fin: nombre(fin), masque: await envoyerPhoto(id, await masque()), reference: reference ? await envoyerPhoto(id, reference) : undefined },
       );
       if ("erreur" in r) throw new Error(r.erreur);
       fermer();
@@ -184,6 +185,13 @@ export function Retouches({ id, titre, importee, sequences, fermer }: { id: stri
           </label>
           {mode === "corriger" ? (
             <>
+              <label>
+                <span className="etiquette">But</span>
+                <select className="champ" value={remplacer ? "remplacer" : "reparer"} onChange={(e) => setRemplacer(e.target.value === "remplacer")}>
+                  <option value="reparer">Réparer un défaut (se raccorde aux images voisines)</option>
+                  <option value="remplacer">Remplacer ce qu&apos;on voit par autre chose</option>
+                </select>
+              </label>
               <div className="grid grid-cols-2 gap-3">
                 {([["De (s)", debut, setDebut], ["À (s)", fin, setFin]] as const).map(([l, v, change]) => (
                   <div key={l}>

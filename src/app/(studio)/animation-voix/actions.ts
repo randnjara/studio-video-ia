@@ -85,7 +85,7 @@ export async function reessayerAnimation(projectId: string) {
 // est resynchronisée sur toute la vidéo. L'ancienne version reste enregistrée.
 export type Retouche =
   | { type: "refaire"; clip: number; demande: string }
-  | { type: "corriger"; clip: number; demande: string; debut: number; fin: number; masque: string; reference?: string };
+  | { type: "corriger"; clip: number; demande: string; remplacer: boolean; debut: number; fin: number; masque: string; reference?: string };
 
 export async function retoucherAnimation(projectId: string, r: Retouche) {
   const { supabase, profile } = await requireProfile();
@@ -103,7 +103,7 @@ export async function retoucherAnimation(projectId: string, r: Retouche) {
     if (!demande) return { erreur: "Écrivez ce qu'il faut voir dans la zone peinte." };
     const [debut, fin] = [Number(r.debut), Number(r.fin)];
     if (!Number.isFinite(debut) || !Number.isFinite(fin)) return { erreur: "Choisissez le début et la fin de la correction." };
-    suite = corrigerZone(fini.etat, { clip, demande, debut: Math.max(0, debut), fin, masque: r.masque, reference: r.reference });
+    suite = corrigerZone(fini.etat, { clip, demande, remplacer: r.remplacer === true, debut: Math.max(0, debut), fin, masque: r.masque, reference: r.reference });
   }
   if (typeof suite === "string") return { erreur: suite };
   const erreur = await demander(supabase, profile.id, projectId, fini.sceneId, suite);

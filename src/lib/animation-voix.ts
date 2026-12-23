@@ -15,7 +15,7 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
 export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean };
-export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; texte?: string; reference?: string; garde?: boolean };
+export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 export type Etat = {
   v: number;
   etape: "texte" | "clips" | "corrections" | "bouche" | "pret";
@@ -23,6 +23,7 @@ export type Etat = {
   occupe?: number;
   reglages: Reglages;
   texteDepuis?: number;
+  textesRates?: number;
   photoUrl?: string;
   clips: Clip[];
   corrections: Correction[];
@@ -134,6 +135,12 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     s.photoUrl ??= photo ? await lien(photo) : undefined;
     const r = Date.now() - s.texteDepuis > TEXTE_MAX_MS ? null : await demanderTexte(systeme, demande, s.photoUrl, n);
     if (r === "attendre") return null;
+    // Réponse illisible : redemandée deux fois avant d'envoyer la demande telle quelle
+    if (!r && (s.textesRates ?? 0) < 2 && Date.now() - s.texteDepuis < TEXTE_MAX_MS) {
+      s.textesRates = (s.textesRates ?? 0) + 1;
+      return null;
+    }
+    s.textesRates = undefined;
     s.texteDepuis = undefined;
     s.photoUrl = undefined;
     return r ?? secours();
@@ -216,7 +223,10 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           video_url: await lien(cible.video!), masque_url: await lien(c.masque), debut: c.debut, fin: c.fin,
           ...(c.reference ? { reference_urls: [await lien(c.reference)] } : {}),
           // Les images communes avec les séquences voisines ne changent pas : pas de saut au raccord
-          garder_debut: c.clip > 0, garder_fin: c.clip < s.clips.length - 1,
+          garder_debut: c.clip > 0, garder_fin: c.clip < s.clips.length - 1, remplacer: Boolean(c.remplacer),
+          // Remplacer demande de suivre le texte : premier expert sans LoRA rapide, avec guidage (la version rapide a posé une boîte
+          // orange au lieu de verte, le 23/12/2026)
+          ...(c.remplacer || g.mouvement === "fort" ? { mouvement: "fort" } : {}),
           seed: g.seed + 100 + i, ...(g.etapes ? { etapes: g.etapes } : {}), ...(g.guidage ? { guidage: g.guidage } : {}),
           video_path: video, upload_url: await depot(video), ...(g.source ? {} : { last_frame_path: image, last_frame_upload_url: await depot(image) }),
           sans_finition: true,

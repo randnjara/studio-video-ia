@@ -52,11 +52,14 @@ def cadre(masque):
     return (x, y, gl, gh), (cl, ch)
 
 
-def morceaux(debut, fin, total, garder_debut=False, garder_fin=False):
+def morceaux(debut, fin, total, garder_debut=False, garder_fin=False, remplacer=False):
     """Suites (première image, dernière image, première gardée, dernière gardée) couvrant debut..fin (inclus). L'image juste
-    avant et l'image juste après la correction, quand elles existent, restent telles quelles et guident le raccord."""
+    avant et l'image juste après la correction, quand elles existent, restent telles quelles et guident le raccord.
+    « remplacer » : elles montrent justement ce qui doit changer, le modèle recopierait l'ancien ; il part donc de rien."""
     a, garde_a = (debut - 1, True) if debut > 0 else (0, garder_debut)
     b, garde_b = (fin + 1, True) if fin < total - 1 else (total - 1, garder_fin)
+    if remplacer:
+        a, garde_a, b, garde_b = debut, False, fin, False
     sortie = []
     while True:
         z = min(b, a + MORCEAU - 1)
@@ -67,6 +70,12 @@ def morceaux(debut, fin, total, garder_debut=False, garder_fin=False):
         if z == b:
             return sortie
         a, garde_a = z, True
+
+
+def en_octets(image):
+    """Image rendue par diffusers (tableau de 0 à 1, ou image PIL) → RGB sur 8 bits."""
+    a = np.asarray(image)
+    return (a.clip(0, 1) * 255).round().astype(np.uint8) if a.dtype.kind == "f" else a[..., :3]
 
 
 def corriger(entree, calculer, signaler):
@@ -101,7 +110,7 @@ def corriger(entree, calculer, signaler):
         b = max(a, min(total - 1, round(float(entree.get("fin") or total / fps) * fps)))
         if b - a < 4:
             a, b = max(0, a - 4), min(total - 1, b + 4)
-        suites = morceaux(a, b, total, bool(entree.get("garder_debut")), bool(entree.get("garder_fin")))
+        suites = morceaux(a, b, total, bool(entree.get("garder_debut")), bool(entree.get("garder_fin")), bool(entree.get("remplacer")))
 
         lecture = subprocess.Popen([FFMPEG, "-loglevel", "error", "-nostdin", "-i", source, "-an", "-vsync", "0", "-vf", f"scale={l}:{h}:flags=lanczos+accurate_rnd+full_chroma_int", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
         fini = os.path.join(tmp, "fini.mp4")
@@ -143,7 +152,7 @@ def corriger(entree, calculer, signaler):
                     images.append(Image.fromarray(vide))
                     masques.append(cree)
             signaler("calcul", 100 * k / len(suites), f"zone corrigée, morceau {k + 1}/{len(suites)}", forcer=True)
-            faites = [np.asarray(im.convert("RGB")) for im in calculer(images, masques, cl, ch, f"zone corrigée {k + 1}/{len(suites)}")][:utiles]
+            faites = [en_octets(im) for im in calculer(images, masques, cl, ch, f"zone corrigée {k + 1}/{len(suites)}")][:utiles]
             # Même teinte que l'original, mesurée tout autour de la zone
             autour = (cv2.dilate(zc.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0) & ~zc
             ecart = np.mean([s[autour].astype(np.float32).mean(0) - f[autour].astype(np.float32).mean(0) for s, f in zip(serre, faites)], axis=0) if autour.any() else 0
