@@ -47,8 +47,11 @@ const FENETRE_S = 3.72;
 
 const etatDe = (controle: unknown) => ((controle ?? {}) as { objets?: Etat }).objets;
 
+// Éteint le 23/12/2026 à la demande du responsable : LongCat fait seul toute la vidéo, en une fois, comme avant.
+const PRISE_OBJETS: boolean = false;
+
 // Cette vidéo Lip-sync commence-t-elle par la prise d'objets ? (non si elle a déjà été tentée)
-export const prendObjets = (gestes: string, controle: unknown) => !["aucun", "rate"].includes(etatDe(controle)?.etape ?? "") && objetAPrendre(gestes);
+export const prendObjets = (gestes: string, controle: unknown) => PRISE_OBJETS && !["aucun", "rate"].includes(etatDe(controle)?.etape ?? "") && objetAPrendre(gestes);
 
 // Demande de lecture, sans rester bloqué : la passerelle garde le texte en préparation, le passage suivant le retrouve
 async function lirePhoto(photoUrl: string, gestes: string, mots: Mot[], duree: number): Promise<string | null | "attendre"> {
