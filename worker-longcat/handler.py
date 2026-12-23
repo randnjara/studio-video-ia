@@ -63,6 +63,8 @@ NEGATIF = (
     "three legs, many people in the background, walking backwards, profile view while speaking"
 )
 ETAT = {}
+# Même encodeur de texte, déjà converti en bf16 (vérifié poids par poids, 23/12/2026) : 11 Go à lire au lieu de 22
+TEXTE_LEGER = os.environ.get("LONGCAT_TEXTE_LEGER", "/hf/leger/longcat-text-encoder-bf16")
 
 
 def charger():
@@ -104,7 +106,11 @@ def charger():
     split = context_parallel_util.get_optimal_split(1)
 
     tokenizer = AutoTokenizer.from_pretrained(base, subfolder="tokenizer", torch_dtype=torch.bfloat16)
-    text_encoder = UMT5EncoderModel.from_pretrained(base, subfolder="text_encoder", torch_dtype=torch.bfloat16)
+    if os.path.isdir(TEXTE_LEGER):
+        text_encoder = UMT5EncoderModel.from_pretrained(TEXTE_LEGER, torch_dtype=torch.bfloat16)
+    else:
+        text_encoder = UMT5EncoderModel.from_pretrained(base, subfolder="text_encoder", torch_dtype=torch.bfloat16)
+    print(f"Encodeur de texte lu en {time.time() - debut:.0f} s", flush=True)
     vae = AutoencoderKLWan.from_pretrained(base, subfolder="vae", torch_dtype=torch.bfloat16)
     scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(avatar, subfolder="scheduler", torch_dtype=torch.bfloat16)
     # INT8 chargé sans copie fp32 en mémoire (longcat_quantization.py), distillation appliquée en direct (8 étapes)

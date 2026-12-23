@@ -13,6 +13,7 @@ grâce au lien d'envoi fourni par le site.
 """
 
 import gc
+import glob
 import math
 import os
 import shutil
@@ -336,11 +337,36 @@ def charger_vace_local(fort=False):
     return pipe
 
 
+# Le transformer déjà prêt (LoRA rapide fusionné, fp8) : 20 Go à lire au lieu de 39, et rien à recalculer
+QWEN_LEGER = os.environ.get("QWEN_LEGER", "/hf/leger/qwen-image-edit-2511-lightning-fp8")
+
+
+def transformer_pret(classe, dossier):
+    """Un transformer enregistré tel que « transformer_fp8 » le laisse, relu directement sur la carte."""
+    from accelerate import init_empty_weights
+    from safetensors.torch import load_file
+
+    debut = time.time()
+    with init_empty_weights():
+        t = classe.from_config(classe.load_config(dossier))
+    poids = {}
+    for f in sorted(glob.glob(f"{dossier}/*.safetensors")):
+        poids.update(load_file(f, device="cuda"))
+    t.load_state_dict(poids, strict=True, assign=True)
+    t.eval().requires_grad_(False)
+    t.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)
+    print(f"transformer déjà prêt lu en {time.time() - debut:.0f} s ({torch.cuda.memory_allocated() / 1e9:.1f} Go occupés)")
+    return t
+
+
 def charger_qwen_local():
     """Qwen-Image-Edit sur une carte de 48 Go : le transformer (20 milliards de paramètres) en fp8 ≈ 20 Go."""
     debut = time.time()
     source = dans_cache(QWEN_MODELE) or QWEN_MODELE
-    t = transformer_fp8(QwenImageTransformer2DModel, source, "transformer", [(QWEN_LORA_REPO, QWEN_LORA)], QwenImageEditPlusPipeline)
+    if os.path.isdir(QWEN_LEGER):
+        t = transformer_pret(QwenImageTransformer2DModel, QWEN_LEGER)
+    else:
+        t = transformer_fp8(QwenImageTransformer2DModel, source, "transformer", [(QWEN_LORA_REPO, QWEN_LORA)], QwenImageEditPlusPipeline)
     planificateur = FlowMatchEulerDiscreteScheduler.from_config(PLANIFICATEUR_RAPIDE)
     pipe = QwenImageEditPlusPipeline.from_pretrained(source, transformer=t, scheduler=planificateur, torch_dtype=torch.bfloat16)
     pipe.to("cuda")
