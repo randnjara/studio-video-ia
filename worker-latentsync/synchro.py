@@ -6,6 +6,8 @@ Différences avec le code d'origine :
 - les repères sont lissés dans le temps (sans arrondi) : le visage collé ne tremble pas ;
 - une image sans visage visible (tête tournée, main devant) est gardée telle quelle au lieu de tout arrêter ;
 - seule la zone de la bouche est reposée sur l'image d'origine : yeux, cheveux et décor restent au pixel près ;
+- la bouche donnée en exemple au modèle vient du moment où elle change le plus, comme à l'apprentissage, et non de
+  l'image refaite : il recopiait le sourire et la bouche s'ouvrait à peine ;
 - une longue vidéo est traitée par tranches de 19 s : la mémoire du PC ne déborde pas.
 """
 
@@ -39,10 +41,11 @@ SOURCIL_G, SOURCIL_D, NEZ = (70, 63, 105, 66, 107), (300, 293, 334, 296, 336), (
 # Contour du visage (MediaPipe), dans l'ordre ; le menton est le 19e point
 CONTOUR = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 MENTON = 18
+BOUCHE = [61, 291, 13, 14, 33, 263, 1, 234, 454]  # coins et milieu des lèvres, coins des yeux, nez, joues
 
 
 def reperes(images):
-    """Pour chaque image RGB : 3 points (sourcil gauche, sourcil droit, nez) puis le contour du visage, ou None. Suit le même visage du début à la fin."""
+    """Pour chaque image RGB : 3 points (sourcil gauche, sourcil droit, nez) puis le contour du visage et la bouche, ou None. Suit le même visage du début à la fin."""
     import cv2
     import numpy as np
     import torch
@@ -72,7 +75,7 @@ def reperes(images):
             r = maille.process(np.ascontiguousarray(im[y0:y1, x0:x1]))
             if r.multi_face_landmarks:
                 q = np.array([[k.x * (x1 - x0) + x0, k.y * (y1 - y0) + y0] for k in r.multi_face_landmarks[0].landmark])
-                p = np.concatenate([np.stack([q[list(g)].mean(0) for g in (SOURCIL_G, SOURCIL_D, NEZ)]), q[CONTOUR]])
+                p = np.concatenate([np.stack([q[list(g)].mean(0) for g in (SOURCIL_G, SOURCIL_D, NEZ)]), q[CONTOUR], q[BOUCHE]])
         points.append(p)
     return points
 
@@ -93,13 +96,33 @@ def lisser(points, rayon=2):
     return lisse.reshape(len(plein), -1, 2), visible
 
 
+def exemple_bouche(points, visible, n=16):
+    """Début des n images où la bouche change le plus et s'ouvre bien, visage tourné vers la caméra ; None si elle ne change nulle part."""
+    import numpy as np
+
+    if len(points) < 2 * n:
+        return None
+    g, d, haut, bas, oeil_g, oeil_d, nez, joue_g, joue_d = points[:, 3 + len(CONTOUR) :].transpose(1, 0, 2)
+    ecart = lambda a, b: np.linalg.norm(a - b, axis=1)
+    yeux, a, b = np.maximum(1e-6, ecart(oeil_g, oeil_d)), ecart(nez, joue_g), ecart(nez, joue_d)
+    large, ouvert, tourne = ecart(g, d) / yeux, ecart(haut, bas) / yeux, abs(a - b) / np.maximum(1e-6, a + b)
+    debuts = [i for i in range(len(points) - n + 1) if visible[i : i + n].all()]
+    if not debuts:
+        return None
+    cote = {i: tourne[i : i + n].mean() for i in debuts}
+    face = min(cote.values()) + 0.12
+    change = {i: large[i : i + n].std() + ouvert[i : i + n].std() for i in debuts if cote[i] <= face}
+    choix = max(change, key=lambda i: change[i] + ouvert[i : i + n].mean())
+    return choix if change[choix] > 0.03 else None
+
+
 def dans_le_visage(h, l, points):
     """1 dans le contour du visage, 0 dehors, bord adouci vers l'intérieur : la zone refaite est plus large que certains
     visages et laissait une tache de peau sur un fond clair. Le bas descend un peu, pour un menton qui s'ouvre."""
     import cv2
     import numpy as np
 
-    nez, contour = points[2], points[3:].copy()
+    nez, contour = points[2], points[3 : 3 + len(CONTOUR)].copy()
     axe = contour[MENTON] - nez
     bas = np.clip((contour - nez) @ axe / max(1e-6, axe @ axe), 0, 1)
     contour += 0.08 * bas[:, None] ** 2 * axe
@@ -163,7 +186,16 @@ def charger():
                 f = cv2.resize(f, (self.image_processor.resolution,) * 2, interpolation=cv2.INTER_LANCZOS4)
                 faces.append(rearrange(torch.from_numpy(f), "h w c -> c h w"))
                 matrices.append(m)
-            return torch.stack(faces), boxes, matrices
+            faces = torch.stack(faces)
+            k = exemple_bouche(points, visible)
+            self.exemple = None if k is None else faces[k : k + 16]
+            print(f"bouche en exemple : {'image refaite' if k is None else k}", flush=True)
+            return faces, boxes, matrices
+
+        def prepare_image_latents(self, images, *a, **k):
+            if self.exemple is not None:
+                images = (self.exemple[: len(images)].float() / 127.5 - 1).to(images.device, images.dtype)
+            return super().prepare_image_latents(images, *a, **k)
 
         def restore_video(self, faces, video_frames, boxes, affine_matrices):
             sortie = super().restore_video(faces, video_frames, boxes, affine_matrices)
@@ -196,7 +228,7 @@ def charger():
 TRANCHE = 480  # images traitées à la fois (19,2 s), multiple des 16 images du modèle
 
 
-def synchroniser(images, n, voix_wav, vues, etapes=20, guidage=1.5, seed=1247, avancer=None):
+def synchroniser(images, n, voix_wav, vues, etapes=20, guidage=2.0, seed=1247, avancer=None):
     """images : n images RGB à 25 images/s, une par une ; voix_wav : 16 kHz mono. Rend les images une par une avec la nouvelle
     bouche ; vues reçoit, pour chaque image, 1 si le visage est vu, sinon 0."""
     from itertools import islice
