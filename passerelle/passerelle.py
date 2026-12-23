@@ -863,7 +863,7 @@ def reglages_finition():
 
 
 def veut_finition(groupe, entree):
-    return (groupe in GROUPES_FINITION and entree.get("mode") != "image" and bool(entree.get("upload_url"))
+    return (groupe in GROUPES_FINITION and entree.get("mode") != "image" and not entree.get("sans_finition") and bool(entree.get("upload_url"))
             and bool(entree.get("video_path")) and (bool(entree.get("_depot_final")) or reglages_finition()["actif"]))
 
 

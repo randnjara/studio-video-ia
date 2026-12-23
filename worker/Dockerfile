@@ -35,6 +35,6 @@ RUN python3 -m pip install --no-cache-dir --break-system-packages --no-deps face
 u.urlretrieve('https://github.com/TencentARC/GFPGAN/releases/download/v1.3.4/GFPGANv1.4.pth', d + 'GFPGANv1.4.pth'); \
 u.urlretrieve('https://github.com/xinntao/facexlib/releases/download/v0.1.0/detection_Resnet50_Final.pth', d + 'detection_Resnet50_Final.pth'); \
 u.urlretrieve('https://github.com/xinntao/facexlib/releases/download/v0.2.2/parsing_parsenet.pth', d + 'parsing_parsenet.pth')"
-COPY handler.py amelioration.py rife_arch.py progression.py gpu.py pose.py attention.py visages.py ./
+COPY handler.py amelioration.py rife_arch.py progression.py gpu.py pose.py attention.py visages.py decoupe.py prises.py ./
 
 CMD ["python3", "-u", "handler.py"]

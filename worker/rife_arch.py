@@ -489,7 +489,11 @@ class IFNet(nn.Module):
         if not torch.is_tensor(timestep):
             timestep = (x[:, :1].clone() * 0 + 1) * timestep
         else:
-            timestep = timestep.repeat(1, 1, img0.shape[2], img0.shape[3])
+            # Ajout du studio : une carte (un instant par pixel) est gardée telle quelle (voir prises.py, rendre_l_objet)
+            if timestep.shape[-1] == 1:
+                timestep = timestep.repeat(1, 1, img0.shape[2], img0.shape[3])
+            else:
+                timestep = F.pad(timestep, padding, mode="replicate")
 
         flow_list = []
         merged = []

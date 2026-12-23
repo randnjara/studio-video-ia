@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { lireObjets, motsMalgaches, nommer } from "../src/lib/objets-photo.ts";
+assert.equal(motsMalgaches("Raiso ilay fahatelo, avy eo ilay volomboasary"), "Raiso (take) ilay fahatelo (third), avy eo (then) ilay volomboasary (orange)");
+assert.match(motsMalgaches("ilay manga maivana"), /light blue/);
+assert.doesNotMatch(motsMalgaches("ilay manga maivana"), /\(blue\)/);
+assert.doesNotMatch(motsMalgaches("ilay mena antitra"), /\(red\)/);
+assert.match(motsMalgaches("ilay mavokely"), /\(pink\)$/);
+assert.equal(motsMalgaches("Take the blue box"), "Take the blue box");
+const v = lireObjets('<think>x</think>{"objets":[{"couleur":"Red","texte":"JUNCAI","forme":"box"},{"couleur":"Blue","texte":"","forme":"box"}],"cibles":[{"demande":"blue","rang":2},{"demande":"?","rang":0},{"demande":"9","rang":9}]}')!;
+assert.deepEqual(v.cibles.map((c) => c.rang), [2]);
+assert.equal(nommer(v.objets[0], 2), "the red box marked “JUNCAI” (first from the left)");
+assert.equal(lireObjets("rien"), null);
+assert.equal(lireObjets('{"objets":[]}'), null);
+console.log("objets de la photo : OK");

@@ -14,6 +14,9 @@ const ETAPES: Record<string, string> = {
   calcul: "Création de la vidéo",
   envoi: "Envoi de la vidéo",
   finition: "Finition : netteté et fluidité",
+  "objet-lecture": "Lecture de la photo et de la voix",
+  objet: "La personne prend l'objet",
+  "objet-montage": "Assemblage et finition",
 };
 
 export type ResultatLipsync = {
@@ -104,6 +107,7 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
                 )}
               </div>
             )}
+            {r.etat === "prete" && r.erreur ? <p className="text-xs text-alerte">{r.erreur}</p> : null}
             <div className="flex items-center gap-2">
               {pretes.has(r.id) ? (
                 <label className="flex shrink-0 cursor-pointer items-center gap-1" title="Assembler cette vidéo avec d'autres">

@@ -131,7 +131,7 @@ export function typeDuTravail(cible: string, input: Record<string, unknown>): st
   if (cible === "voix") {
     if (input.moteur === "decouper") return "decoupe";
     if (input.moteur === "aligner") return "calage";
-    if (input.moteur === "transcrire") return "transcription";
+    if (input.moteur === "transcrire" || input.moteur === "mots") return "transcription";
     if (input.moteur === "conversion" || input.moteur === "age") return "voix-transformation";
     return "voix";
   }

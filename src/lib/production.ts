@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIEN_TRAVAIL_S, aRenvoyer, pcInjoignable } from "@/lib/reprise";
 import { promptLtx } from "@/lib/prompt-ltx";
-import { ENVOI, depuisEnvoi, estEnvoi, estTravail, marqueEnvoi } from "@/lib/envoi";
+import { ENVOI, OBJETS, depuisEnvoi, estEnvoi, estObjets, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
@@ -10,6 +10,7 @@ import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
 import { COUPE, deLAtelier } from "@/lib/interview-types";
+import { arreterObjets, avancementObjets, avancerObjets, erreurObjets, prendObjets } from "@/lib/objets-lipsync";
 import { GESTES_ECRITS, GESTES_LIBRES, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
@@ -753,6 +754,12 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       await echecEssai(supabase, essai, String(plan?.intention ?? "").startsWith(COUPE) ? "L'image de cette caméra n'a pas pu être créée : refaites l'image, puis cette vidéo." : "Le clip précédent a échoué : celui-ci n'est pas parti, pour garder le raccord. Relancez le précédent, puis celui-ci.");
       continue;
     }
+    // Menu « Lip-sync », « prends la boîte bleue » : la vidéo se fait objet par objet (voir objets-lipsync.ts)
+    if (unePasse && parle && modeLocal() && depart && plan && duMenuLipsync(projet?.title) && prendObjets(depart.consigne, (choix ?? []).find((c) => c.id === essai.id)?.controle)) {
+      await supabase.from("takes").update({ runpod_job_id: OBJETS }).eq("id", essai.id).is("runpod_job_id", null);
+      envoyes++;
+      continue;
+    }
     const { data: pris } = await supabase
       .from("takes")
       .update({ runpod_job_id: marqueEnvoi() })
@@ -926,6 +933,42 @@ async function retrouverEnvoi(supabase: SupabaseClient, projectId: string, essai
   return Boolean(repris?.length);
 }
 
+// Menu « Lip-sync », vidéo où la personne prend un objet : un pas de plus. Rien à prendre (ou étape ratée) : l'essai retourne
+// dans la file et la vidéo ordinaire est faite. Renvoie 1 quand la vidéo est rangée.
+async function suivreObjets(supabase: SupabaseClient, projectId: string, essai: EssaiEnCours, avancements?: Record<string, { pct: number | null; etape: string | null; enFile: boolean }>) {
+  const { data } = await supabase
+    .from("takes")
+    .select("controle, seed, audio_path, audio_debut_s, audio_fin_s, voice_clips(voix_creations(voix(langue))), scenes!takes_scene_id_fkey(image_path, motion_prompt, projects(aspect_ratio))")
+    .eq("id", essai.id)
+    .maybeSingle();
+  if (!data) return 0;
+  const plan = data.scenes as unknown as { image_path: string | null; motion_prompt: string | null; projects: { aspect_ratio: string | null } | null } | null;
+  const duree = Number(data.audio_fin_s) - Number(data.audio_debut_s);
+  const chemin = `${projectId}/essais/${essai.id}.mp4`;
+  const langue = (data.voice_clips as unknown as { voix_creations: { voix: { langue: string | null } | null } | null } | null)?.voix_creations?.voix?.langue ?? "";
+  const r =
+    plan?.image_path && data.audio_path && duree > 0
+      ? await avancerObjets(supabase, projectId, {
+          takeId: essai.id, controle: data.controle, gestes: String(plan.motion_prompt ?? ""), photo: plan.image_path, voix: data.audio_path, langue: langue.slice(0, 2).toLowerCase(),
+          format: plan.projects?.aspect_ratio ?? "16:9", duree, seed: Number(data.seed ?? 1), video: chemin,
+        })
+      : null;
+  if (r === "attendre") {
+    if (avancements) avancements[essai.id] = { ...avancementObjets(data.controle), enFile: false };
+    return 0;
+  }
+  if (r === null) {
+    // Photo ou voix illisible : noté, pour que l'essai ne revienne pas ici sans fin
+    if (!plan?.image_path || !data.audio_path || !(duree > 0))
+      await supabase.from("takes").update({ controle: { ...((data.controle ?? {}) as object), objets: { v: 0, etape: "rate", debut: Date.now(), erreur: "photo ou voix introuvable." } } }).eq("id", essai.id);
+    await supabase.from("takes").update({ runpod_job_id: null }).eq("id", essai.id).eq("runpod_job_id", OBJETS).eq("status", "en_cours");
+    return 0;
+  }
+  await supabase.from("takes").update({ status: "terminee", video_path: chemin, finished_at: new Date().toISOString() }).eq("id", essai.id).eq("status", "en_cours");
+  if (!essai.sceneValidee) await supabase.from("scenes").update({ status: "a_valider" }).eq("id", essai.scene_id);
+  return 1;
+}
+
 // Envoie les essais en attente, demande à RunPod où en sont les autres et range les vidéos terminées.
 // « envoyer » est faux pendant l'affichage de la page (déjà beaucoup d'appels) : l'envoi se fait par l'actualisation.
 // En pause (ou serveur arrêté), rien ne part et les vidéos pas encore commencées reviennent dans la file.
@@ -970,6 +1013,8 @@ export async function suivreEssais(
       essais.filter((e) => !e.runpod_job_id && !bloque(e) && age(e) <= ATTENTE_MAX_MS).sort((a, b) => a.created_at.localeCompare(b.created_at)),
       etat,
     );
+
+  for (const e of essais.filter((e) => estObjets(e.runpod_job_id) && !bloque(e)).slice(0, 2)) finis += await suivreObjets(supabase, projectId, e, avancements).catch(() => 0);
 
   // Remet un essai dans notre file (sans numéro RunPod), s'il n'a pas changé entre-temps
   const remettreEnFile = (essai: EssaiEnCours) =>
@@ -1036,8 +1081,11 @@ export async function suivreEssais(
           .upload(chemin, await video.arrayBuffer(), { contentType: "video/mp4", upsert: true });
         if (error) return 0;
       } else return 0;
+      // La personne devait prendre un objet, et n'a pas pu : la vidéo ordinaire est donnée, avec la raison
+      const objet = essai.moteur === "lipsync" && modeLocal() ? erreurObjets((await supabase.from("takes").select("controle").eq("id", essai.id).maybeSingle()).data?.controle) : null;
       const fin = {
         status: "terminee",
+        ...(objet ? { error: `L'objet n'a pas pu être pris : ${objet}`.slice(0, 500) } : {}),
         video_path: chemin,
         gpu_seconds: statut.secondes,
         ...(statut.coutUsd !== null ? { cost_usd: statut.coutUsd } : {}),
@@ -1062,7 +1110,7 @@ export async function suivreEssais(
 export async function arreterEssais(supabase: SupabaseClient, projectId: string, sceneId?: string) {
   let requete = supabase
     .from("takes")
-    .select("id, scene_id, runpod_job_id, moteur, scenes!takes_scene_id_fkey!inner(project_id, status)")
+    .select("id, scene_id, runpod_job_id, moteur, controle, scenes!takes_scene_id_fkey!inner(project_id, status)")
     .eq("status", "en_cours")
     .eq("scenes.project_id", projectId);
   // « Annuler » d'un plan : seulement ses vidéos
@@ -1090,6 +1138,8 @@ export async function arreterEssais(supabase: SupabaseClient, projectId: string,
       arretes.map((e) => e.id),
     )
     .eq("status", "en_cours");
+
+  await Promise.all(arretes.map((e) => arreterObjets(e.controle)));
 
   // Les plans reviennent « à valider » s'ils ont déjà une vidéo réussie, sinon « brouillon »
   const encore = new Set(essais.filter((e) => restants.includes(e.id)).map((e) => e.scene_id));

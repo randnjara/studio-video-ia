@@ -445,6 +445,44 @@ export async function lancerGeneration(p: {
   return String(data.id);
 }
 
+// Lip-sync où la personne prend un objet (voir objets-lipsync.ts) : un clip LongCat parti de l'image où la main est déjà sur
+// l'objet. Sans finition : elle se fait une seule fois, sur la vidéo entière montée.
+export async function lancerClipObjet(p: {
+  prompt: string; imageUrl: string; audioUrl: string; format: string; duree: number; seed: number; videoPath: string; uploadUrl: string; serveur: string;
+}): Promise<string> {
+  const input = {
+    mode: "lipsync", prompt: p.prompt, negative_prompt: NEGATIF_PAROLE, image_url: p.imageUrl, audio_url: p.audioUrl, avec_son: true, garder_duree_source: true,
+    resolution: "480p", format: p.format, duration: p.duree, seed: p.seed, video_path: p.videoPath, upload_url: p.uploadUrl, sans_finition: true,
+  };
+  const policy = { ...POLICE_VIDEO_LOCAL, executionTimeout: Math.max(POLICE_VIDEO_LOCAL.executionTimeout, (p.duree * 75 + 30 * 60) * 1000) };
+  const data = await appel("lipsync", "/run", { method: "POST", body: JSON.stringify({ input, policy }) }, p.serveur);
+  return String(data.id);
+}
+
+// Petits travaux de la prise d'objet, sur le serveur photo : main posée sur l'objet, voix coupée, contrôle du geste, montage
+export async function lancerTravailPhoto(input: Record<string, unknown>): Promise<string> {
+  const data = await appel("photo", "/run", { method: "POST", body: JSON.stringify({ input, policy: POLICE_VIDEO_LOCAL }) }, SERVEURS_LOCAUX.photo);
+  return String(data.id);
+}
+
+// Chaque mot d'une voix avec son moment (Whisper)
+export async function lancerMotsDeLaVoix(p: { projetId: string; sourceUrl: string; langue: string }): Promise<string> {
+  const input = { moteur: "mots", projet_id: p.projetId, source_url: p.sourceUrl, langue: p.langue };
+  const data = await appel("voix", "/run", { method: "POST", body: JSON.stringify({ input, policy: POLICE_VIDEO_LOCAL }) }, SERVEURS_LOCAUX.voix);
+  return String(data.id);
+}
+
+// Résultat d'un travail, tel que le serveur le donne
+export async function lireSortie(
+  cible: Cible, jobId: string, serveur: string,
+): Promise<{ etat: "en_cours" } | { etat: "echouee"; erreur: string } | { etat: "terminee"; sortie: Record<string, unknown> }> {
+  const data = await appel(cible, `/status/${encodeURIComponent(jobId)}`, undefined, serveur);
+  if (data.status === "COMPLETED")
+    return data.output?.error ? { etat: "echouee", erreur: String(data.output.error).slice(0, 400) } : { etat: "terminee", sortie: (data.output ?? {}) as Record<string, unknown> };
+  if (["FAILED", "TIMED_OUT", "CANCELLED"].includes(data.status)) return { etat: "echouee", erreur: String(data.error ?? data.status).slice(0, 400) };
+  return { etat: "en_cours" };
+}
+
 // Photo de départ créée par Qwen-Image-Edit sur notre serveur (métier « image »), à partir de 1 à 3 références.
 // Estimation prudente, recalculée ensuite à partir du temps de GPU.
 export const PRIX_PHOTO_ESTIME_USD = LOCAL ? local5s(90) : 0.02;

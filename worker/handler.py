@@ -34,6 +34,7 @@ VOLUME = _DOSSIER_VOLUME if os.path.isdir(_DOSSIER_VOLUME) and not os.path.isdir
 if VOLUME:
     os.environ.setdefault("HF_HOME", f"{VOLUME}/huggingface")
 
+import numpy as np
 import requests
 import runpod
 import torch
@@ -51,8 +52,10 @@ from huggingface_hub import hf_hub_download, list_repo_files
 from PIL import Image, ImageOps
 
 from amelioration import finitions
+from decoupe import ecart, garder_source, note_retrait, vers_cadre
 from attention import activer as activer_sage, sans_sage
 from gpu import verifier_carte
+from prises import travail as travail_de_prise
 from progression import commencer, signaler
 
 # Carte graphique gérée par le torch de l'image ? Sinon chaque travail répond par un message clair, sans planter
@@ -575,7 +578,149 @@ def generer_vace(pipe, entree):
     return deposer_video(entree, images, time.time() - debut)
 
 
+# Lip-sync, prise d'un objet : images faites au plus, note à partir de laquelle on s'arrête, note au-delà de laquelle on renonce
+CANDIDATS = 6
+NOTE_BONNE = {"retrait": 0.45, "contact": 0.3}
+NOTE_MAX = {"retrait": 1.0, "contact": 0.8}
+
+CONSIGNE_RETRAIT = (
+    "Remove only one object: {nom}. Where it stood there is only the bare surface and an empty gap. Its neighbours on both sides stay, untouched. "
+    "Do not move or change anything else: all the other objects keep their exact places, the person, the hands, the place and the framing stay identical."
+)
+CONSIGNE_CADRE = (
+    "Remove the red frame and the single object inside it. Where that object stood there is only the bare surface and an empty gap. "
+    "The neighbours on both sides, outside the frame, stay untouched. Everything else keeps its exact place: the other objects, the person, the hands, the framing."
+)
+CONSIGNE_CONTACT = (
+    "{debut}The hand on the {cote} side of the picture reaches straight down and grips {nom} from above: the fingers touch its top and its front. "
+    "{nom} still stands on the surface, at exactly the same place and size as before. "
+    "All the objects stay on the surface in the same row and the same order; none is moved, removed or added. "
+    "Only one hand touches it; the other hand keeps its pose. The person, the face, the clothes, the place and the framing stay identical."
+)
+
+
+def rangee_changee(source, image, place):
+    """Part changée de la rangée d'objets, hors de l'objet touché, en largeurs d'objet (0 : aucun autre n'a bougé)."""
+    d = ecart(source, image)
+    h, l = d.shape
+    x0, x1, larg = place[0] * l / 1000, place[2] * l / 1000, (place[2] - place[0]) * l / 1000
+    y0, y1 = round((place[1] + 0.35 * (place[3] - place[1])) * h / 1000), round(place[3] * h / 1000)
+    change = d[y0:y1].mean(0) > 22
+    change[max(0, int(x0 - 0.35 * larg)) : int(x1 + 0.35 * larg)] = False
+    return float(change.sum() / larg)
+
+
+RESEAUX_POSE = {}
+
+
+def main_sur_objet(image, place, cote):
+    """La main du bon côté est-elle posée sur l'objet ? (note : 0 = parfait ; distance en largeurs d'objet)"""
+    import cv2
+    import pose
+
+    # Sur le processeur : l'OpenCV de cette image n'a pas CUDA
+    for modele in (pose.DETECTEUR, pose.POSE):
+        if modele not in RESEAUX_POSE:
+            RESEAUX_POSE[modele] = cv2.dnn.readNetFromONNX(modele)
+    pose._reseaux.update(RESEAUX_POSE)
+    personnes, points = pose.personnes, pose.points
+    bgr = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
+    gens = personnes(bgr)
+    if len(gens) == 0:
+        return 9.0
+    pts, conf = points(bgr, gens[0])
+    l, h = image.size
+    x0, y0, x1, y1 = place[0] * l / 1000, place[1] * h / 1000, place[2] * l / 1000, place[3] * h / 1000
+    def loin(premier):
+        m = np.asarray(pts)[premier + 1 : premier + 21][np.asarray(conf)[premier + 1 : premier + 21] > 0.3]
+        if len(m) < 6:
+            return 9.0
+        # Le quart des points de la main le plus proche du haut de l'objet
+        d = np.hypot(np.maximum(0, np.abs(m[:, 0] - (x0 + x1) / 2) - (x1 - x0) / 4), np.maximum(0, np.abs(m[:, 1] - (y0 * 0.7 + y1 * 0.3)) - (y1 - y0) / 4))
+        return float(np.sort(d)[: max(3, len(d) // 4)].mean() / (x1 - x0))
+    droite, gauche = loin(91), loin(112)  # 91 : main gauche de la personne, à droite de l'image
+    bonne, autre = (gauche, droite) if cote == "left" else (droite, gauche)
+    return bonne + max(0, 0.6 - autre)
+
+
+def encadrer(image, boite):
+    """L'image avec un cadre rouge autour de l'objet désigné : par son nom seul, l'IA en retire parfois un autre."""
+    from PIL import ImageDraw
+
+    l, h = image.size
+    x0, y0, x1, y1 = boite[0] * l / 1000, boite[1] * h / 1000, boite[2] * l / 1000, boite[3] * h / 1000
+    m, copie = 0.06 * (x1 - x0), image.copy()
+    ImageDraw.Draw(copie).rectangle([x0 - m, y0 - m, x1 + m, y1 + m], outline=(255, 0, 0), width=max(4, l // 180))
+    return copie
+
+
+def generer_main(pipe, entree):
+    """Lip-sync, « prends la boîte bleue » : la même image, la main posée sur l'objet demandé, encore sur la table. LongCat
+    part de cette image et fait tout le geste. La première image faite (sans l'objet) sert seulement à lire sa place exacte."""
+    largeur, hauteur = TAILLES_PHOTO.get(entree.get("format"), TAILLES_PHOTO["16:9"])
+    nom, cote, graine = entree.get("nom") or "the object", entree.get("cote"), int(entree.get("seed", 0))
+    # La place est lue sur la photo d'origine ; la vidéo en coupe parfois les bords
+    boite = vers_cadre(entree["boite"], telecharger_image(entree["photo_url"]).size, (largeur, hauteur))
+    source = ImageOps.fit(telecharger_image(entree["reference_urls"][0]), (largeur, hauteur), Image.LANCZOS)
+    debut = time.time()
+
+    def une(essai, image, consigne):
+        with sans_sage():
+            return pipe(
+                image=[image],
+                prompt=consigne,
+                negative_prompt=" ",
+                width=largeur,
+                height=hauteur,
+                num_inference_steps=QWEN_ETAPES,
+                callback_on_step_end=suivi_etapes(QWEN_ETAPES, "la main vers l'objet"),
+                true_cfg_scale=1.0,
+                generator=torch.Generator("cuda").manual_seed((graine + 7919 * essai) % 2**32),
+            ).images[0]
+
+    def meilleure(quoi, faire):
+        """Plusieurs images, la meilleure gardée : l'IA retire parfois aussi le voisin, ou change de main."""
+        gardee = None
+        for essai in range(CANDIDATS):
+            note, resultat = faire(essai)
+            print(f"Image « {quoi} » {essai + 1} : note {note:.2f}", flush=True)
+            if gardee is None or note < gardee[0]:
+                gardee = (note, resultat)
+            if note < NOTE_BONNE[quoi]:
+                break
+        return gardee[1] if gardee[0] <= NOTE_MAX[quoi] else None
+
+    def retrait(essai):
+        # D'abord par son nom, puis l'objet encadré en rouge
+        cadre = essai % 3 != 0
+        image = une(essai, encadrer(source, boite) if cadre else source, CONSIGNE_CADRE if cadre else CONSIGNE_RETRAIT.format(nom=nom)).resize(source.size, Image.LANCZOS)
+        return note_retrait(source, image, boite)
+
+    place = meilleure("retrait", retrait)
+    if place is None:
+        return {"error": "l'objet demandé n'a pas pu être isolé dans l'image."}
+
+    def contact(essai):
+        cadre = essai % 2 == 0
+        dit = CONSIGNE_CONTACT.format(cote=cote, nom=nom, debut="Remove the red frame; it only shows which object is meant. " if cadre else "")
+        image = une(essai, encadrer(source, place) if cadre else source, dit).resize(source.size, Image.LANCZOS)
+        return main_sur_objet(image, place, cote) + 0.25 * rangee_changee(source, image, place), image
+
+    photo = meilleure("contact", contact)
+    if photo is None:
+        return {"error": "la main n'a pas pu être posée sur l'objet."}
+    tampon = BytesIO()
+    garder_source(source, photo).save(tampon, format="JPEG", quality=95)
+    signaler("envoi", None, "dépôt de la photo", forcer=True)
+    envoi = requests.put(entree["upload_url"], data=tampon.getvalue(), headers={"Content-Type": "image/jpeg", "x-upsert": "true"}, timeout=120)
+    if not envoi.ok:
+        return {"error": f"Envoi de la photo refusé ({envoi.status_code}) : {envoi.text[:200]}"}
+    return {"image_path": entree["image_path"], "boite": [int(v) for v in place], "secondes": round(time.time() - debut, 1)}
+
+
 def generer_image(pipe, entree):
+    if entree.get("choisir") == "main":
+        return generer_main(pipe, entree)
     for champ in ("prompt", "upload_url", "image_path"):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
@@ -631,6 +776,8 @@ def handler(job):
             return refus
         entree = job["input"]
         commencer(job)
+        if entree.get("mode") == "prise":  # contrôle, découpe et montage de la prise d'objet : aucun modèle à charger
+            return travail_de_prise(entree)
         metier = entree.get("mode", "video")
         if entree.get("mouvement") == "fort" and MODE_LOCAL and f"{metier}-fort" in METIERS:
             metier = f"{metier}-fort"

@@ -498,6 +498,23 @@ def transcrire_voix(entree):
     return {"repliques": repliques, "duree_voix": round(len(son) / frequence, 3), "secondes": round(time.time() - debut, 1)}
 
 
+def mots_de_la_voix(entree):
+    """Lip-sync, prise d'objet : chaque mot de la voix avec son moment. Whisper prend souvent le malgache pour une autre
+    langue : sans certitude, c'est le malgache."""
+    from decoupage import modele_whisper, mots_whisper
+
+    if not entree.get("source_url"):
+        return {"error": "Il faut la voix."}
+    with tempfile.TemporaryDirectory() as dossier:
+        wav, son, frequence = telecharger_wav16k(entree["source_url"], dossier)
+        langue = str(entree.get("langue") or "")
+        if not langue:
+            _, info = modele_whisper(WHISPER_TRANSCRIPTION).transcribe(wav)
+            langue = info.language if info.language_probability >= 0.85 and info.language in ("fr", "en", "es", "de", "it", "pt", "nl", "zh", "ja", "ko", "ru", "ar", "hi") else "mg"
+        mots = mots_whisper(wav, langue, None, WHISPER_TRANSCRIPTION)
+    return {"mots": mots, "langue": langue, "duree_voix": round(len(son) / frequence, 3)}
+
+
 def handler(job):
     try:
         refus = carte_refusee(job)
@@ -510,6 +527,8 @@ def handler(job):
             return aligner_plans(job["input"])
         if job["input"].get("moteur") == "transcrire":
             return transcrire_voix(job["input"])
+        if job["input"].get("moteur") == "mots":
+            return mots_de_la_voix(job["input"])
         return generer(job["input"])
     except Exception as e:
         traceback.print_exc()
