@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { GESTES_AUTO } from "@/lib/gestes";
+import { GESTES_AUTO, couperGestes } from "@/lib/gestes";
 import { journaliser } from "@/lib/journal";
 import { arreterEssais, demanderParoles, marquerEnProduction } from "@/lib/production";
 import { moteursDisponibles } from "@/lib/runpod";
@@ -21,7 +21,7 @@ export async function lancerLipsync(projectId: string, p: { photo: string; geste
   const { supabase, profile } = await requireProfile();
   if (!p.photo.startsWith(`${projectId}/photos/`) || p.photo.includes("..")) return { erreur: "Photo invalide." };
   if (!(await moteursDisponibles()).includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt." };
-  const gestes = p.gestes.trim().slice(0, 1000);
+  const gestes = couperGestes(p.gestes.trim()).trim();
   const texte = p.voix.mode === "texte" ? p.voix.texte.trim().slice(0, 600) : "";
   if (p.voix.mode === "texte" && (!texte || !p.voix.voixId)) return { erreur: "Écrivez le texte et choisissez une voix." };
   if (p.voix.mode === "audio") {

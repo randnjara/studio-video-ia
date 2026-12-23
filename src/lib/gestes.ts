@@ -18,4 +18,12 @@ const GESTE =
 export const gestesEcrits = (consigne: string) =>
   !consigne.includes(GESTES_AUTO) && GESTE.test(consigne.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
 
+// Gestes écrits dans le menu « Lip-sync » : 5000 mots au plus
+export const MOTS_GESTES = 5000;
+export const couperGestes = (texte: string) => texte.match(new RegExp(`^(?:\\s*\\S+){0,${MOTS_GESTES}}\\s*`))?.[0] ?? "";
+
+// LongCat ne lit que 512 « tokens » (environ 245 mots français ou 115 mots malgaches de gestes, après les phrases du studio).
+// Texte plus long : la bouche et le visage passent devant, sinon c'est eux qui seraient coupés, et non la fin des gestes.
+export const GESTES_LONGS = 1000;
+
 export const duMenuLipsync = (titre: string | null | undefined) => (titre ?? "").startsWith("Lip-sync ·");
