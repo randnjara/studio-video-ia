@@ -11,7 +11,7 @@ import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
 import { COUPE, deLAtelier } from "@/lib/interview-types";
 import { arreterObjets, avancementObjets, avancerObjets, erreurObjets, prendObjets } from "@/lib/objets-lipsync";
-import { GESTES_ECRITS, GESTES_LIBRES, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
+import { GESTES_ECRITS, GESTES_LIBRES, GESTES_LONGS, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
 import { type EssaiDuPlan, type PartieDialogue, clipADoubler, clipAParler, departDuLipsync, partiesDuDialogue } from "@/lib/source-lipsync";
 import { suivreCreations } from "@/lib/voix-serveur";
 import { MOTEURS, type Moteur, type Resolution, annulerJob, estMoteur, estResolution, lancerGeneration, lireStatut, serveurManquant } from "@/lib/runpod";
@@ -142,6 +142,10 @@ const consigneVideo = (consigne: string, fiches: string, lipsync = false, parle 
   [`${consigne.trim().replace(/[.\s]+$/, "")}.`, lipsync ? (gestesSeuls ? PAROLE_GESTES_ECRITS : PAROLE) : parle ? PAROLE_TEXTE : "", fiches, STABILITE]
     .filter(Boolean)
     .join(" ");
+
+// Menu « Lip-sync », gestes très longs : les phrases du studio d'abord, les gestes à la fin (voir GESTES_LONGS)
+const consigneLongue = (consigne: string, fiches: string, gestesSeuls: boolean) =>
+  [gestesSeuls ? PAROLE_GESTES_ECRITS.replace("described above", "described at the end") : PAROLE, fiches, STABILITE, consigne.trim()].filter(Boolean).join(" ");
 
 // Un plan parle à l'image s'il a son morceau de voix off (découpé pour lui) et une réplique
 const parleAlImage = (morceau: MorceauVoix | undefined, voix: unknown) => Boolean(morceau && String(voix ?? "").trim());
@@ -843,7 +847,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
             ? // L'action seule (voir prompt-ltx.ts) ; avec voix, la personne crie pendant l'action
               promptLtx(cameraCalmeLtx(depart.consigne, Math.min(6, dureeBrute)), fiches(String(plan.image_description ?? ""))) +
               (parle && !atelier ? ` ${CRIS_ACTION}` : "")
-            : consigneVideo(
+            : essai.moteur === "lipsync" && duMenuLipsync(projet?.title) && depart.consigne.length > GESTES_LONGS
+              ? consigneLongue(depart.consigne, fiches(String(plan.image_description ?? "")), atelier || gestesEcrits(depart.consigne))
+              : consigneVideo(
                 depart.consigne,
                 fiches(String(plan.image_description ?? "")),
                 essai.moteur === "lipsync",

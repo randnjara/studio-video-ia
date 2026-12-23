@@ -3,6 +3,7 @@
 import { ArrowUp, FileAudio, Loader2, Mic, Plus, Square, Type, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { couperGestes } from "@/lib/gestes";
 import { dureeAudio, dureeEtCalcul, envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto } from "@/lib/envoi-photo";
 import { avecReprise } from "@/lib/renvoi-site";
@@ -231,13 +232,13 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
               </button>
             )}
             {mode !== "texte" && ecoute ? <audio controls src={ecoute} className="w-full" /> : null}
-            <input
-              className="border-t border-ligne bg-transparent pt-2 text-sm outline-none placeholder:text-encre/45"
+            <textarea
+              rows={2}
+              className="max-h-60 resize-y border-t border-ligne bg-transparent pt-2 text-sm outline-none [field-sizing:content] placeholder:text-encre/45"
               placeholder="Qui parle et ses gestes (facultatif) : ex. une femme montre la casserole puis sourit. La voix suit la langue du texte."
               aria-label="Gestes"
-              maxLength={1000}
               value={gestes}
-              onChange={(e) => setGestes(e.target.value)}
+              onChange={(e) => setGestes(couperGestes(e.target.value))}
             />
           </div>
         </div>
