@@ -8,6 +8,8 @@ Différences avec le code d'origine :
 - seule la zone de la bouche est reposée sur l'image d'origine : yeux, cheveux et décor restent au pixel près ;
 - la bouche donnée en exemple au modèle vient du moment où elle change le plus, comme à l'apprentissage, et non de
   l'image refaite : il recopiait le sourire et la bouche s'ouvrait à peine ;
+- la voix ne pousse fort que pendant la première moitié du calcul, qui fixe la forme de la bouche ; poussée jusqu'au bout,
+  elle délavait les lèvres fermées (p, b, m) en une tache rose et trouait les dents ;
 - une longue vidéo est traitée par tranches de 19 s : la mémoire du PC ne déborde pas.
 """
 
@@ -152,6 +154,25 @@ def poser_bouche(origine, refaite, zone, matrice, boite, points):
 
 
 # ------------------------------------------------------------------ modèle
+FORME = 500  # pas de diffusion (1000 → 0) au-dessus duquel la forme se décide ; en dessous, couleurs et détails
+
+
+def guider_la_forme(unet):
+    """Guidage par la voix gardé au-dessus de FORME ; en dessous, la prédiction avec voix est prise telle quelle."""
+    import torch
+
+    calcul = unet.forward
+
+    def forward(x, t, *a, **k):
+        r = calcul(x, t, *a, **k)
+        if x.shape[0] == 2 and float(t) <= FORME:  # [sans voix, avec voix]
+            avec = r.sample[1:]
+            r.sample = torch.cat([avec, avec])
+        return r
+
+    unet.forward = forward
+
+
 def charger():
     if "pipe" in ETAT:
         return ETAT["pipe"]
@@ -217,6 +238,7 @@ def charger():
     vae.config.scaling_factor, vae.config.shift_factor = 0.18215, 0
     unet, _ = UNet3DConditionModel.from_pretrained(OmegaConf.to_container(c.model), f"{POIDS}/latentsync_unet.pt", device="cpu")
     ETAT["pipe"] = Pipe(vae=vae, audio_encoder=audio, unet=unet.to(dtype=torch.float16), scheduler=DDIMScheduler.from_pretrained("configs")).to("cuda")
+    guider_la_forme(unet)
     ETAT["config"] = c
     # Zone refaite (0 dans le masque de LatentSync), un peu élargie et adoucie
     garde = cv2.resize(cv2.imread(c.data.mask_image_path, cv2.IMREAD_GRAYSCALE), (512, 512), interpolation=cv2.INTER_AREA)
@@ -228,7 +250,7 @@ def charger():
 TRANCHE = 480  # images traitées à la fois (19,2 s), multiple des 16 images du modèle
 
 
-def synchroniser(images, n, voix_wav, vues, etapes=20, guidage=2.0, seed=1247, avancer=None):
+def synchroniser(images, n, voix_wav, vues, etapes=20, guidage=2.5, seed=1247, avancer=None):
     """images : n images RGB à 25 images/s, une par une ; voix_wav : 16 kHz mono. Rend les images une par une avec la nouvelle
     bouche ; vues reçoit, pour chaque image, 1 si le visage est vu, sinon 0."""
     from itertools import islice
