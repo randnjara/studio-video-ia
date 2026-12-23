@@ -122,30 +122,51 @@ def corps_de(image):
 RESEAUX = {}
 
 
-def bande_du_cou(images):
-    """Zone entre le menton et la poitrine où l'on passe de la tête au corps (parts de la hauteur). Elle s'arrête au-dessus
-    des mains et de l'objet : dans la bande, ils laisseraient une trace sur la poitrine."""
-    n, lus, mains = len(images), [], []
-    for k in sorted({0, *range((n + 1) // 2, n, 5), *range(n // 2, 0, -5), n - 1}):
+def debut_du_geste(images, place):
+    """Dernière image où l'objet est encore exactement à sa place, avant d'être pris ; None s'il ne l'est jamais."""
+    s = suivre(images, place)
+    pris = next((i for i, (_, ici, _) in enumerate(s) if ici > 38), None)
+    if pris is None:
+        return None
+    return max([k for k, ici, _ in s[:pris] if ici <= 12], default=0)
+
+
+def bande_du_cou(images, corps):
+    """Zone entre le menton et la poitrine où l'on passe de la tête au corps (parts de la hauteur) : son haut, puis son bas
+    pour chaque image refaite. Elle s'arrête au-dessus des mains et de l'objet : dans la bande, ils laisseraient une trace sur
+    la poitrine. corps : {image de la tête : image du corps}."""
+    ks, pas, lus = sorted(corps), 4, {}
+    for k in sorted({round(v / pas) * pas for v in [*corps, *corps.values()]}):
+        k = min(k, len(images) - 1)
         lu = corps_de(images[k])
-        if lu is None or lu[1][[0, 5, 6]].min() < 0.3:
-            continue
-        pts, conf = lu
-        epaules, d = float(pts[[5, 6], 1].mean()), float(pts[[5, 6], 1].mean() - pts[0, 1])
-        lus.append((epaules, d, pts[[5, 6], 0].min(), pts[[5, 6], 0].max()))
-        # Mains (91 à 132) devant le buste
-        m = pts[91:133][conf[91:133] > 0.45]
-        m = m[(m[:, 0] > pts[[5, 6], 0].min()) & (m[:, 0] < pts[[5, 6], 0].max())]
-        if len(m) > 5:
-            mains.append(float(np.sort(m[:, 1])[2]))
+        if lu is not None and lu[1][[0, 5, 6]].min() >= 0.3:
+            lus[k] = lu
     if not lus:
         raise RuntimeError("épaules non vues")
-    epaules, d, gauche, droite = (float(v) for v in np.median(np.array(lus), 0))
+    reperes = [(q[[5, 6], 1].mean(), q[[5, 6], 1].mean() - q[0, 1], q[[5, 6], 0].min(), q[[5, 6], 0].max()) for q, _ in lus.values()]
+    epaules, d, gauche, droite = (float(v) for v in np.median(np.array(reperes), 0))
     haut, large = epaules - 0.15 * d, 1.15 * d
-    bas = min([haut + large, *mains])
-    bas = min([bas] + [ligne_etrangere(images[k], images[n - 1 - k], haut, bas, gauche, droite) for k in range((n + 1) // 2, n, 3)]) - 0.012
-    print(f"Objet reposé : bande de {haut:.3f} à {bas:.3f} (au plus {haut + large:.3f})", flush=True)
-    return haut, bas, gauche, droite, bas - haut >= 0.2 * large
+
+    def mains(k):
+        """Hauteur de la main la plus haute devant le buste, vers cette image."""
+        hautes = [haut + large]
+        for i, (pts, conf) in lus.items():
+            m = pts[91:133][conf[91:133] > 0.45]
+            m = m[(m[:, 0] > gauche) & (m[:, 0] < droite)]
+            if abs(i - k) <= pas and len(m) > 5:
+                hautes.append(float(np.sort(m[:, 1])[2]))
+        return min(hautes)
+
+    bas = np.array([min(mains(k), mains(corps[k])) for k in ks])
+    for i in range(0, len(ks), 3):
+        bas[i : i + 3] = np.minimum(bas[i : i + 3], ligne_etrangere(images[ks[i]], images[corps[ks[i]]], haut, float(bas[i : i + 3].min()), gauche, droite))
+    # D'une image à l'autre, la bande change doucement, sans jamais descendre sur une main
+    large_ = np.pad(bas, 5, "edge")
+    bas = np.array([large_[i : i + 11].min() for i in range(len(bas))])
+    large_ = np.pad(bas, 4, "edge")
+    bas = np.array([large_[i : i + 9].mean() for i in range(len(bas))]) - 0.012
+    print(f"Objet reposé : bande de {haut:.3f} à {bas.min():.3f}-{bas.max():.3f} (au plus {haut + large:.3f})", flush=True)
+    return haut, dict(zip(ks, bas.tolist())), gauche, droite, bool(bas.min() - haut >= 0.2 * large)
 
 
 def ligne_etrangere(tete, corps, haut, bas, gauche, droite):
@@ -170,18 +191,17 @@ def ligne_etrangere(tete, corps, haut, bas, gauche, droite):
     return min(lignes, default=bas)
 
 
-def decalages(images, haut, bas, gauche, droite):
-    """De combien le buste a bougé (pixels) entre chaque image de la seconde moitié et celle du corps qu'elle va recevoir."""
+def decalages(images, corps, haut, bas, gauche, droite):
+    """De combien le buste a bougé (pixels) entre chaque image de la tête et celle du corps qu'elle va recevoir."""
     import cv2
 
-    n = len(images)
     h, l = petite(images[0]).shape[:2]
-    y0, y1, x0, x1, m, v = int(haut * h), int(bas * h), int(gauche * l), int(droite * l), round(0.12 * l), round(0.05 * l)
+    y0, y1, x0, x1, m, v = int(haut * h), int(min(bas.values()) * h), int(gauche * l), int(droite * l), round(0.12 * l), round(0.05 * l)
     x0, x1 = max(m, x0), min(l - m, x1)
     suite = []
-    for k in range((n + 1) // 2, n):
-        tete, corps = petite(images[k]), petite(images[n - 1 - k])
-        c = cv2.matchTemplate(corps[max(0, y0 - v) : y1 + v, x0 - m : x1 + m], tete[y0:y1, x0:x1], cv2.TM_CCOEFF_NORMED)
+    for k in sorted(corps):
+        tete, buste = petite(images[k]), petite(images[corps[k]])
+        c = cv2.matchTemplate(buste[max(0, y0 - v) : y1 + v, x0 - m : x1 + m], tete[y0:y1, x0:x1], cv2.TM_CCOEFF_NORMED)
         _, _, _, (x, y) = cv2.minMaxLoc(c)
         suite.append((x - m, y - min(v, y0)))
     # Suivi régulier : une mesure isolée fausse ne fait pas sauter la tête
@@ -206,9 +226,9 @@ def deplacer(image, dx, dy, gauche, droite):
     return cv2.remap(np.ascontiguousarray(image), gx - np.float32(dx) * w, gy - np.float32(dy) * w, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
 
-def reposer(images, bande=None):
+def reposer(images, depart=0, bande=None):
     """L'objet est rendu exactement à sa place : la main refait à l'envers le chemin par lequel elle l'a pris, et la dernière
-    image est celle de départ. LongCat, lui, le repose quand il veut, ou jamais (1 clip sur 8, essais du 23/12/2026).
+    image est celle où elle allait le prendre (« depart »). LongCat, lui, le repose quand il veut, ou jamais (1 clip sur 8, essais du 23/12/2026).
     Seul le corps revient en arrière : la tête, donc la bouche et la voix, reste celle du clip, dans l'ordre. Elle est d'abord
     remise d'aplomb sur les épaules (« decalages »). Entre les deux,
     du cou à la poitrine, RIFE passe de l'une à l'autre (un instant différent à chaque hauteur)."""
@@ -217,26 +237,28 @@ def reposer(images, bande=None):
     import amelioration as a
 
     n = len(images)
-    haut, bas, gauche, droite, assez = bande or bande_du_cou(images)
+    pivot = (n - 1 + depart) // 2
+    corps = {k: max(depart, 2 * pivot - k) for k in range(pivot + 1, n)}
+    haut, bas, gauche, droite, assez = bande or bande_du_cou(images, corps)
     if not assez:
         return None
     h, l = images[0].shape[:2]
     y = np.arange(h) / h
     monte = lambda v: (lambda t: t * t * (3 - 2 * t))(np.clip(v, 0, 1)).astype("f4")  # noqa: E731
-    part = (bas - haut) * 0.3
     colonne = lambda v: torch.from_numpy(v)[None, None, :, None].repeat(1, 1, 1, l).to(a.APPAREIL)  # noqa: E731
-    instant = colonne(monte((y - haut - part / 2) / (bas - haut - part)))
-    # Aux deux bouts de la bande, on revient doucement aux images exactes
-    dehors_haut, dehors_bas = colonne(1 - monte((y - haut) / part)), colonne(monte((y - bas + part) / part))
-    glisse = decalages(images, haut, bas, gauche, droite)
+    glisse = decalages(images, corps, haut, bas, gauche, droite)
     a.fluidifier(a.en_tenseur([im[:64, :64] for im in images[:2]]))  # charge RIFE
-    sortie = list(images[: (n + 1) // 2])
+    sortie = list(images[: pivot + 1])
     with torch.inference_mode():
-        for k in range((n + 1) // 2, n):
-            dessus = deplacer(images[k], *glisse[k - (n + 1) // 2], gauche, droite)
-            tete, corps = a.en_tenseur([dessus]), a.en_tenseur([images[n - 1 - k]])
-            milieu = a.EN_MEMOIRE["rife"](tete, corps, instant, [16, 8, 4, 2], True, False).clamp(0, 1)
-            image = milieu * (1 - dehors_haut - dehors_bas).clamp(0, 1) + tete * dehors_haut + corps * dehors_bas
+        for k in range(pivot + 1, n):
+            part = (bas[k] - haut) * 0.3
+            instant = colonne(monte((y - haut - part / 2) / (bas[k] - haut - part)))
+            # Aux deux bouts de la bande, on revient doucement aux images exactes
+            dehors_haut, dehors_bas = colonne(1 - monte((y - haut) / part)), colonne(monte((y - bas[k] + part) / part))
+            dessus = deplacer(images[k], *glisse[k - pivot - 1], gauche, droite)
+            tete, dessous = a.en_tenseur([dessus]), a.en_tenseur([images[corps[k]]])
+            milieu = a.EN_MEMOIRE["rife"](tete, dessous, instant, [16, 8, 4, 2], True, False).clamp(0, 1)
+            image = milieu * (1 - dehors_haut - dehors_bas).clamp(0, 1) + tete * dehors_haut + dessous * dehors_bas
             sortie.append(np.asarray(a.en_images(image)[0]))
     return sortie
 
@@ -320,10 +342,14 @@ def travail(entree):
             if len(images) < 10:
                 return {"error": "clip illisible"}
             repose = bool(entree.get("repose"))
-            # Reposé : seule la première moitié compte, la suite en est refaite
-            note, fautes = juger(images[: (len(images) + 1) // 2] if repose else images, entree["boite"], bool(entree.get("attente")))
-            if repose and not any("pas pris" in f for f in fautes):
-                repris = reposer(images)
+            depart = debut_du_geste(images, entree["boite"]) if repose else None
+            if repose and (depart is None or len(images) - 1 - depart < 24):
+                note, fautes = 9.0, ["l'objet n'est pas pris" if depart is None else "l'objet est pris trop tard pour être reposé"]
+            else:
+                # Reposé : seul l'aller compte, la suite en est refaite
+                note, fautes = juger(images[: (len(images) - 1 + depart) // 2 + 1] if repose else images, entree["boite"], bool(entree.get("attente")))
+            if repose and note < 9:
+                repris = reposer(images, depart)
                 if repris is None:
                     note, fautes = 9.0, ["la main est trop près du visage"]
                 else:
