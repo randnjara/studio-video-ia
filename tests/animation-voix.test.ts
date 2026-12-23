@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { decouper, demandeTextes, lireClips, lireReglages, partagerPhrases, promptDuClip, textesDeSecours } from "../src/lib/animation-types.ts";
+
+const base = { photo: "p1/photos/a.jpg", prompt: "Elle lève la main.", duree: 5 };
+const ok = (p: object) => {
+  const r = lireReglages(p, "p1");
+  assert.notEqual(typeof r, "string", String(r));
+  return r as Exclude<typeof r, string>;
+};
+// Fichiers d'un autre projet refusés, manques annoncés
+assert.equal(typeof lireReglages({ ...base, photo: "p2/photos/a.jpg" }, "p1"), "string");
+assert.equal(typeof lireReglages({ ...base, photo: "p1/photos/../x" }, "p1"), "string");
+assert.equal(typeof lireReglages({ ...base, prompt: " " }, "p1"), "string");
+assert.equal(typeof lireReglages({ source: "p1/mouvements/v.mp4", duree: 5 }, "p1"), "string");
+// Valeurs par défaut et champs vides
+const d = ok({ ...base, seed: "", etapes: "", guidage: "" });
+assert.deepEqual([d.resolution, d.format, d.fps, d.synchro, d.etapes, d.guidage], ["1080p", "9:16", 30, false, undefined, undefined]);
+assert.ok(d.seed >= 0);
+assert.equal(ok({ ...base, seed: "0" }).seed, 0);
+assert.equal(ok({ ...base, voix: "p1/voix/a.mp3" }).synchro, true);
+assert.equal(ok({ ...base, voix: "p1/voix/a.mp3", synchro: false }).synchro, false);
+assert.equal(ok({ ...base, format: "origine" }).format, "9:16");
+assert.equal(ok({ source: "p1/mouvements/v.mp4", voix: "p1/voix/a.mp3", format: "origine", duree: 60 }).format, "origine");
+// Clips
+const k = (t: number, n = "k") => ({ photo: `p1/photos/${n}.jpg`, t });
+const bouts = (p: object) => decouper(ok({ ...base, ...p }));
+assert.deepEqual([1, 5.016, 5.5, 5.6, 11, 60].map((duree) => bouts({ duree }).length), [1, 1, 1, 2, 2, 11]);
+// Images clés : arrivée et départ exacts, séquences bout à bout au pas du modèle
+const c3 = bouts({ duree: 12, cles: [k(8, "b"), k(4, "a")], fin: "p1/photos/f.jpg" });
+assert.deepEqual(c3.map((q) => [q.debut, q.duree, q.depart, q.fin]), [
+  [0, 4, "p1/photos/a.jpg", "p1/photos/a.jpg"], [4, 4, "p1/photos/a.jpg", "p1/photos/b.jpg"], [8, 4, "p1/photos/b.jpg", "p1/photos/f.jpg"],
+]);
+const loin = bouts({ duree: 14, cles: [k(10)] });
+assert.deepEqual(loin.map((q) => [q.debut, q.duree, Boolean(q.depart), Boolean(q.fin)]), [[0, 5, true, false], [5, 5, false, true], [10, 4, true, false]]);
+for (const duree of [1, 3.3, 7.77, 23.4, 61]) {
+  const l = bouts({ duree, actions: [{ debut: 0.4, fin: 3, texte: "a" }, { debut: duree / 2, fin: duree, texte: "b" }] });
+  l.forEach((q, i) => {
+    assert.ok(q.duree > 0 && q.duree <= 5.5 && Number.isInteger(q.duree * 4), `${duree} ${q.duree}`);
+    assert.equal(q.debut, i ? l[i - 1].debut + l[i - 1].duree : 0);
+  });
+  assert.ok(l.at(-1)!.debut + l.at(-1)!.duree >= duree - 1e-6);
+}
+assert.equal(typeof lireReglages({ ...base, cles: [k(0.5)] }, "p1"), "string");
+assert.equal(typeof lireReglages({ ...base, cles: [k(2), k(2.5)] }, "p1"), "string");
+assert.equal(typeof lireReglages({ ...base, cles: [k(9)] }, "p1"), "string");
+assert.equal(typeof lireReglages({ ...base, cles: [{ photo: "p2/photos/a.jpg", t: 2 }] }, "p1"), "string");
+assert.equal(typeof lireReglages({ ...base, actions: [{ debut: 3, fin: 2, texte: "x" }] }, "p1"), "string");
+// Timeline : le mouvement ouvre sa séquence et va dans le bon clip
+const g2 = ok({ ...base, prompt: "", duree: 8, actions: [{ debut: 0, fin: 3, texte: "prend" }, { debut: 3, fin: 8, texte: "montre" }] });
+const q2 = decouper(g2);
+assert.deepEqual(q2.map((q) => q.debut), [0, 3]);
+assert.deepEqual(textesDeSecours(g2, q2), ["prend", "montre"]);
+assert.match(demandeTextes(g2, q2), /Clip 2: 3\.0 s to 8\.0 s\. Movements: from 0\.0 s to 5\.0 s of this clip: montre/);
+assert.ok(partagerPhrases("", 2).every(Boolean));
+assert.deepEqual(lireClips('```json\n{"clips":["a b","c"]}\n```', 2), ["a b", "c"]);
+assert.equal(lireClips('{"clips":["a"]}', 2), null);
+assert.equal(lireClips("rien", 1), null);
+assert.deepEqual(partagerPhrases("Un. Deux. Trois. Quatre.", 2), ["Un. Deux.", "Trois. Quatre."]);
+assert.equal(partagerPhrases("Un.", 3).length, 3);
+assert.ok(promptDuClip("She waves", true).startsWith("She waves. The person talks"));
+console.log("animation-voix : ok");

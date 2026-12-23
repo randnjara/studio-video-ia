@@ -27,11 +27,10 @@ _reseaux = {}
 def _reseau(chemin):
     if chemin not in _reseaux:
         net = cv2.dnn.readNetFromONNX(chemin)
-        try:
+        # L'OpenCV de l'image n'a pas toujours CUDA : demandé quand même, il ne refusait qu'au calcul (« validateBackendAndTarget »)
+        if cv2.cuda.getCudaEnabledDeviceCount() > 0:
             net.setPreferableBackend(cv2.dnn.DNN_BACKEND_CUDA)
             net.setPreferableTarget(cv2.dnn.DNN_TARGET_CUDA)
-        except Exception:
-            pass
         _reseaux[chemin] = net
     return _reseaux[chemin]
 

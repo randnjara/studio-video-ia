@@ -465,6 +465,12 @@ export async function lancerTravailPhoto(input: Record<string, unknown>): Promis
   return String(data.id);
 }
 
+// Travail d'un serveur du PC désigné par son nom (menu « Animation & Voix »)
+export async function lancerTravailLocal(serveur: string, input: Record<string, unknown>): Promise<string> {
+  const data = await appel("photo", "/run", { method: "POST", body: JSON.stringify({ input, policy: POLICE_VIDEO_LOCAL }) }, serveur);
+  return String(data.id);
+}
+
 // Chaque mot d'une voix avec son moment (Whisper)
 export async function lancerMotsDeLaVoix(p: { projetId: string; sourceUrl: string; langue: string }): Promise<string> {
   const input = { moteur: "mots", projet_id: p.projetId, source_url: p.sourceUrl, langue: p.langue };
@@ -475,12 +481,12 @@ export async function lancerMotsDeLaVoix(p: { projetId: string; sourceUrl: strin
 // Résultat d'un travail, tel que le serveur le donne
 export async function lireSortie(
   cible: Cible, jobId: string, serveur: string,
-): Promise<{ etat: "en_cours" } | { etat: "echouee"; erreur: string } | { etat: "terminee"; sortie: Record<string, unknown> }> {
+): Promise<{ etat: "en_cours"; enFile?: boolean; etape?: string; pct?: number | null } | { etat: "echouee"; erreur: string } | { etat: "terminee"; sortie: Record<string, unknown> }> {
   const data = await appel(cible, `/status/${encodeURIComponent(jobId)}`, undefined, serveur);
   if (data.status === "COMPLETED")
     return data.output?.error ? { etat: "echouee", erreur: String(data.output.error).slice(0, 400) } : { etat: "terminee", sortie: (data.output ?? {}) as Record<string, unknown> };
   if (["FAILED", "TIMED_OUT", "CANCELLED"].includes(data.status)) return { etat: "echouee", erreur: String(data.error ?? data.status).slice(0, 400) };
-  return { etat: "en_cours" };
+  return { etat: "en_cours", enFile: data.status === "IN_QUEUE", etape: data.output?.etape, pct: data.output?.pct };
 }
 
 // Photo de départ créée par Qwen-Image-Edit sur notre serveur (métier « image »), à partir de 1 à 3 références.

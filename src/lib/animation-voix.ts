@@ -1,0 +1,290 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { CONSIGNE_CORRECTION, CONSIGNE_MOUVEMENT, NEGATIF_ANIMATION, type Reglages, type Sequence, decouper, demandeTextes, lireClips, promptDuClip, textesDeSecours } from "@/lib/animation-types";
+import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
+import { motsMalgaches } from "@/lib/objets-photo";
+import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
+import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
+
+// Menu « Animation & Voix ». Quel moteur fait quoi (compatibilité vérifiée sur ce PC le 23/12/2026) :
+// - image de départ seule : Wan 2.2 I2V ; image de départ + image d'arrivée (image finale, image clé) : le même modèle,
+//   qui prend la première et la dernière image (FLF2V) ;
+// - vidéo de gestes : Wan 2.2 VACE (squelettes), avec image d'arrivée aussi ; zone peinte : VACE par masque ;
+// - voix : LatentSync 1.6, toujours refait à la fin, donc aussi après une séquence refaite ou une zone corrigée.
+// Une séquence part de la dernière image de la précédente. Pas d'étape de netteté. Tout est suivi dans
+// takes.controle.animation : la page peut être fermée.
+
+type Travail = { job?: string; ok?: boolean; ratees?: number };
+export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean };
+export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
+export type Etat = {
+  v: number;
+  etape: "texte" | "clips" | "corrections" | "bouche" | "pret";
+  debut: number;
+  occupe?: number;
+  reglages: Reglages;
+  texteDepuis?: number;
+  textesRates?: number;
+  photoUrl?: string;
+  clips: Clip[];
+  corrections: Correction[];
+  bouche: Travail;
+  // Pour la barre d'avancement
+  pct?: number | null;
+  detail?: string;
+  enFile?: boolean;
+};
+
+const BUCKET = "medias";
+const OCCUPE_MS = 60_000;
+const TEXTE_MAX_MS = 6 * 60_000;
+
+export const etatAnimation = (controle: unknown) => ((controle ?? {}) as { animation?: Etat }).animation;
+
+// Vidéo importée : une seule séquence, déjà faite. Sinon, le partage d'après les images clés et la timeline
+export const nouvelEtat = (reglages: Reglages): Etat => ({
+  v: 0, etape: "texte", debut: Date.now(), reglages, corrections: [], bouche: {},
+  clips: reglages.source ? [{ debut: 0, duree: reglages.duree, video: reglages.source, ok: true, garde: true }] : decouper(reglages),
+});
+
+// Même vidéo, reprise : ce qui est fait est gardé, le reste repart. La bouche est toujours refaite.
+export function reprendre(e: Etat): Etat {
+  const net = <T extends Travail>(t: T): T => ({ ...t, job: undefined, ratees: undefined, garde: Boolean(t.ok) });
+  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {} };
+}
+
+// Une séquence à refaire : elle repart de la même image et arrive sur la même, pour que la suivante s'enchaîne sans saut
+export function refaireSequence(e: Etat, k: number, demande: string, seed: number): Etat | string {
+  const c = e.clips[k];
+  if (!c || e.reglages.source) return "Cette séquence n'existe pas.";
+  const s = reprendre(e);
+  s.clips[k] = {
+    debut: c.debut, duree: c.duree, depart: c.depart, seed,
+    fin: c.fin ?? (k < e.clips.length - 1 ? c.image : undefined),
+    ...(demande ? { demande } : { texte: c.texte }),
+  };
+  return s;
+}
+
+export function corrigerZone(e: Etat, c: Omit<Correction, keyof Travail>): Etat | string {
+  const cible = e.clips[c.clip];
+  if (!cible?.video) return "Cette séquence n'existe pas.";
+  if (!(c.fin > c.debut) || c.debut >= cible.duree) return "Choisissez le début et la fin de la correction dans la séquence.";
+  const s = reprendre(e);
+  s.corrections.push(c);
+  return s;
+}
+
+async function demanderTexte(systeme: string, demande: string, imageUrl: string | undefined, n: number): Promise<string[] | "attendre" | null> {
+  const url = process.env.GPU_LOCAL_URL?.trim().replace(/\/+$/, "");
+  if (!url) return null;
+  try {
+    const r = await fetch(`${url}/texte`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.GPU_LOCAL_TOKEN}`, "Content-Type": "application/json" },
+      // Mots malgaches des couleurs et des gestes : leur sens est ajouté (« manga » était lu « rouge »)
+      body: JSON.stringify({ systeme, demande: motsMalgaches(demande), max_tokens: 8000, limite: 60000, delai: 300, attendre: true, image_url: imageUrl }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (r.ok) return lireClips(((await r.json()) as { texte?: string }).texte, n);
+    return r.status >= 500 ? "attendre" : null;
+  } catch {
+    return "attendre";
+  }
+}
+
+// Un pas de plus. Lève une erreur (phrase pour la personne) quand la vidéo ne peut pas être faite.
+export async function avancerAnimation(supabase: SupabaseClient, projectId: string, p: { takeId: string; controle: unknown; video: string }): Promise<"pret" | "attendre"> {
+  let controle = { ...((p.controle ?? {}) as Record<string, unknown>) };
+  let e = etatAnimation(controle);
+  if (!e) throw new Error("Réglages de la vidéo introuvables.");
+  if (e.etape === "pret") return "pret";
+  if (e.occupe && Date.now() - e.occupe < OCCUPE_MS) return "attendre";
+
+  // Un seul passage à la fois : la version change à chaque écriture, le second passage ne trouve plus la sienne
+  const ecrire = async (suivant: Etat) => {
+    const v = e!.v;
+    const neuf = { ...controle, animation: { ...suivant, v: v + 1 } };
+    const { data } = await supabase.from("takes").update({ controle: neuf }).eq("id", p.takeId).eq("status", "en_cours").eq("controle->animation->>v", String(v)).select("id");
+    if (!data?.length) return false;
+    controle = neuf;
+    e = neuf.animation;
+    return true;
+  };
+  const lien = async (chemin: string) => {
+    const { data } = await supabase.storage.from(BUCKET).createSignedUrl(chemin, LIEN_TRAVAIL_S);
+    if (!data?.signedUrl) throw new Error("Un fichier de la vidéo est introuvable dans le stockage.");
+    return data.signedUrl;
+  };
+  const depot = async (chemin: string) => {
+    const { data } = await supabase.storage.from(BUCKET).createSignedUploadUrl(chemin, { upsert: true });
+    if (!data?.signedUrl) throw new Error("Impossible de préparer l'envoi.");
+    return data.signedUrl;
+  };
+
+  if (!(await ecrire({ ...e, occupe: Date.now() }))) return "attendre";
+  const s: Etat = structuredClone(e);
+  s.occupe = undefined;
+  const g = s.reglages;
+  const base = `${projectId}/essais/${p.takeId}`;
+  const avantDe = (k: number) => s.clips[k].depart ?? s.clips[k - 1]?.image ?? g.photo;
+
+  // Texte anglais d'un clip refait ou d'une correction. Le lien de l'image reste le même d'un passage à l'autre :
+  // la passerelle reconnaît ainsi la demande qu'elle est en train de préparer.
+  const ecrireTexte = async (systeme: string, demande: string, photo: string | undefined, n: number, secours: () => string[]) => {
+    s.texteDepuis ??= Date.now();
+    s.photoUrl ??= photo ? await lien(photo) : undefined;
+    const r = Date.now() - s.texteDepuis > TEXTE_MAX_MS ? null : await demanderTexte(systeme, demande, s.photoUrl, n);
+    if (r === "attendre") return null;
+    // Réponse illisible : redemandée deux fois avant d'envoyer la demande telle quelle
+    if (!r && (s.textesRates ?? 0) < 2 && Date.now() - s.texteDepuis < TEXTE_MAX_MS) {
+      s.textesRates = (s.textesRates ?? 0) + 1;
+      return null;
+    }
+    s.textesRates = undefined;
+    s.texteDepuis = undefined;
+    s.photoUrl = undefined;
+    return r ?? secours();
+  };
+
+  // Le travail est lancé s'il ne l'est pas, puis suivi ; raté une fois, il est refait. false : pas encore fini
+  const faire = async (t: Travail, serveur: string, entree: () => Promise<Record<string, unknown>>) => {
+    if (t.ok) return true;
+    if (!t.job) t.job = await lancerTravailLocal(serveur, await entree());
+    const r = await lireSortie("photo", t.job, serveur);
+    if (r.etat === "en_cours") {
+      [s.pct, s.detail, s.enFile] = [r.pct ?? null, r.etape, Boolean(r.enFile)];
+      return false;
+    }
+    [s.pct, s.detail, s.enFile] = [null, undefined, false];
+    if (r.etat === "terminee") return (t.ok = true);
+    // Une demande impossible (aucun visage, masque vide…) donnerait la même réponse
+    if ((t.ratees ?? 0) >= 1 || /visage|masque/i.test(r.erreur)) throw new Error(r.erreur || "Le calcul a échoué.");
+    t.ratees = 1;
+    t.job = undefined;
+    return false;
+  };
+
+  try {
+    if (s.etape === "texte") {
+      const sansTexte = s.clips.filter((c) => !c.ok && !c.texte);
+      if (sansTexte.length && !sansTexte.some((c) => c.demande)) {
+        // Première fois : toutes les séquences ensemble, pour que chaque geste ne soit fait qu'une fois
+        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips), g.photo, s.clips.length, () => textesDeSecours(g, s.clips));
+        r?.forEach((t, k) => (s.clips[k].texte ??= t));
+      } else if (sansTexte.length) {
+        const c = sansTexte.find((x) => x.demande)!;
+        const seul = { ...g, prompt: c.demande!, actions: [] };
+        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(seul, [{ ...c, debut: 0 }]), avantDe(s.clips.indexOf(c)), 1, () => [c.demande!]);
+        if (r) c.texte = r[0];
+      } else {
+        const c = s.corrections.find((x) => !x.ok && !x.texte);
+        if (c) {
+          const r = await ecrireTexte(CONSIGNE_CORRECTION, `Request: ${c.demande}`, g.source ? undefined : avantDe(c.clip), 1, () => [c.demande]);
+          if (r) c.texte = r[0];
+        }
+      }
+      if (s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "clips";
+    }
+
+    if (s.etape === "clips") {
+      for (const [k, c] of s.clips.entries()) {
+        if (c.ok) continue;
+        c.video ??= `${base}-sequence${k}.mp4`;
+        c.image ??= `${base}-sequence${k}.jpg`;
+        // Couleurs calées sur la dernière image clé passée : elles ne dérivent pas de séquence en séquence
+        const cle = s.clips.slice(0, k + 1).findLast((x) => x.depart)?.depart ?? g.photo!;
+        const fini = await faire(c, g.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video, async () => ({
+          prompt: promptDuClip(c.texte!, g.synchro, Boolean(c.fin)),
+          negative_prompt: g.negatif || NEGATIF_ANIMATION,
+          image_url: await lien(avantDe(k)!),
+          ...(c.depart ? {} : { ancre_url: await lien(cle) }),
+          ...(g.gestes ? { mode: "vace", pose_url: await lien(g.gestes), pose_debut: c.debut, reference_urls: [await lien(cle)] } : {}),
+          ...(c.fin ? { image_fin_url: await lien(c.fin) } : {}),
+          resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
+          format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
+          ...(g.mouvement === "fort" ? { mouvement: "fort" } : {}),
+          ...(g.etapes ? { etapes: g.etapes } : {}),
+          ...(g.guidage ? { guidage: g.guidage } : {}),
+          video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!),
+          sans_finition: true,
+        }));
+        if (!fini) break;
+      }
+      if (s.clips.every((c) => c.ok)) s.etape = "corrections";
+    }
+
+    if (s.etape === "corrections") {
+      for (const [i, c] of s.corrections.entries()) {
+        if (c.ok) continue;
+        const cible = s.clips[c.clip];
+        const [video, image] = [`${base}-correction${i}.mp4`, `${base}-correction${i}.jpg`];
+        const fini = await faire(c, SERVEURS_LOCAUX.vace, async () => ({
+          mode: "vace", prompt: c.texte, negative_prompt: g.negatif || NEGATIF_ANIMATION,
+          video_url: await lien(cible.video!), masque_url: await lien(c.masque), debut: c.debut, fin: c.fin,
+          ...(c.reference ? { reference_urls: [await lien(c.reference)] } : {}),
+          // Les images communes avec les séquences voisines ne changent pas : pas de saut au raccord
+          garder_debut: c.clip > 0, garder_fin: c.clip < s.clips.length - 1, remplacer: Boolean(c.remplacer),
+          // Remplacer demande de suivre le texte : premier expert sans LoRA rapide, avec guidage (la version rapide a posé une boîte
+          // orange au lieu de verte, le 23/12/2026)
+          ...(c.remplacer || g.mouvement === "fort" ? { mouvement: "fort" } : {}),
+          seed: g.seed + 100 + i, ...(g.etapes ? { etapes: g.etapes } : {}), ...(g.guidage ? { guidage: g.guidage } : {}),
+          video_path: video, upload_url: await depot(video), ...(g.source ? {} : { last_frame_path: image, last_frame_upload_url: await depot(image) }),
+          sans_finition: true,
+        }));
+        if (!fini) break;
+        cible.video = video;
+        if (!g.source) cible.image = image;
+      }
+      if (s.corrections.every((c) => c.ok)) s.etape = "bouche";
+    }
+
+    if (s.etape === "bouche") {
+      const fini = await faire(s.bouche, SERVEURS_LOCAUX.latentsync, async () => ({
+        video_urls: await Promise.all(s.clips.map((c) => lien(c.video!))),
+        enchaines: !g.source,
+        ...(g.voix ? { audio_url: await lien(g.voix) } : {}),
+        synchro: g.synchro, duree: g.duree, format: g.format, hauteur: Number.parseInt(g.resolution, 10), fps: g.fps, seed: g.seed,
+        ...(g.etapesBouche ? { etapes_bouche: g.etapesBouche } : {}),
+        ...(g.guidageBouche ? { guidage_bouche: g.guidageBouche } : {}),
+        video_path: p.video, upload_url: await depot(p.video),
+      }));
+      if (fini) s.etape = "pret";
+    }
+    return (await ecrire(s)) && s.etape === "pret" ? "pret" : "attendre";
+  } catch (x) {
+    const erreur = x instanceof Error ? x.message : String(x);
+    await ecrire(s);
+    // PC injoignable un instant : on garde ce qui est fait, le passage suivant continue
+    if (pcInjoignable(erreur)) return "attendre";
+    throw x;
+  }
+}
+
+// Où en est la vidéo : une séquence compte pour 4 parts, une correction pour 3, la bouche pour 1. Ce qui était déjà fait
+// avant une retouche ne compte pas.
+export function avancementAnimation(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
+  const e = etatAnimation(controle);
+  if (!e || e.etape === "texte") return { pct: null, etape: "animation-texte", enFile: false };
+  const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
+  const total = clips.length * 4 + zones.length * 3 + 1;
+  const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3;
+  const dedans = e.detail === "calcul" || e.detail === "bouche" ? (e.pct ?? 0) / 100 : 0;
+  const part = e.etape === "clips" ? 4 : e.etape === "corrections" ? 3 : 1;
+  return {
+    pct: Math.min(99, Math.round((100 * (faits + dedans * part)) / total)),
+    etape: e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : "animation-bouche",
+    enFile: Boolean(e.enFile),
+  };
+}
+
+// « Annuler » : le calcul en cours s'arrête aussi
+export async function arreterAnimation(controle: unknown) {
+  const e = etatAnimation(controle);
+  if (!e || e.etape === "pret") return;
+  const enCours = [
+    ...e.clips.map((c) => [c, e.reglages.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video] as const),
+    ...e.corrections.map((c) => [c, SERVEURS_LOCAUX.vace] as const),
+    [e.bouche, SERVEURS_LOCAUX.latentsync] as const,
+  ];
+  await Promise.all(enCours.flatMap(([t, serveur]) => (t.job && !t.ok ? [annulerJob("photo", t.job, serveur)] : [])));
+}

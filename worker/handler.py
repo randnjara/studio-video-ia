@@ -466,11 +466,18 @@ def nombre_images(duree):
 activer_sage()
 
 
-def reglages(pipe, rapide=True):
-    """(étapes, guidage expert 1, guidage expert 2) : mode fort (expert 1 sans LoRA), rapide (4 étapes) ou normal."""
+def reglages(pipe, rapide=True, entree=None):
+    """(étapes, guidage expert 1, guidage expert 2) : mode fort (expert 1 sans LoRA), rapide (4 étapes) ou normal.
+    Menu « Animation & Voix » : « etapes » et « guidage » (premier expert) choisis par la personne remplacent ces valeurs."""
     if getattr(pipe, "fort", False):
-        return MOUVEMENT_ETAPES, MOUVEMENT_CFG, 1.0
-    return (ETAPES, 1.0, 1.0) if rapide else (VACE_ETAPES_NORMALES, 5.0, 5.0)
+        etapes, g1, g2 = MOUVEMENT_ETAPES, MOUVEMENT_CFG, 1.0
+    else:
+        etapes, g1, g2 = (ETAPES, 1.0, 1.0) if rapide else (VACE_ETAPES_NORMALES, 5.0, 5.0)
+    if entree and entree.get("etapes"):
+        etapes = max(2, min(50, int(entree["etapes"])))
+    if entree and entree.get("guidage"):
+        g1 = max(1.0, min(10.0, float(entree["guidage"])))
+    return etapes, g1, g2
 
 
 def generer_video(pipe, entree):
@@ -492,10 +499,16 @@ def generer_video(pipe, entree):
         except Exception as e:
             print(f"Couleurs de départ non calées : {e}")
 
-    etapes, g1, g2 = reglages(pipe)
+    # Image finale voulue (« First Frame + Last Frame ») : Wan rejoint cette image à la fin du clip
+    fin = {}
+    if entree.get("image_fin_url"):
+        fin = {"last_image": ImageOps.fit(telecharger_image(entree["image_fin_url"]), (largeur, hauteur), Image.LANCZOS)}
+
+    etapes, g1, g2 = reglages(pipe, entree=entree)
     debut = time.time()
     images = pipe(
         image=photo,
+        **fin,
         **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), max(g1, g2)),
         width=largeur,
         height=hauteur,
@@ -551,9 +564,34 @@ def deposer_video(entree, images, secondes):
     return resultat
 
 
+def corriger_zone(pipe, entree):
+    """Menu « Animation & Voix » : refait seulement la zone peinte d'une vidéo, entre deux moments (voir correction.py)."""
+    import correction
+
+    for champ in ("video_url", "prompt", "upload_url", "video_path"):
+        if not entree.get(champ):
+            return {"error": f"Champ manquant : {champ}"}
+    etapes, g1, g2 = reglages(pipe, pipe.rapide, entree)
+    textes = args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), max(g1, g2))
+    references = [telecharger_image(u) for u in (entree.get("reference_urls") or [])[:3]] or None
+    ECONOMIE_VACE["active"] = False
+
+    def calculer(images, masques, largeur, hauteur, quoi):
+        return pipe(
+            video=images, mask=masques, reference_images=references, conditioning_scale=VACE_FORCE, **textes,
+            width=largeur, height=hauteur, num_frames=len(images), num_inference_steps=etapes,
+            callback_on_step_end=suivi_etapes(etapes, quoi), guidance_scale=g1, guidance_scale_2=g2,
+            generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
+        ).frames[0]
+
+    return correction.corriger(entree, calculer, signaler)
+
+
 def generer_vace(pipe, entree):
     """Première image = la photo de départ (gardée, masque noir), les suivantes sont créées (masque blanc) ;
     la ou les photos du personnage guident le visage sur tout le clip."""
+    if entree.get("masque_url"):
+        return corriger_zone(pipe, entree)
     for champ in ("image_url", "prompt", "upload_url", "video_path"):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
@@ -566,6 +604,7 @@ def generer_vace(pipe, entree):
     gris = Image.new("RGB", (largeur, hauteur), (128, 128, 128))
     garde, cree = Image.new("L", (largeur, hauteur), 0), Image.new("L", (largeur, hauteur), 255)
     suite = [gris] * (n - 1)
+    masques = [garde] + [cree] * (n - 1)
     # Contrôle du mouvement : les squelettes d'une vidéo modèle (DWPose) remplacent le gris ; VACE fait bouger les
     # personnes de la photo exactement comme dans la vidéo modèle (combat, danse…)
     if entree.get("pose_url"):
@@ -583,12 +622,16 @@ def generer_vace(pipe, entree):
         finally:
             os.remove(modele)
         suite = [Image.fromarray(s) for s in squelettes[1:]]
+    # Image clé à la fin du clip : gardée telle quelle, comme la première
+    if entree.get("image_fin_url"):
+        suite[-1] = ImageOps.fit(telecharger_image(entree["image_fin_url"]), (largeur, hauteur), Image.LANCZOS)
+        masques[-1] = garde
 
-    etapes, g1, g2 = reglages(pipe, pipe.rapide)
+    etapes, g1, g2 = reglages(pipe, pipe.rapide, entree)
     debut = time.time()
     images = pipe(
         video=[photo] + suite,
-        mask=[garde] + [cree] * (n - 1),
+        mask=masques,
         reference_images=references or None,
         conditioning_scale=VACE_FORCE,
         **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), max(g1, g2)),

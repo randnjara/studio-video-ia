@@ -13,8 +13,12 @@ export const estEnvoi = (job: string | null | undefined): job is string => job =
 export const OBJETS = "objets";
 export const estObjets = (job: string | null | undefined): job is string => job === OBJETS;
 
-// Un vrai numéro de travail serveur (ni vide, ni marque d'envoi, ni prise d'objet)
-export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job);
+// Menu « Animation & Voix » : plusieurs travaux aussi, suivis dans takes.controle.animation (voir animation-voix.ts)
+export const ANIMATION = "animation";
+export const estAnimation = (job: string | null | undefined): job is string => job === ANIMATION;
+
+// Un vrai numéro de travail serveur (ni vide, ni marque d'envoi, ni vidéo en plusieurs travaux)
+export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job) && !estAnimation(job);
 
 // Temps écoulé depuis la prise pour l'envoi ; « secours » pour l'ancienne marque sans heure
 export function depuisEnvoi(job: string, secours: number, maintenant = Date.now()) {

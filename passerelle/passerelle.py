@@ -81,6 +81,8 @@ GROUPES = {
     "ltx": os.environ.get("IMAGE_LTX", "studio-ltx:v1"),
     # Finition de chaque vidéo finie (SeedVR2 : netteté ; RIFE : fluidité) : image construite sur ce PC (worker-finition/)
     "finition": os.environ.get("IMAGE_FINITION", "studio-finition:v1"),
+    # Menu « Animation & Voix » : bouche refaite d'après la voix sur une vidéo Wan (LatentSync 1.6), image de ce PC (worker-latentsync/)
+    "latentsync": os.environ.get("IMAGE_LATENTSYNC", "studio-latentsync:v1"),
 }
 SERVEURS = {
     "local-video": {"groupe": "worker", "mode": None},
@@ -92,16 +94,17 @@ SERVEURS = {
     "local-longcat": {"groupe": "longcat", "mode": None},
     "local-ltx": {"groupe": "ltx", "mode": None},
     "local-finition": {"groupe": "finition", "mode": None},
+    "local-latentsync": {"groupe": "latentsync", "mode": None},
 }
 # Code des serveurs pris dans ce dépôt plutôt que dans l'image : les fichiers .py du dossier (sauf test_*) sont montés
 # par-dessus /app, ce qui fait tourner tout de suite le code du dépôt (ex. MODE_LOCAL) sans republier d'image.
 # CODE_DEPOT=aucun : seulement le code de l'image.
 CODE_DEPOT = os.environ.get("CODE_DEPOT", os.path.dirname(ICI))
-DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique", "longcat": "worker-longcat", "ltx": "worker-ltx", "finition": "worker-finition"}
+DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique", "longcat": "worker-longcat", "ltx": "worker-ltx", "finition": "worker-finition", "latentsync": "worker-latentsync"}
 
 # Mémoire maximale d'un conteneur : LongCat a pris jusqu'à 25 Go du PC pendant son chargement, et la base du studio
 # (même Docker) ne répondait plus. Plafonné, il s'arrête au lieu de bloquer les comptes et le site.
-MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g")}
+MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g"), "latentsync": os.environ.get("MEMOIRE_LATENTSYNC", "28g")}
 # Modèle YOLO-pose (6,5 Mo, volume Docker) pour vérifier les coups de pied avant la finition (worker-finition/daka.py)
 VOLUME_POSE = os.environ.get("VOLUME_POSE", "studio-pose")
 MONTAGES_EN_PLUS = {"finition": ["-v", f"{VOLUME_POSE}:/pose:ro"]} if VOLUME_POSE.lower() != "aucun" else {}
@@ -261,7 +264,7 @@ def police(t, cle, defaut):
 # travail), ils sont rechargés avec les mêmes réglages. LMSTUDIO_PAUSE=0 coupe ce partage.
 LMSTUDIO_PAUSE = os.environ.get("LMSTUDIO_PAUSE", "1") != "0"
 LMS = os.environ.get("LMS", os.path.join(os.path.expanduser("~"), ".lmstudio", "bin", "lms.exe"))
-GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync,longcat,ltx,finition").split(",") if g.strip()}
+GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync,longcat,ltx,finition,latentsync").split(",") if g.strip()}
 FICHIER_PAUSE = os.path.join(DOSSIER_DONNEES, "lmstudio-en-pause.json")
 
 
@@ -1350,6 +1353,7 @@ NOMS_MOTEURS = {
     "voix": "Voix",
     "musique": "Musique",
     "finition": "Finition — netteté (SeedVR2) et fluidité (RIFE)",
+    "latentsync": "LatentSync — bouche d'après la voix",
 }
 
 

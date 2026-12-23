@@ -25,6 +25,7 @@ export default async function Accueil({
       .select("id, title, client_name, status, aspect_ratio, workspace_id, updated_at, deleted_at, categorie, scenes(count)")
       // Vidéos du menu « Lip-sync » : rangées et montrées sur leur propre page, pas parmi les projets
       .not("title", "like", "Lip-sync ·%")
+      .not("title", "like", "Animation & Voix ·%")
       .order("updated_at", { ascending: false }),
   ]);
 

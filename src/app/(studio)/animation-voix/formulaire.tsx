@@ -1,0 +1,253 @@
+"use client";
+
+import { ChevronDown, Dices, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, lireReglages } from "@/lib/animation-types";
+import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
+import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
+import { envoyerPhoto } from "@/lib/envoi-photo";
+import { avecReprise } from "@/lib/renvoi-site";
+import { creerProjetRapide } from "../rapide/actions";
+import { lancerAnimation } from "./actions";
+import { Depot } from "./depot";
+import { type Action, type Cle, ImagesCles, Timeline, nombre } from "./timeline";
+
+const extension = (f: File) => (f.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
+const graine = () => String(Math.floor(Math.random() * 2_000_000_000));
+
+export function FormulaireAnimation() {
+  const router = useRouter();
+  const [mode, setMode] = useState<"animer" | "bouche">("animer");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [fin, setFin] = useState<File | null>(null);
+  const [gestes, setGestes] = useState<File | null>(null);
+  const [source, setSource] = useState<File | null>(null);
+  const [voix, setVoix] = useState<File | null>(null);
+  const [dureeVoix, setDureeVoix] = useState<number | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [cles, setCles] = useState<Cle[]>([]);
+  const [actions, setActions] = useState<Action[]>([]);
+  const [negatif, setNegatif] = useState("");
+  const [moteur, setMoteur] = useState<"latentsync" | "aucun">("latentsync");
+  const [commeVoix, setCommeVoix] = useState(true);
+  const [duree, setDuree] = useState("5");
+  const [resolution, setResolution] = useState<string>("1080p");
+  const [format, setFormat] = useState("9:16");
+  const [formatSource, setFormatSource] = useState("origine");
+  const [fps, setFps] = useState("30");
+  const [avance, setAvance] = useState(false);
+  const [mouvement, setMouvement] = useState("rapide");
+  const [seed, setSeed] = useState("");
+  const [etapes, setEtapes] = useState("");
+  const [guidage, setGuidage] = useState("");
+  const [etapesBouche, setEtapesBouche] = useState("");
+  const [guidageBouche, setGuidageBouche] = useState("");
+  const [etape, setEtape] = useState<string | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  const animer = mode === "animer";
+  const surVoix = commeVoix && Boolean(voix);
+  const secondes = surVoix ? dureeVoix : Number(duree.replace(",", "."));
+  const ecrites = actions.filter((a) => a.texte.trim()).map((a) => ({ debut: nombre(a.debut), fin: nombre(a.fin), texte: a.texte }));
+  // Mêmes règles que le serveur, avec des chemins provisoires : ce qui ne va pas est dit avant l'envoi
+  const essai = animer
+    ? lireReglages({ photo: "x/photos/0", fin: fin ? "x/photos/fin" : undefined, cles: cles.map((c, i) => ({ photo: c.image ? `x/photos/${i}` : undefined, t: nombre(c.t) })), actions: ecrites, prompt, duree: secondes }, "x")
+    : null;
+  const manque = typeof essai === "string" ? essai : null;
+  const sequences = essai && typeof essai !== "string" ? decouper(essai) : [];
+  const pret = !etape && !manque && (animer ? Boolean(photo) : Boolean(source && voix)) && Boolean(secondes && secondes >= 1);
+
+  function choisirPhoto(f: File | null) {
+    setPhoto(f);
+    if (!f) return;
+    const i = new Image();
+    i.onload = () => {
+      const [l, h] = [i.naturalWidth, i.naturalHeight];
+      setFormat(Math.abs(l - h) < l * 0.1 ? "1:1" : h > l ? "9:16" : "16:9");
+      URL.revokeObjectURL(i.src);
+    };
+    i.src = URL.createObjectURL(f);
+  }
+
+  function choisirVoix(f: File | null) {
+    setVoix(f);
+    setDureeVoix(null);
+    setErreur(null);
+    if (f) lireDureeVoix(f).then(setDureeVoix, (e: Error) => setErreur(e.message));
+  }
+
+  async function creer() {
+    if (!pret) return;
+    setErreur(null);
+    try {
+      setEtape("Création…");
+      const nom = (animer ? prompt || ecrites[0]?.texte || "Images clés" : (source?.name ?? "")).trim().split(/\s+/).slice(0, 6).join(" ");
+      const projet = await creerProjetRapide(`${PREFIXE_ANIMATION}${nom}`, format);
+      if ("erreur" in projet) throw new Error(projet.erreur);
+      const video = async (f: File, libelle: string) => {
+        const chemin = `${projet.id}/mouvements/${crypto.randomUUID()}.${extension(f)}`;
+        await envoyerParMorceaux(chemin, f, (p) => setEtape(`${libelle} : ${p} %`));
+        return chemin;
+      };
+      setEtape("Envoi des fichiers…");
+      const fichiers = animer
+        ? {
+            photo: await envoyerPhoto(projet.id, photo!),
+            fin: fin ? await envoyerPhoto(projet.id, fin) : undefined,
+            gestes: gestes ? await video(gestes, "Envoi de la vidéo de gestes") : undefined,
+          }
+        : { source: await video(source!, "Envoi de la vidéo") };
+      const imagesCles: { photo: string; t: number }[] = [];
+      if (animer) for (const c of cles) imagesCles.push({ photo: await envoyerPhoto(projet.id, c.image!), t: nombre(c.t) });
+      const cheminVoix = voix ? await envoyerVoix(projet.id, voix) : undefined;
+      setEtape("Lancement…");
+      const r = await avecReprise(() =>
+        lancerAnimation(projet.id, {
+          ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
+          seed, mouvement, etapes, guidage, etapesBouche, guidageBouche,
+        }),
+      );
+      if ("erreur" in r) throw new Error(r.erreur);
+      router.refresh();
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
+    }
+    setEtape(null);
+  }
+
+  return (
+    <div className="carte flex flex-col gap-4 p-3 md:p-4">
+      <div className="flex gap-1 overflow-x-auto border-b border-ligne pb-2">
+        {([["animer", "Animer une image"], ["bouche", "Lip Sync sur une vidéo"]] as const).map(([id, libelle]) => (
+          <button key={id} type="button" onClick={() => setMode(id)} aria-pressed={mode === id} className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition ${mode === id ? "bg-surface-2 text-encre" : "text-encre/70 hover:text-encre"}`}>
+            {libelle}
+          </button>
+        ))}
+      </div>
+
+      {animer ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Depot genre="image" titre="Image de départ" aide="Glissez l'image ici, ou cliquez" fichier={photo} choisir={choisirPhoto} />
+          <Depot genre="image" titre="Image finale (facultatif)" aide="La vidéo se termine sur cette image" fichier={fin} choisir={setFin} />
+          <Depot
+            genre="video"
+            titre="Vidéo de gestes (facultatif)"
+            aide="Ses mouvements sont recopiés"
+            fichier={gestes}
+            choisir={setGestes}
+          />
+        </div>
+      ) : (
+        <Depot
+          genre="video"
+          titre="Vidéo à synchroniser"
+          aide="Glissez la vidéo ici, ou cliquez : seule la bouche change"
+          fichier={source}
+          choisir={(f) => {
+            setSource(f);
+            if (f) dureeVideo(f).then((d) => d && setDuree(d.toFixed(1)));
+          }}
+        />
+      )}
+      {animer ? <ImagesCles cles={cles} changer={setCles} duree={secondes || 5} /> : null}
+      <Depot genre="audio" titre={animer ? "Voix (facultatif)" : "Voix"} aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} />
+
+      {animer ? (
+        <>
+          <label>
+            <span className="etiquette">Mouvements (Prompt)</span>
+            <textarea
+              rows={4}
+              className="champ max-h-96 min-h-28 resize-y [field-sizing:content]"
+              placeholder="Ex. : elle prend la boîte bleue à droite, la montre à la caméra, puis la repose à sa place."
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </label>
+          <Timeline actions={actions} changer={setActions} cles={cles} duree={secondes || 5} coupes={sequences.map((q) => q.debut)} />
+          <label>
+            <span className="etiquette">À éviter (Negative Prompt)</span>
+            <textarea rows={2} className="champ resize-y text-sm" placeholder={NEGATIF_ANIMATION} value={negatif} onChange={(e) => setNegatif(e.target.value)} />
+          </label>
+        </>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Choix titre="Lip Sync" valeur={moteur} changer={(v) => setMoteur(v as typeof moteur)} options={[["latentsync", "LatentSync 1.6"], ...(animer ? ([["aucun", "Aucun"]] as [string, string][]) : [])]} />
+        <div>
+          <span className="etiquette">Durée (secondes)</span>
+          <input className="champ" inputMode="decimal" aria-label="Durée en secondes" disabled={surVoix} value={surVoix ? (dureeVoix?.toFixed(1) ?? "…") : duree} onChange={(e) => setDuree(e.target.value)} />
+          <label className="mt-1 flex items-center gap-2 text-xs text-sourdine">
+            <input type="checkbox" checked={commeVoix} onChange={(e) => setCommeVoix(e.target.checked)} /> Même durée que la voix
+          </label>
+        </div>
+        <Choix titre="Format" valeur={animer ? format : formatSource} changer={animer ? setFormat : setFormatSource} options={[...(animer ? [] : ([["origine", "Comme la vidéo"]] as [string, string][])), ["9:16", "9:16 vertical"], ["16:9", "16:9 paysage"], ["1:1", "1:1 carré"]]} />
+        <Choix titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS.map((r) => [r, r])} />
+        <Choix titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), String(c)])} />
+      </div>
+
+      <div className="border-t border-ligne pt-3">
+        <button type="button" onClick={() => setAvance(!avance)} aria-expanded={avance} className="flex items-center gap-2 text-sm font-semibold">
+          <ChevronDown className={`size-4 transition ${avance ? "rotate-180" : ""}`} aria-hidden /> Paramètres avancés
+        </button>
+        {avance ? (
+          <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {animer ? (
+              <>
+                <Choix titre="Mouvement" valeur={mouvement} changer={setMouvement} options={[["rapide", "Normal (rapide)"], ["fort", "Fort (plus long)"]]} />
+                <Nombre titre="Steps" vide={mouvement === "fort" ? "20" : "4"} valeur={etapes} changer={setEtapes} />
+                <Nombre titre="Guidance Scale" vide={mouvement === "fort" ? "3.5" : "1"} valeur={guidage} changer={setGuidage} />
+              </>
+            ) : null}
+            <div className="flex items-end gap-1">
+              <div className="min-w-0 flex-1">
+                <Nombre titre="Seed" vide="au hasard" valeur={seed} changer={setSeed} />
+              </div>
+              <button type="button" className="bouton-discret px-3" title="Autre seed" aria-label="Autre seed" onClick={() => setSeed(graine())}>
+                <Dices className="size-5" aria-hidden />
+              </button>
+            </div>
+            <Nombre titre="Steps de la bouche" vide="20" valeur={etapesBouche} changer={setEtapesBouche} />
+            <Nombre titre="Guidance de la bouche" vide="1.5" valeur={guidageBouche} changer={setGuidageBouche} />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ligne pt-3">
+        <span className="mr-auto text-xs text-sourdine">
+          {photo && manque ? manque : sequences.length > 1 ? `${sequences.length} séquences qui s'enchaînent.` : ""}
+        </span>
+        <button type="button" className="bouton" disabled={!pret} onClick={creer}>
+          {etape ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+          {etape ?? "Créer la vidéo"}
+        </button>
+      </div>
+      {erreur ? <p className="message-erreur">{erreur}</p> : null}
+    </div>
+  );
+}
+
+function Choix({ titre, valeur, changer, options }: { titre: string; valeur: string; changer: (v: string) => void; options: (readonly [string, string])[] }) {
+  return (
+    <label>
+      <span className="etiquette">{titre}</span>
+      <select className="champ" value={valeur} onChange={(e) => changer(e.target.value)}>
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Nombre({ titre, vide, valeur, changer }: { titre: string; vide: string; valeur: string; changer: (v: string) => void }) {
+  return (
+    <label className="block">
+      <span className="etiquette">{titre}</span>
+      <input className="champ" inputMode="decimal" placeholder={vide} value={valeur} onChange={(e) => changer(e.target.value.replace(",", ".").replace(/[^0-9.]/g, ""))} />
+    </label>
+  );
+}
