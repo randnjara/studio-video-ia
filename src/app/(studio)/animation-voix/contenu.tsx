@@ -49,6 +49,7 @@ export async function ContenuAnimation() {
         ? maintenant - Date.parse(p.created_at) > COUPE_MS ? "non_partie" : "attente"
         : t.status === "en_cours" ? "en_cours" : t.status === "annulee" ? "annulee" : t.status === "terminee" && t.video_path ? "prete" : "echec",
       url: f ? (lien.get(f.video_path!) ?? null) : null,
+      version: f?.video_path ?? "",
       importee: Boolean(e?.reglages.source),
       sequences: (e?.clips ?? []).flatMap((c, k) => {
         const url = c.video ? lien.get(c.video) : undefined;
