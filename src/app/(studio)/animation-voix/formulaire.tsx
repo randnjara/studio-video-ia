@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Dices, Loader2 } from "lucide-react";
+import { ChevronDown, Dices, Loader2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, lireReglages } from "@/lib/animation-types";
@@ -11,12 +11,14 @@ import { avecReprise } from "@/lib/renvoi-site";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerAnimation } from "./actions";
 import { Depot } from "./depot";
+import type { ResultatAnimation } from "./resultats";
 import { type Action, type Cle, ImagesCles, Timeline, nombre } from "./timeline";
 
 const extension = (f: File) => (f.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
 const graine = () => String(Math.floor(Math.random() * 2_000_000_000));
 
-export function FormulaireAnimation() {
+// « suite » : la vidéo à continuer ; elle remplace l'image de départ
+export function FormulaireAnimation({ suite, quitterSuite }: { suite: ResultatAnimation | null; quitterSuite: () => void }) {
   const router = useRouter();
   const [mode, setMode] = useState<"animer" | "bouche">("animer");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -46,6 +48,18 @@ export function FormulaireAnimation() {
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
+  // Une suite garde le format et la qualité de la vidéo continuée
+  const [suivie, setSuivie] = useState<string | null>(null);
+  if ((suite?.id ?? null) !== suivie) {
+    setSuivie(suite?.id ?? null);
+    if (suite?.suite) {
+      setMode("animer");
+      setFormat(suite.suite.format);
+      setResolution(suite.suite.resolution);
+      setFps(suite.suite.fps);
+    }
+  }
+
   const animer = mode === "animer";
   const surVoix = commeVoix && Boolean(voix);
   const secondes = surVoix ? dureeVoix : Number(duree.replace(",", "."));
@@ -56,7 +70,7 @@ export function FormulaireAnimation() {
     : null;
   const manque = typeof essai === "string" ? essai : null;
   const sequences = essai && typeof essai !== "string" ? decouper(essai) : [];
-  const pret = !etape && !manque && (animer ? Boolean(photo) : Boolean(source && voix)) && Boolean(secondes && secondes >= 1);
+  const pret = !etape && !manque && (animer ? Boolean(photo || suite) : Boolean(source && voix)) && Boolean(secondes && secondes >= 1);
 
   function choisirPhoto(f: File | null) {
     setPhoto(f);
@@ -93,7 +107,7 @@ export function FormulaireAnimation() {
       setEtape("Envoi des fichiers…");
       const fichiers = animer
         ? {
-            photo: await envoyerPhoto(projet.id, photo!),
+            ...(suite ? { suite: suite.id } : { photo: await envoyerPhoto(projet.id, photo!) }),
             fin: fin ? await envoyerPhoto(projet.id, fin) : undefined,
             gestes: gestes ? await video(gestes, "Envoi de la vidéo de gestes") : undefined,
           }
@@ -128,7 +142,27 @@ export function FormulaireAnimation() {
 
       {animer ? (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Depot genre="image" titre="Image de départ" aide="Glissez l'image ici, ou cliquez" fichier={photo} choisir={choisirPhoto} />
+          {suite ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="etiquette mb-0">Suite de la vidéo</span>
+              <div className="relative flex h-44 flex-col items-center justify-center overflow-hidden rounded-xl border border-accent/60 bg-surface-2/50">
+                {suite.suite?.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={suite.suite.image} alt="Fin de la vidéo à continuer" className="absolute inset-0 size-full object-contain" />
+                ) : (
+                  <span className="p-3 text-center text-sm text-sourdine">Partira toute seule dès que la vidéo d&apos;avant sera finie.</span>
+                )}
+                <button type="button" onClick={quitterSuite} className="absolute top-2 right-2 rounded-full bg-surface p-1 shadow" title="Ne plus continuer cette vidéo" aria-label="Ne plus continuer cette vidéo">
+                  <X className="size-4" aria-hidden />
+                </button>
+              </div>
+              <span className="truncate text-xs text-sourdine">
+                {suite.titre} · {new Date(suite.date).toLocaleTimeString("fr-FR", { timeStyle: "short" })}
+              </span>
+            </div>
+          ) : (
+            <Depot genre="image" titre="Image de départ" aide="Glissez l'image ici, ou cliquez" fichier={photo} choisir={choisirPhoto} />
+          )}
           <Depot genre="image" titre="Image finale (facultatif)" aide="La vidéo se termine sur cette image" fichier={fin} choisir={setFin} />
           <Depot
             genre="video"
@@ -182,7 +216,7 @@ export function FormulaireAnimation() {
             <input type="checkbox" checked={commeVoix} onChange={(e) => setCommeVoix(e.target.checked)} /> Même durée que la voix
           </label>
         </div>
-        <Choix titre="Format" valeur={animer ? format : formatSource} changer={animer ? setFormat : setFormatSource} options={[...(animer ? [] : ([["origine", "Comme la vidéo"]] as [string, string][])), ["9:16", "9:16 vertical"], ["16:9", "16:9 paysage"], ["1:1", "1:1 carré"]]} />
+        <Choix titre="Format" inactif={animer && Boolean(suite)} valeur={animer ? format : formatSource} changer={animer ? setFormat : setFormatSource} options={[...(animer ? [] : ([["origine", "Comme la vidéo"]] as [string, string][])), ["9:16", "9:16 vertical"], ["16:9", "16:9 paysage"], ["1:1", "1:1 carré"]]} />
         <Choix titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS.map((r) => [r, r])} />
         <Choix titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), c === "auto" ? "Auto FPS" : `${c} FPS`])} />
       </div>
@@ -216,7 +250,7 @@ export function FormulaireAnimation() {
 
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ligne pt-3">
         <span className="mr-auto text-xs text-sourdine">
-          {photo && manque ? manque : sequences.length > 1 ? `${sequences.length} séquences qui s'enchaînent.` : ""}
+          {(photo || suite) && manque ? manque : sequences.length > 1 ? `${sequences.length} séquences qui s'enchaînent.` : ""}
         </span>
         <button type="button" className="bouton" disabled={!pret} onClick={creer}>
           {etape ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
@@ -228,11 +262,11 @@ export function FormulaireAnimation() {
   );
 }
 
-function Choix({ titre, valeur, changer, options }: { titre: string; valeur: string; changer: (v: string) => void; options: (readonly [string, string])[] }) {
+function Choix({ titre, valeur, changer, options, inactif }: { inactif?: boolean; titre: string; valeur: string; changer: (v: string) => void; options: (readonly [string, string])[] }) {
   return (
     <label>
       <span className="etiquette">{titre}</span>
-      <select className="champ" value={valeur} onChange={(e) => changer(e.target.value)}>
+      <select className="champ" disabled={inactif} value={valeur} onChange={(e) => changer(e.target.value)}>
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}

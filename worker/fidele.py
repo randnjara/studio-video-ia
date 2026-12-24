@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 ACCORD = 0.55  # ressemblance minimale entre l'objet suivi et celui de la photo
+DESSIN = 0.66  # ressemblance du dessin fin (lettres, logo) qui prouve que l'objet est bien là
 MARGE = 0.02  # bord de l'objet laissé à la vidéo
 
 
@@ -60,6 +61,12 @@ class Objet:
         teinte = np.abs(np.median(a, 0) - np.median(b, 0)).max()  # autre objet de même dessin
         a, b = a - a.mean(0), b - b.mean(0)
         return float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-6)) - max(0.0, teinte - 45) / 100
+
+    def dessin(self, H, image):
+        """Ressemblance du dessin fin seul, sans les grandes couleurs : une robe rouge n'est pas une boîte rouge."""
+        fin = lambda x: x - cv2.GaussianBlur(x, (0, 0), 8)
+        a, b = fin(self.lisse), fin(cv2.GaussianBlur(self.vue(H, image), (0, 0), 1.3).astype(np.float32))
+        return float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-6))
 
     def ajuster(self, H, image, gris):
         """Place exacte autour de H : l'image redressée est calée sur la photo."""
@@ -179,6 +186,24 @@ def _departager(objets, places):
                 gardes.append(q)
 
 
+def _confirmer(objet, places, images):
+    """L'objet pris en main peut être confondu avec un tissu de sa couleur. Une place n'est gardée que si le dessin de
+    l'objet y est reconnu, ou l'est juste avant et juste après sans interruption (geste rapide, doigts devant)."""
+    n = len(places)
+    sur = [bool(p) and objet.dessin(p[1], im) >= DESSIN for p, im in zip(places, images)]
+    centre = [_quad(p[1], objet.l, objet.h).mean(0) if p else None for p in places]
+    def preuve(i, pas):
+        """Distance de l'image sûre la plus proche dans ce sens, sans trou ni saut."""
+        for d in range(n):
+            j = i + pas * d
+            if not 0 <= j < n or places[j] is None or (d and np.linalg.norm(centre[j] - centre[j - pas]) > 0.5 * min(objet.l, objet.h)):
+                return n
+            if sur[j]:
+                return d
+        return n
+    return [p if p and ((a := preuve(i, -1)) + (b := preuve(i, 1)) <= 16 or min(a, b) <= 1) else None for i, p in enumerate(places)]
+
+
 def _lisser(places, l, h):
     """Sans tremblement : coins moyennés sur les images voisines, moins quand l'objet va vite. Vitesse en plus (flou)."""
     n = len(places)
@@ -283,7 +308,8 @@ def fideliser(images, photo, boites, taille=None):
         manque = [k for k, pl in enumerate(places) if None in pl]
         for k, pl in zip(manque, p.map(lambda k: seuls[k].suivre(images, gris, list(places[k]), quads[:k] + quads[k + 1:]), manque)):
             places[k] = pl
-    _departager(seuls, places)
+        _departager(seuls, places)
+        places = list(p.map(lambda k: _confirmer(seuls[k], places[k], images), range(len(seuls))))
     places = [_lisser(pl, o.l, o.h) for pl, (o, _) in zip(places, objets)]
 
     suivi = time.time() - debut

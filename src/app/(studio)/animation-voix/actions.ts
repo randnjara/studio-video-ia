@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { type Reglages, lireReglages } from "@/lib/animation-types";
-import { corrigerZone, etatAnimation, nouvelEtat, refaireSequence, reprendre } from "@/lib/animation-voix";
+import { corrigerZone, etatAnimation, nouvelEtat, photoDeReference, refaireSequence, reprendre } from "@/lib/animation-voix";
 import { ANIMATION } from "@/lib/envoi";
 import { modeLocal } from "@/lib/gpu-local";
 import { journaliser } from "@/lib/journal";
@@ -37,8 +37,20 @@ async function demander(supabase: SupabaseClient, auteur: string, projectId: str
 export async function lancerAnimation(projectId: string, p: Partial<Record<keyof Reglages, unknown>>) {
   const { supabase, profile } = await requireProfile();
   if (!modeLocal()) return { erreur: "Ce menu a besoin du serveur du PC." };
-  const reglages = lireReglages(p, projectId);
-  if (typeof reglages === "string") return { erreur: reglages };
+  // Suite d'une autre vidéo : sa photo est recopiée ici, elle reste la référence des couleurs et des textes
+  const suite = typeof p.suite === "string" ? p.suite : undefined;
+  const avant = suite ? (await dernierEssai(supabase, suite))?.etat : undefined;
+  if (suite) {
+    if (!avant?.reglages.photo || suite === projectId) return { erreur: "La vidéo à continuer est introuvable." };
+    const photo = `${projectId}/photos/reference.jpg`;
+    const { error } = await supabase.storage.from("medias").copy(photoDeReference(avant), photo);
+    // Envoi rejoué : la copie est déjà là
+    if (error && !/exist|duplicate/i.test(error.message)) return { erreur: "L'image de la vidéo à continuer est introuvable." };
+    p = { ...p, photo, format: avant.reglages.format };
+  }
+  const lus = lireReglages(p, projectId);
+  if (typeof lus === "string") return { erreur: lus };
+  const reglages: Reglages = suite ? { ...lus, suite } : lus;
 
   // Même envoi rejoué après un refus du site : déjà parti, rien à refaire ; coupé au milieu, on reprend le plan
   const { data: deja } = await supabase.from("scenes").select("id, takes!takes_scene_id_fkey(id)").eq("project_id", projectId).eq("position", 1).maybeSingle();
