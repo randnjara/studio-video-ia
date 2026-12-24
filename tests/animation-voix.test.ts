@@ -15,6 +15,7 @@ assert.equal(typeof lireReglages({ source: "p1/mouvements/v.mp4", duree: 5 }, "p
 // Valeurs par défaut et champs vides
 const d = ok({ ...base, seed: "", etapes: "", guidage: "" });
 assert.deepEqual([d.resolution, d.format, d.fps, d.synchro, d.etapes, d.guidage], ["1080p", "9:16", 30, false, undefined, undefined]);
+for (const [v, fps] of [["auto", "auto"], ["23.976", 23.976], ["29.97", 29.97], ["8", 8], ["120", 120], ["37", 30], ["", 30]]) assert.equal(ok({ ...base, fps: v }).fps, fps);
 assert.ok(d.seed >= 0);
 assert.equal(ok({ ...base, seed: "0" }).seed, 0);
 assert.equal(ok({ ...base, voix: "p1/voix/a.mp3" }).synchro, true);

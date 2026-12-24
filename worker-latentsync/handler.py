@@ -5,7 +5,7 @@ Entrée :
 - video_urls : clips à la suite (enchaines : chaque clip commence par la dernière image du précédent, retirée ici) ;
 - audio_url : voix (MP3, WAV, M4A…), posée telle quelle dans la vidéo ; sans elle, la vidéo est seulement assemblée ;
 - synchro (oui par défaut avec une voix), duree (secondes), format (16:9, 9:16, 1:1 ou « origine »), hauteur (petit côté) ;
-- fps (24, 25 ou 30), etapes_bouche, guidage_bouche, seed, video_path, upload_url.
+- fps (une valeur de CADENCES, ou « auto » : celle de la vidéo importée, 30 pour des clips Wan), etapes_bouche, guidage_bouche, seed, video_path, upload_url.
 """
 
 import os
@@ -27,6 +27,8 @@ from progression import commencer, signaler
 RIFE = os.environ.get("RIFE_DOSSIER", "/hf/finition/rife425")
 IPS = 25
 FORMATS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
+CADENCES = (8, 12, 15, 16, 20, 23.976, 24, 25, 29.97, 30, 32, 48, 50, 60, 90, 120)
+EXACTES = {23.976: "24000/1001", 29.97: "30000/1001"}  # les vraies cadences du cinéma et de la télévision
 RESEAU = {}
 
 
@@ -123,6 +125,19 @@ def lire(chemin, importee):
     return images(), cadence_lue
 
 
+def cadence_voulue(demande, clip, importee):
+    """(valeur affichée, valeur exacte, texte pour ffmpeg) de la vidéo finale."""
+    if demande == "auto":
+        source = mesurer(clip)[2] if importee else 30
+        ips = min(CADENCES, key=lambda c: abs(c - source))
+    else:
+        ips = float(demande or 30)
+        ips = next((c for c in CADENCES if abs(c - ips) < 0.001), 30)
+    texte = EXACTES.get(ips, str(ips))
+    a, _, b = texte.partition("/")
+    return ips, float(a) / float(b or 1), texte
+
+
 def allonger(flux, n):
     """Exactement n images. Voix plus longue que la vidéo : la fin repart en arrière puis en avant, sans saut."""
     fin, k = deque(maxlen=250), 0
@@ -174,10 +189,15 @@ def travail(e, tmp):
 
     duree = float(e.get("duree") or 0)
     n = round(duree * IPS) if duree else round(sum(int(cv2.VideoCapture(c).get(cv2.CAP_PROP_FRAME_COUNT)) for c in clips) / cv2.VideoCapture(clips[0]).get(cv2.CAP_PROP_FPS) * IPS)
-    images = allonger(cadence(bout_a_bout(), fps, IPS), n)
+    synchro_voulue = bool(voix and e.get("synchro", True))
+    ips, exacte, texte_ips = cadence_voulue(e.get("fps"), clips[0], not enchaines)
+    # La bouche se calcule à 25 images/s. Sans elle, une cadence multiple de celle des clips garde toutes leurs images telles quelles
+    rapport = exacte / fps
+    travail_ips = fps if not synchro_voulue and abs(rapport - round(rapport)) < 0.001 and round(rapport) else IPS
+    images = allonger(cadence(bout_a_bout(), fps, travail_ips), round(n * travail_ips / IPS))
 
     vues = []
-    if voix and e.get("synchro", True):
+    if synchro_voulue:
         import synchro
 
         signaler("demarrage", None, "chargement de LatentSync", forcer=True)
@@ -189,19 +209,17 @@ def travail(e, tmp):
             images, n, wav, vues, etapes=max(5, min(50, int(e.get("etapes_bouche") or 20))), guidage=max(1.0, min(3.0, float(e.get("guidage_bouche") or 2.5))),
             seed=int(e.get("seed") or 1247) % 2**32, avancer=lambda p: signaler("bouche", p, "bouche synchronisée avec la voix"))
 
-    ips = int(e.get("fps") or 30)
-    ips = ips if ips in (24, 25, 30) else 30
     (x0, y0, gl, gh), (fl, fh) = cadrage(l, h, e.get("format"), max(360, min(1080, int(e.get("hauteur") or 1080))))
     fini = os.path.join(tmp, "fini.mp4")
     son = ["-i", voix, "-map", "0:v", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-t", f"{n / IPS:.3f}"] if voix else ["-an"]
     erreurs = open(os.path.join(tmp, "ffmpeg.txt"), "wb+")
     p = subprocess.Popen(
-        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{l}x{h}", "-r", str(ips), "-i", "-", *son,
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{l}x{h}", "-r", texte_ips, "-i", "-", *son,
          "-vf", f"crop={gl}:{gh}:{x0}:{y0},scale={fl}:{fh}:flags=lanczos:out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "medium", "-crf", "16",
          "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", fini],
         stdin=subprocess.PIPE, stderr=erreurs)
     try:
-        for im in cadence(images, IPS, ips):
+        for im in cadence(images, travail_ips, exacte):
             p.stdin.write(np.ascontiguousarray(im).tobytes())
         p.stdin.close()
     except BrokenPipeError:

@@ -184,7 +184,7 @@ export function FormulaireAnimation() {
         </div>
         <Choix titre="Format" valeur={animer ? format : formatSource} changer={animer ? setFormat : setFormatSource} options={[...(animer ? [] : ([["origine", "Comme la vidéo"]] as [string, string][])), ["9:16", "9:16 vertical"], ["16:9", "16:9 paysage"], ["1:1", "1:1 carré"]]} />
         <Choix titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS.map((r) => [r, r])} />
-        <Choix titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), String(c)])} />
+        <Choix titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), c === "auto" ? "Auto FPS" : `${c} FPS`])} />
       </div>
 
       <div className="border-t border-ligne pt-3">
