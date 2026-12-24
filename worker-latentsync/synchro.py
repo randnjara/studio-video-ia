@@ -182,6 +182,7 @@ def charger():
     from diffusers import AutoencoderKL, DDIMScheduler
     from einops import rearrange
     from omegaconf import OmegaConf
+    from torchvision.transforms.functional import InterpolationMode, resize
 
     os.chdir(LATENTSYNC)
     from latentsync.models.unet import UNet3DConditionModel
@@ -218,19 +219,32 @@ def charger():
                 images = (self.exemple[: len(images)].float() / 127.5 - 1).to(images.device, images.dtype)
             return super().prepare_image_latents(images, *a, **k)
 
+        def loop_video(self, whisper_chunks, video_frames):
+            # Voix un peu plus longue que la tranche : les visages repartent en arrière. Les images, elles, ne sont pas
+            # recopiées (6 Go par tranche en 1080p) : celles en trop ne servent pas
+            n, total = len(whisper_chunks), len(video_frames)
+            faces, boxes, matrices = self.affine_transform_video(video_frames[:n])
+            if n > total:
+                k = [i % total if i // total % 2 == 0 else total - 1 - i % total for i in range(n)]
+                faces, boxes, matrices = faces[k], [boxes[i] for i in k], [matrices[i] for i in k]
+            return video_frames[:n], faces, boxes, matrices
+
         def restore_video(self, faces, video_frames, boxes, affine_matrices):
-            sortie = super().restore_video(faces, video_frames, boxes, affine_matrices)
-            # LatentSync complète à 16 images : celles en trop sont retirées ensuite
-            for i, m in enumerate(affine_matrices[: min(len(sortie), len(self.points))]):
-                sortie[i] = poser_bouche(video_frames[i], sortie[i], ETAT["zone"], m.squeeze(0).float().cpu().numpy(), boxes[i], self.points[i])
+            # Image par image, écrite à la place de l'originale : une seule copie de la tranche en mémoire
+            n = min(len(faces), len(video_frames))
             # Visage caché : l'image d'origine, avec un passage progressif de 3 images
             v = np.convolve(np.pad(self.visible.astype(float), 3, mode="edge"), np.ones(7) / 7, "valid")
-            for i in np.flatnonzero(v < 0.999)[: len(sortie)]:
-                if i < len(sortie):
+            for i in range(n):
+                x1, y1, x2, y2 = boxes[i]
+                visage = resize(faces[i], size=(int(y2 - y1), int(x2 - x1)), interpolation=InterpolationMode.BICUBIC, antialias=True)
+                refaite = self.image_processor.restorer.restore_img(video_frames[i], visage, affine_matrices[i])
+                im = poser_bouche(video_frames[i], refaite, ETAT["zone"], affine_matrices[i].squeeze(0).float().cpu().numpy(), boxes[i], self.points[i])
+                if v[i] < 0.999:
                     g = max(0.0, 2 * v[i] - 1)
-                    sortie[i] = (g * sortie[i] + (1 - g) * video_frames[i]).round().astype(np.uint8)
-            self.images = sortie
-            return sortie
+                    im = (g * im + (1 - g) * video_frames[i]).round().astype(np.uint8)
+                video_frames[i] = im
+            self.images = video_frames[:n]
+            return self.images
 
     c = OmegaConf.load("configs/unet/stage2_512.yaml")
     audio = Audio2Feature(model_path=f"{POIDS}/whisper/tiny.pt", device="cuda", num_frames=c.data.num_frames, audio_feat_length=c.data.audio_feat_length)
@@ -267,9 +281,18 @@ def synchroniser(images, n, voix_wav, vues, etapes=20, guidage=2.5, seed=1247, a
     assert hz == 16000 and son.ndim == 1
     son = np.pad(son, (0, max(0, round(n / IPS * hz) - len(son)) + hz))
     morceau = f"/tmp/latentsync-{os.getpid()}.wav"
-    images, debut = iter(images), 0
-    while lot := list(islice(images, TRANCHE)):
-        lot = np.stack(lot)
+    images, debut, tampon = iter(images), 0, None
+    while True:
+        # Le même emplacement sert à toutes les tranches : en 1080p, chacune pèse 3 Go, et les garder a arrêté une vidéo de 2 min
+        taille = 0
+        for im in islice(images, TRANCHE):
+            if tampon is None:
+                tampon = np.empty((min(TRANCHE, n), *im.shape), np.uint8)
+            tampon[taille] = im
+            taille += 1
+        if not taille:
+            break
+        lot = tampon[:taille]
         sf.write(morceau, son[round(debut / IPS * hz) : round((debut + len(lot)) / IPS * hz) + hz // 5], hz)
         lp.read_video = lambda *a, **k: lot
         lots, faites = -(-len(lot) // 16), [0]
@@ -289,6 +312,6 @@ def synchroniser(images, n, voix_wav, vues, etapes=20, guidage=2.5, seed=1247, a
             sortie = lot[:0]
             vues.extend([0.0] * len(lot))
         pipe.images = None
-        yield from sortie
-        yield from lot[len(sortie) :]
+        for im in lot:  # copie : l'emplacement est réutilisé alors que l'appelant garde encore la dernière image
+            yield im.copy()
         debut += len(lot)
