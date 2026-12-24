@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CONSIGNE_CORRECTION, CONSIGNE_MOUVEMENT, NEGATIF_ANIMATION, type Reglages, type Sequence, decouper, demandeTextes, lireClips, promptDuClip, textesDeSecours } from "@/lib/animation-types";
+import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, NEGATIF_ANIMATION, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireImprimes, promptDuClip, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -27,6 +27,7 @@ export type Etat = {
   photoUrl?: string;
   clips: Clip[];
   corrections: Correction[];
+  objets?: Record<string, Cadre[]>; // objets imprimés de chaque photo de référence
   bouche: Travail;
   // Pour la barre d'avancement
   pct?: number | null;
@@ -49,7 +50,7 @@ export const nouvelEtat = (reglages: Reglages): Etat => ({
 // Même vidéo, reprise : ce qui est fait est gardé, le reste repart. La bouche est toujours refaite.
 export function reprendre(e: Etat): Etat {
   const net = <T extends Travail>(t: T): T => ({ ...t, job: undefined, ratees: undefined, garde: Boolean(t.ok) });
-  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {} };
+  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, objets: e.objets, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {} };
 }
 
 // Une séquence à refaire : elle repart de la même image et arrive sur la même, pour que la suivante s'enchaîne sans saut
@@ -74,7 +75,7 @@ export function corrigerZone(e: Etat, c: Omit<Correction, keyof Travail>): Etat 
   return s;
 }
 
-async function demanderTexte(systeme: string, demande: string, imageUrl: string | undefined, n: number): Promise<string[] | "attendre" | null> {
+async function demanderTexte<T>(systeme: string, demande: string, imageUrl: string | undefined, lire: (texte?: string) => T | null): Promise<T | "attendre" | null> {
   const url = process.env.GPU_LOCAL_URL?.trim().replace(/\/+$/, "");
   if (!url) return null;
   try {
@@ -85,7 +86,7 @@ async function demanderTexte(systeme: string, demande: string, imageUrl: string 
       body: JSON.stringify({ systeme, demande: motsMalgaches(demande), max_tokens: 8000, limite: 60000, delai: 300, attendre: true, image_url: imageUrl }),
       signal: AbortSignal.timeout(25_000),
     });
-    if (r.ok) return lireClips(((await r.json()) as { texte?: string }).texte, n);
+    if (r.ok) return lire(((await r.json()) as { texte?: string }).texte);
     return r.status >= 500 ? "attendre" : null;
   } catch {
     return "attendre";
@@ -130,10 +131,11 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 
   // Texte anglais d'un clip refait ou d'une correction. Le lien de l'image reste le même d'un passage à l'autre :
   // la passerelle reconnaît ainsi la demande qu'elle est en train de préparer.
-  const ecrireTexte = async (systeme: string, demande: string, photo: string | undefined, n: number, secours: () => string[]) => {
+  const ecrireTexte = (systeme: string, demande: string, photo: string | undefined, n: number, secours: () => string[]) => lireAvecIA(systeme, demande, photo, (t) => lireClips(t, n), secours);
+  const lireAvecIA = async <T,>(systeme: string, demande: string, photo: string | undefined, lire: (texte?: string) => T | null, secours: () => T): Promise<T | null> => {
     s.texteDepuis ??= Date.now();
     s.photoUrl ??= photo ? await lien(photo) : undefined;
-    const r = Date.now() - s.texteDepuis > TEXTE_MAX_MS ? null : await demanderTexte(systeme, demande, s.photoUrl, n);
+    const r = Date.now() - s.texteDepuis > TEXTE_MAX_MS ? null : await demanderTexte(systeme, demande, s.photoUrl, lire);
     if (r === "attendre") return null;
     // Réponse illisible : redemandée deux fois avant d'envoyer la demande telle quelle
     if (!r && (s.textesRates ?? 0) < 2 && Date.now() - s.texteDepuis < TEXTE_MAX_MS) {
@@ -145,6 +147,10 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     s.photoUrl = undefined;
     return r ?? secours();
   };
+
+  // Dernière image clé passée : elle donne les couleurs et les textes des objets, qui ne dérivent pas de séquence en séquence
+  const cleDe = (k: number) => s.clips.slice(0, k + 1).findLast((x) => x.depart)?.depart ?? g.photo!;
+  const photoALire = () => s.clips.map((c, k) => (c.ok ? null : cleDe(k))).find((p) => p && !s.objets?.[p]);
 
   // Le travail est lancé s'il ne l'est pas, puis suivi ; raté une fois, il est refait. false : pas encore fini
   const faire = async (t: Travail, serveur: string, entree: () => Promise<Record<string, unknown>>) => {
@@ -181,9 +187,15 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         if (c) {
           const r = await ecrireTexte(CONSIGNE_CORRECTION, `Request: ${c.demande}`, g.source ? undefined : avantDe(c.clip), 1, () => [c.demande]);
           if (r) c.texte = r[0];
+        } else {
+          const photo = photoALire();
+          if (photo) {
+            const r = await lireAvecIA<Cadre[]>(CONSIGNE_IMPRIMES, "The photo.", photo, lireImprimes, () => []);
+            if (r) s.objets = { ...s.objets, [photo]: r };
+          }
         }
       }
-      if (s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "clips";
+      if (!photoALire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "clips";
     }
 
     if (s.etape === "clips") {
@@ -191,8 +203,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         if (c.ok) continue;
         c.video ??= `${base}-sequence${k}.mp4`;
         c.image ??= `${base}-sequence${k}.jpg`;
-        // Couleurs calées sur la dernière image clé passée : elles ne dérivent pas de séquence en séquence
-        const cle = s.clips.slice(0, k + 1).findLast((x) => x.depart)?.depart ?? g.photo!;
+        const cle = cleDe(k);
         const fini = await faire(c, g.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video, async () => ({
           prompt: promptDuClip(c.texte!, g.synchro, Boolean(c.fin)),
           negative_prompt: g.negatif || NEGATIF_ANIMATION,
@@ -202,6 +213,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           ...(c.fin ? { image_fin_url: await lien(c.fin) } : {}),
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
           format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
+          ...(s.objets?.[cle]?.length ? { objets: s.objets[cle], objets_photo_url: await lien(cle), objets_cote: Number.parseInt(g.resolution, 10) } : {}),
           ...(g.mouvement === "fort" ? { mouvement: "fort" } : {}),
           ...(g.etapes ? { etapes: g.etapes } : {}),
           ...(g.guidage ? { guidage: g.guidage } : {}),
