@@ -13,6 +13,7 @@ export type Reglages = {
   // Image de départ (et de fin), ou vidéo déjà faite dont seule la bouche est refaite
   photo?: string;
   fin?: string;
+  suite?: string; // projet de la vidéo que celle-ci continue : elle part de sa dernière image, « photo » reste la référence
   gestes?: string; // vidéo dont les mouvements sont recopiés
   // Images clés : la vidéo passe par chacune au moment choisi. Timeline : ce que la personne fait, et quand
   cles: { photo: string; t: number }[];
@@ -97,7 +98,7 @@ const auPas = (t: number) => Math.round(t / PAS) * PAS;
 
 export type Sequence = { debut: number; duree: number; depart?: string; fin?: string };
 
-export function decouper(g: Pick<Reglages, "duree" | "photo" | "fin" | "cles" | "actions">): Sequence[] {
+export function decouper(g: Pick<Reglages, "duree" | "photo" | "fin" | "cles" | "actions" | "suite">): Sequence[] {
   const total = Math.max(1, Math.ceil(g.duree / PAS - 1e-6) * PAS);
   const images = new Map<number, string>([[0, g.photo!]]);
   for (const c of g.cles) images.set(Math.min(total, auPas(c.t)), c.photo);
@@ -116,6 +117,8 @@ export function decouper(g: Pick<Reglages, "duree" | "photo" | "fin" | "cles" | 
     for (let k = 0; k < n; k++)
       sequences.push({ debut: bords[k], duree: bords[k + 1] - bords[k], ...(k === 0 && images.has(a) ? { depart: images.get(a) } : {}), ...(k === n - 1 && images.has(b) ? { fin: images.get(b) } : {}) });
   }
+  // Suite d'une autre vidéo : le départ est la fin de celle-ci, pas la photo
+  if (g.suite) sequences[0].depart = undefined;
   return sequences;
 }
 
@@ -130,7 +133,8 @@ export function demandeTextes(g: Reglages, sequences: Sequence[]) {
     });
     return `Clip ${k + 1}: ${s1(q.debut)} s to ${s1(q.debut + q.duree)} s${q.fin ? "; it must end on another given picture, so the movement leads there" : ""}. ${l.length ? `Movements: ${l.join(" | ")}` : g.actions.length ? "No movement asked here." : ""}`;
   });
-  return `Number of clips: ${sequences.length}.\n${lignes.join("\n")}\nRequest: ${g.prompt || "(only the movements above)"}`;
+  const suite = g.suite && sequences[0]?.debut === 0 ? "The start picture is the last picture of the previous video: the movement goes on from this exact pose, and what is already in hand stays in hand unless the request says otherwise.\n" : "";
+  return `${suite}Number of clips: ${sequences.length}.\n${lignes.join("\n")}\nRequest: ${g.prompt || "(only the movements above)"}`;
 }
 
 export const CONSIGNE_MOUVEMENT = `You write prompts for Wan 2.2 image-to-video. You receive the start picture, the list of consecutive clips with their times, sometimes the movement wanted at each moment, and a request. They are written in any language (often Malagasy or French).

@@ -1,6 +1,6 @@
 "use client";
 
-import { Brush, Download, RotateCcw, Trash2, X } from "lucide-react";
+import { Brush, Download, FastForward, RotateCcw, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Avancement } from "@/lib/video-du-plan";
@@ -10,6 +10,7 @@ import { Retouches, type SequenceFaite } from "./retouches";
 import { annulerAnimation, reessayerAnimation, supprimerAnimation } from "./actions";
 
 const ETAPES: Record<string, string> = {
+  "animation-attend": "Attend la fin de la vidéo d'avant",
   "animation-texte": "Lecture de l'image et des mouvements",
   "animation-charge": "Chargement du moteur",
   "animation-clip": "Création des mouvements",
@@ -26,12 +27,14 @@ export type ResultatAnimation = {
   url: string | null;
   // Change à chaque retouche : un montage qui contient la vidéo est alors refait
   version: string;
+  // Ce qu'il faut pour la continuer (null : impossible)
+  suite: { format: string; resolution: string; fps: string; image: string | null } | null;
   importee: boolean;
   sequences: SequenceFaite[];
   erreur: string | null;
 };
 
-export function ResultatsAnimation({ resultats }: { resultats: ResultatAnimation[] }) {
+export function ResultatsAnimation({ resultats, continuer }: { resultats: ResultatAnimation[]; continuer?: (r: ResultatAnimation) => void }) {
   const router = useRouter();
   const [ouverte, setOuverte] = useState<string | null>(null);
   // Vidéos cochées pour être assemblées, dans l'ordre où elles ont été cochées
@@ -119,6 +122,11 @@ export function ResultatsAnimation({ resultats }: { resultats: ResultatAnimation
                 ) : null}
                 <span className="min-w-24 flex-1 truncate font-medium">{r.titre}</span>
                 <span className="shrink-0 text-xs text-sourdine">{new Date(r.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span>
+                {r.suite && continuer ? (
+                  <button type="button" className="bouton-discret flex shrink-0 items-center gap-1 px-2 py-1 text-xs" title="La vidéo suivante repart de la fin de celle-ci : les gestes s'enchaînent" onClick={() => continuer(r)}>
+                    <FastForward className="size-4" aria-hidden /> Continuer
+                  </button>
+                ) : null}
                 {r.url && r.sequences.length && !tourne ? (
                   <button type="button" className="bouton-discret px-2 py-1 text-xs" aria-expanded={ouverte === r.id} onClick={() => setOuverte(ouverte === r.id ? null : r.id)}>
                     <Brush className="size-4" aria-hidden /> Retoucher

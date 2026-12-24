@@ -64,3 +64,9 @@ assert.deepEqual(partagerPhrases("Un. Deux. Trois. Quatre.", 2), ["Un. Deux.", "
 assert.equal(partagerPhrases("Un.", 3).length, 3);
 assert.ok(promptDuClip("She waves", true).startsWith("She waves. The person talks"));
 console.log("animation-voix : ok");
+
+// Suite d'une vidéo : la première séquence part de la fin de l'autre, pas de la photo ; les suivantes s'enchaînent
+const gs = { ...ok({ ...base, duree: 8 }), suite: "p0" };
+assert.deepEqual(decouper(gs).map((q) => q.depart), [undefined, undefined]);
+assert.match(demandeTextes(gs, decouper(gs)), /last picture of the previous video/);
+assert.doesNotMatch(demandeTextes(d, decouper(d)), /previous video/);

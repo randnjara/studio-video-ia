@@ -2,8 +2,8 @@ import { PREFIXE_ANIMATION } from "@/lib/animation-types";
 import { etatAnimation } from "@/lib/animation-voix";
 import { modeLocal } from "@/lib/gpu-local";
 import { requireProfile } from "@/lib/session";
-import { FormulaireAnimation } from "./formulaire";
-import { type ResultatAnimation, ResultatsAnimation } from "./resultats";
+import { Atelier } from "./atelier";
+import type { ResultatAnimation } from "./resultats";
 
 const COUPE_MS = 5 * 60_000;
 
@@ -33,7 +33,7 @@ export async function ContenuAnimation() {
     if (!derniere.has(pid)) derniere.set(pid, t);
     if (t.status === "terminee" && t.video_path && !finie.has(pid)) finie.set(pid, t);
   }
-  const chemins = [...finie.values()].flatMap((t) => [t.video_path!, ...(etatAnimation(t.controle)?.clips.flatMap((c) => c.video ?? []) ?? [])]);
+  const chemins = [...finie.values()].flatMap((t) => [t.video_path!, ...(etatAnimation(t.controle)?.clips.flatMap((c) => [c.video ?? [], c.image ?? []].flat()) ?? [])]);
   const { data: liens } = chemins.length ? await supabase.storage.from("medias").createSignedUrls(chemins, 3 * 60 * 60) : { data: [] };
   const lien = new Map((liens ?? []).map((l) => [l.path, l.signedUrl]));
   const maintenant = new Date().getTime();
@@ -41,6 +41,8 @@ export async function ContenuAnimation() {
     const t = derniere.get(p.id);
     const f = finie.get(p.id);
     const e = etatAnimation(f?.controle);
+    const demandee = etatAnimation(t?.controle);
+    const derniereImage = e?.clips.at(-1)?.image;
     return {
       id: p.id,
       titre: p.title.slice(PREFIXE_ANIMATION.length),
@@ -50,6 +52,8 @@ export async function ContenuAnimation() {
         : t.status === "en_cours" ? "en_cours" : t.status === "annulee" ? "annulee" : t.status === "terminee" && t.video_path ? "prete" : "echec",
       url: f ? (lien.get(f.video_path!) ?? null) : null,
       version: f?.video_path ?? "",
+      // Une vidéo en cours peut déjà être continuée : la suite attend sa fin
+      suite: demandee?.reglages.photo && (f || t?.status === "en_cours") ? { format: demandee.reglages.format, resolution: demandee.reglages.resolution, fps: String(demandee.reglages.fps), image: (derniereImage && lien.get(derniereImage)) || null } : null,
       importee: Boolean(e?.reglages.source),
       sequences: (e?.clips ?? []).flatMap((c, k) => {
         const url = c.video ? lien.get(c.video) : undefined;
@@ -58,10 +62,5 @@ export async function ContenuAnimation() {
       erreur: t?.error ?? null,
     };
   });
-  return (
-    <>
-      {modeLocal() ? <FormulaireAnimation /> : <p className="message-erreur">Ce menu a besoin du serveur du PC (page « Équipe »).</p>}
-      <ResultatsAnimation resultats={resultats} />
-    </>
-  );
+  return <Atelier resultats={resultats} serveur={modeLocal()} />;
 }

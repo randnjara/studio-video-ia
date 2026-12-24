@@ -27,6 +27,7 @@ export type Etat = {
   photoUrl?: string;
   clips: Clip[];
   corrections: Correction[];
+  precedent?: { video: string; t: number; image: string }; // fin de la vidéo continuée (reglages.suite)
   objets?: Record<string, Cadre[]>; // objets imprimés de chaque photo de référence
   bouche: Travail;
   // Pour la barre d'avancement
@@ -50,7 +51,7 @@ export const nouvelEtat = (reglages: Reglages): Etat => ({
 // Même vidéo, reprise : ce qui est fait est gardé, le reste repart. La bouche est toujours refaite.
 export function reprendre(e: Etat): Etat {
   const net = <T extends Travail>(t: T): T => ({ ...t, job: undefined, ratees: undefined, garde: Boolean(t.ok) });
-  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, objets: e.objets, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {} };
+  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {} };
 }
 
 // Une séquence à refaire : elle repart de la même image et arrive sur la même, pour que la suivante s'enchaîne sans saut
@@ -74,6 +75,19 @@ export function corrigerZone(e: Etat, c: Omit<Correction, keyof Travail>): Etat 
   s.corrections.push(c);
   return s;
 }
+
+// Où s'arrête la vidéo à continuer. null : pas encore finie, on attend (plusieurs parties peuvent être demandées d'un coup)
+export function finDe(essais: { status: string; controle: unknown }[]): { precedent: NonNullable<Etat["precedent"]>; objets?: Cadre[] } | null {
+  if (essais.some((t) => t.status === "en_cours")) return null;
+  const e = etatAnimation(essais.find((t) => t.status === "terminee")?.controle);
+  const c = e?.clips.at(-1);
+  if (!e || !c?.video || !c.image) throw new Error("La vidéo à continuer n'est pas finie. Relancez-la, puis réessayez celle-ci.");
+  // Le clip dépasse un peu la fin de la vidéo : on repart de l'image qui suit la dernière montrée
+  return { precedent: { video: c.video, t: Math.min(c.duree, Math.max(0, e.reglages.duree - c.debut)), image: c.image }, objets: e.objets?.[photoDeReference(e)] };
+}
+
+// Photo qui donne les couleurs et les textes à la fin d'une vidéo : sa dernière image clé, sinon sa photo
+export const photoDeReference = (e: Etat) => e.clips.findLast((x) => x.depart)?.depart ?? e.reglages.photo!;
 
 async function demanderTexte<T>(systeme: string, demande: string, imageUrl: string | undefined, lire: (texte?: string) => T | null): Promise<T | "attendre" | null> {
   const url = process.env.GPU_LOCAL_URL?.trim().replace(/\/+$/, "");
@@ -127,7 +141,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   s.occupe = undefined;
   const g = s.reglages;
   const base = `${projectId}/essais/${p.takeId}`;
-  const avantDe = (k: number) => s.clips[k].depart ?? s.clips[k - 1]?.image ?? g.photo;
+  const avantDe = (k: number) => s.clips[k].depart ?? s.clips[k - 1]?.image ?? s.precedent?.image ?? g.photo;
 
   // Texte anglais d'un clip refait ou d'une correction. Le lien de l'image reste le même d'un passage à l'autre :
   // la passerelle reconnaît ainsi la demande qu'elle est en train de préparer.
@@ -171,11 +185,22 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   };
 
   try {
+    if (g.suite && !s.precedent) {
+      const { data, error } = await supabase.from("takes").select("status, controle, scenes!takes_scene_id_fkey!inner(project_id)").eq("scenes.project_id", g.suite).order("created_at", { ascending: false });
+      const r = error ? null : finDe(data ?? []);
+      if (r) {
+        s.precedent = r.precedent;
+        if (r.objets) s.objets = { ...s.objets, [g.photo!]: r.objets };
+      }
+      await ecrire(s);
+      return "attendre";
+    }
+
     if (s.etape === "texte") {
       const sansTexte = s.clips.filter((c) => !c.ok && !c.texte);
       if (sansTexte.length && !sansTexte.some((c) => c.demande)) {
         // Première fois : toutes les séquences ensemble, pour que chaque geste ne soit fait qu'une fois
-        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips), g.photo, s.clips.length, () => textesDeSecours(g, s.clips));
+        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips), avantDe(0), s.clips.length, () => textesDeSecours(g, s.clips));
         r?.forEach((t, k) => (s.clips[k].texte ??= t));
       } else if (sansTexte.length) {
         const c = sansTexte.find((x) => x.demande)!;
@@ -208,7 +233,8 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           prompt: promptDuClip(c.texte!, g.synchro, Boolean(c.fin)),
           negative_prompt: g.negatif || NEGATIF_ANIMATION,
           image_url: await lien(avantDe(k)!),
-          ...(c.depart ? {} : { ancre_url: await lien(cle) }),
+          ...(k === 0 && s.precedent && !c.depart ? { depart_video_url: await lien(s.precedent.video), depart_t: s.precedent.t } : {}),
+          ...(c.depart ? {} : { ancre_url: await lien(cle), couleurs_douces: true }),
           ...(g.gestes ? { mode: "vace", pose_url: await lien(g.gestes), pose_debut: c.debut, reference_urls: [await lien(cle)] } : {}),
           ...(c.fin ? { image_fin_url: await lien(c.fin) } : {}),
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
@@ -276,6 +302,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 // avant une retouche ne compte pas.
 export function avancementAnimation(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
   const e = etatAnimation(controle);
+  if (e?.reglages.suite && !e.precedent) return { pct: null, etape: "animation-attend", enFile: false };
   if (!e || e.etape === "texte") return { pct: null, etape: "animation-texte", enFile: false };
   const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
   const total = clips.length * 4 + zones.length * 3 + 1;

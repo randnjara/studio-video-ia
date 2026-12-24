@@ -452,6 +452,50 @@ def telecharger_image(url):
     return ImageOps.exif_transpose(Image.open(BytesIO(reponse.content))).convert("RGB")
 
 
+def image_de_depart(entree, largeur, hauteur):
+    """L'image donnée ou, pour la suite d'une vidéo, l'image de son dernier clip au moment exact où elle s'arrête."""
+    if not entree.get("depart_video_url"):
+        return ImageOps.fit(telecharger_image(entree["image_url"]), (largeur, hauteur), Image.LANCZOS)
+    import cv2
+
+    chemin = os.path.join("/tmp", f"suite-{os.getpid()}.mp4")
+    try:
+        reponse = requests.get(entree["depart_video_url"], timeout=300)
+        reponse.raise_for_status()
+        with open(chemin, "wb") as f:
+            f.write(reponse.content)
+        flux = cv2.VideoCapture(chemin)
+        voulue = round(float(entree.get("depart_t") or 0) * flux.get(cv2.CAP_PROP_FPS))
+        image = None
+        for _ in range(voulue + 1):
+            lu, suivante = flux.read()
+            if not lu:
+                break
+            image = suivante
+        flux.release()
+    finally:
+        if os.path.exists(chemin):
+            os.remove(chemin)
+    if image is None:
+        raise ValueError("La fin de la vidéo d'avant est illisible.")
+    # Même format : remise à la taille sans recadrer (l'écriture du clip arrondit 1080 à 1088, un recadrage ferait un zoom)
+    return Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)).resize((largeur, hauteur), Image.LANCZOS)
+
+
+def ramener_couleurs(images, depart, calee):
+    """Couleurs ramenées peu à peu à celles de la photo, au lieu d'un coup au départ : rien ne se voit au raccord entre
+    deux clips, et la dérive ne s'ajoute pas de l'un à l'autre."""
+    a, b = (np.asarray(im.convert("RGB"), np.float32).reshape(-1, 3)[::7] for im in (depart, calee))
+    pentes = np.float32([np.polyfit(a[:, c], b[:, c], 1) for c in range(3)])
+    n = max(1, len(images) - 1)
+    sortie = []
+    for i, im in enumerate(images):
+        x = np.asarray(im, np.float32) * (1 if isinstance(im, Image.Image) else 255)
+        x = x + (x * pentes[:, 0] + pentes[:, 1] - x) * (i / n)
+        sortie.append(Image.fromarray(x.clip(0, 255).round().astype(np.uint8)) if isinstance(im, Image.Image) else x.clip(0, 255) / 255)
+    return sortie if isinstance(images[0], Image.Image) else np.stack(sortie)
+
+
 def nombre_images(duree):
     """Le modèle veut 4k + 1 images : 5 s à 16 images/s donnent 81 images.
 
@@ -485,19 +529,20 @@ def generer_video(pipe, entree):
         if not entree.get(champ):
             return {"error": f"Champ manquant : {champ}"}
 
-    photo = telecharger_image(entree["image_url"])
-
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["480p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
-    photo = ImageOps.fit(photo, (largeur, hauteur), Image.LANCZOS)
+    photo = image_de_depart(entree, largeur, hauteur)
+    calee = None
     # Clip enchaîné (série, prise unique) : couleurs calées sur la photo d'origine, sinon elles dérivent de clip en clip
-    if entree.get("ancre_url"):
+    if entree.get("ancre_url") and not (entree.get("couleurs_douces") and entree.get("image_fin_url")):  # l'image finale donne déjà les couleurs
         try:
             from amelioration import caler_couleurs
 
-            photo = caler_couleurs(photo, ImageOps.fit(telecharger_image(entree["ancre_url"]), (largeur, hauteur), Image.LANCZOS))
+            calee = caler_couleurs(photo, ImageOps.fit(telecharger_image(entree["ancre_url"]), (largeur, hauteur), Image.LANCZOS))
         except Exception as e:
             print(f"Couleurs de départ non calées : {e}")
+    if calee is not None and not entree.get("couleurs_douces"):
+        photo, calee = calee, None
 
     # Image finale voulue (« First Frame + Last Frame ») : Wan rejoint cette image à la fin du clip
     fin = {}
@@ -520,6 +565,8 @@ def generer_video(pipe, entree):
         guidance_scale_2=g2,
         generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
     ).frames[0]
+    if calee is not None:
+        images = ramener_couleurs(images, photo, calee)
     # Plan continu : la dernière image devient la photo de départ du clip suivant (un échec ici ne perd pas la vidéo)
     return deposer_video(entree, images, time.time() - debut)
 
@@ -611,7 +658,7 @@ def generer_vace(pipe, entree):
             return {"error": f"Champ manquant : {champ}"}
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["480p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
-    photo = ImageOps.fit(telecharger_image(entree["image_url"]), (largeur, hauteur), Image.LANCZOS)
+    photo = image_de_depart(entree, largeur, hauteur)
     references = [telecharger_image(u) for u in (entree.get("reference_urls") or [])[:3]]
     n = nombre_images(entree.get("duration", 5))
     ECONOMIE_VACE["active"] = n > IMAGES_ECONOMIE
