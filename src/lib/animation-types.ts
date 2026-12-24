@@ -148,6 +148,29 @@ Rules:
 export const CONSIGNE_CORRECTION = `You write a prompt for a video inpainting model that redraws only one painted zone of a video. You receive a picture of the video and a request written in any language (often Malagasy or French).
 Reply with ONE JSON object only: {"clips": ["..."]} with one English text, at most 80 words, describing what must be seen in the zone and how it fits the rest of the picture (light, colours, place, movement). Describe the wanted result, never what is wrong or removed: if something must disappear, describe the surface or background that is there instead. Add nothing that is not requested.`;
 
+// Objets imprimés de la photo : leurs textes sont remis tels quels sur chaque image (worker/fidele.py)
+export const CONSIGNE_IMPRIMES = `You look at one photo. List EVERY separate object, sign, label or garment on which letters, numbers or a printed logo can be seen, near or far, as long as the print is sharp: each product box or bottle on its own, a sign, a screen, a book, a printed T-shirt. Never list a face, a body, hands, hair, jewellery, plants, or blurred background things.
+For each: "boite", the tight bounding box of that object alone, [x0, y0, x1, y1], integers from 0 to 1000 (0,0 = top left of the photo, 1000,1000 = bottom right). At most 30, the biggest first.
+Reply with ONE JSON object only: {"objets": [{"nom": "red box ABC", "boite": [0, 0, 0, 0]}]}. If there is none: {"objets": []}.`;
+
+export type Cadre = [number, number, number, number];
+export function lireImprimes(texte: string | null | undefined): Cadre[] | null {
+  const brut = (texte ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/)?.[0];
+  if (!brut) return null;
+  try {
+    const objets = (JSON.parse(brut) as { objets?: unknown }).objets;
+    if (!Array.isArray(objets)) return null;
+    return objets.slice(0, 30).flatMap((o): Cadre[] => {
+      const b = (o as { boite?: unknown } | null)?.boite;
+      if (!Array.isArray(b) || b.length !== 4) return [];
+      const c = b.map((v) => Math.round(Number(v)));
+      return c.every((v) => v >= 0 && v <= 1000) && c[2] - c[0] >= 10 && c[3] - c[1] >= 10 ? [c as Cadre] : [];
+    });
+  } catch {
+    return null;
+  }
+}
+
 // Réponse illisible ou incomplète : null
 export function lireClips(texte: string | null | undefined, n: number): string[] | null {
   const brut = (texte ?? "").match(/\{[\s\S]*\}/)?.[0];

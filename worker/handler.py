@@ -530,6 +530,20 @@ def deposer_video(entree, images, secondes):
     debut = time.time()
     signaler("calcul", 100, f"finitions de {len(images)} images (couleurs, fluidité, netteté)", forcer=True)
     video, derniere = finitions(images, entree.get("finitions") or {})
+    if entree.get("objets") and entree.get("objets_photo_url"):
+        try:
+            import fidele
+
+            signaler("calcul", 100, "textes et logos de la photo remis", forcer=True)
+            l, h = video[0].size
+            photo, boites = fidele.cadrer(telecharger_image(entree["objets_photo_url"]), entree["objets"], l, h)
+            e = max(1.0, float(entree.get("objets_cote") or 0) / min(l, h))
+            images_np, parts = fidele.fideliser([np.asarray(im.convert("RGB")) for im in video], photo, boites, (round(l * e / 2) * 2, round(h * e / 2) * 2))
+            video = [Image.fromarray(im) for im in images_np]
+            derniere = video[-1]  # le clip suivant repart de lettres justes
+            print(f"Objets remis (part des images) : {parts}")
+        except Exception as x:  # le clip reste comme Wan l'a fait
+            print(f"Textes de la photo non remis : {x}")
     print(f"Finitions en {time.time() - debut:.1f} s : {len(images)} → {len(video)} images, {video[0].width}x{video[0].height}")
     # RIFE double les images : la durée du clip reste la même
     fps = IMAGES_PAR_SECONDE * (len(video) - 1) / max(1, len(images) - 1)

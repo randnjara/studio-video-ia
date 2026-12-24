@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { decouper, demandeTextes, lireClips, lireReglages, partagerPhrases, promptDuClip, textesDeSecours } from "../src/lib/animation-types.ts";
+import { decouper, demandeTextes, lireClips, lireImprimes, lireReglages, partagerPhrases, promptDuClip, textesDeSecours } from "../src/lib/animation-types.ts";
 
 const base = { photo: "p1/photos/a.jpg", prompt: "Elle lève la main.", duree: 5 };
 const ok = (p: object) => {
@@ -22,6 +22,10 @@ assert.equal(ok({ ...base, voix: "p1/voix/a.mp3" }).synchro, true);
 assert.equal(ok({ ...base, voix: "p1/voix/a.mp3", synchro: false }).synchro, false);
 assert.equal(ok({ ...base, format: "origine" }).format, "9:16");
 assert.equal(ok({ source: "p1/mouvements/v.mp4", voix: "p1/voix/a.mp3", format: "origine", duree: 60 }).format, "origine");
+// Objets imprimés de la photo
+assert.deepEqual(lireImprimes('```json\n{"objets":[{"nom":"a","boite":[112,700,225,778]},{"boite":[5,5,8,8]},{"boite":[0,0,1200,9]},{}]}\n```'), [[112, 700, 225, 778]]);
+assert.deepEqual(lireImprimes('{"objets": []}'), []);
+assert.equal(lireImprimes("je ne sais pas"), null);
 // Clips
 const k = (t: number, n = "k") => ({ photo: `p1/photos/${n}.jpg`, t });
 const bouts = (p: object) => decouper(ok({ ...base, ...p }));
