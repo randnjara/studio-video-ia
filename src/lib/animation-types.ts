@@ -6,7 +6,8 @@ export const duMenuAnimation = (titre: string | null | undefined) => (titre ?? "
 
 export const RESOLUTIONS = ["480p", "720p", "1080p"] as const;
 export const FORMATS = ["9:16", "16:9", "1:1"] as const;
-export const CADENCES = [24, 25, 30] as const;
+// « auto » : la cadence de la vidéo importée, ou 30 pour une image animée. Mêmes valeurs dans worker-latentsync/handler.py
+export const CADENCES = ["auto", 8, 12, 15, 16, 20, 23.976, 24, 25, 29.97, 30, 32, 48, 50, 60, 90, 120] as const;
 
 export type Reglages = {
   // Image de départ (et de fin), ou vidéo déjà faite dont seule la bouche est refaite
@@ -75,7 +76,7 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
     duree: Math.round(duree * 1000) / 1000,
     resolution: parmi(RESOLUTIONS, p.resolution, "1080p"),
     format: source && p.format === "origine" ? "origine" : parmi(FORMATS, p.format, "9:16"),
-    fps: parmi(CADENCES, Number(p.fps), 30),
+    fps: parmi(CADENCES, p.fps === "auto" ? "auto" : Number(p.fps), 30),
     seed: entier(borne(p.seed, 0, 2_147_483_647)) ?? Math.floor(Math.random() * 2_000_000_000),
     mouvement: p.mouvement === "fort" ? "fort" : "rapide",
     etapes: entier(borne(p.etapes, 2, 50)),
