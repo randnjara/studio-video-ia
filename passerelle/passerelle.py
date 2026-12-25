@@ -57,6 +57,7 @@ def lire_env(chemin):
 
 lire_env(os.path.join(ICI, "passerelle.env"))
 
+import action_modeles  # noqa: E402
 import malgache  # noqa: E402
 
 JETON = os.environ.get("GPU_LOCAL_TOKEN", "")
@@ -85,6 +86,8 @@ GROUPES = {
     "finition": os.environ.get("IMAGE_FINITION", "studio-finition:v1"),
     # Menu « Animation & Voix » : bouche refaite d'après la voix sur une vidéo Wan (LatentSync 1.6), image de ce PC (worker-latentsync/)
     "latentsync": os.environ.get("IMAGE_LATENTSYNC", "studio-latentsync:v1"),
+    # Menu « Action & Combat Studio » : ComfyUI (Wan 2.2 T2V et Animate), image de ce PC (worker-comfyui/)
+    "comfyui": os.environ.get("IMAGE_COMFYUI", "studio-comfyui:v1"),
 }
 SERVEURS = {
     "local-video": {"groupe": "worker", "mode": None},
@@ -97,16 +100,17 @@ SERVEURS = {
     "local-ltx": {"groupe": "ltx", "mode": None},
     "local-finition": {"groupe": "finition", "mode": None},
     "local-latentsync": {"groupe": "latentsync", "mode": None},
+    "local-action": {"groupe": "comfyui", "mode": None},
 }
 # Code des serveurs pris dans ce dépôt plutôt que dans l'image : les fichiers .py du dossier (sauf test_*) sont montés
 # par-dessus /app, ce qui fait tourner tout de suite le code du dépôt (ex. MODE_LOCAL) sans republier d'image.
 # CODE_DEPOT=aucun : seulement le code de l'image.
 CODE_DEPOT = os.environ.get("CODE_DEPOT", os.path.dirname(ICI))
-DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique", "longcat": "worker-longcat", "ltx": "worker-ltx", "finition": "worker-finition", "latentsync": "worker-latentsync"}
+DOSSIERS_CODE = {"worker": "worker", "lipsync": "worker-lipsync", "voix": "worker-voix", "musique": "worker-musique", "longcat": "worker-longcat", "ltx": "worker-ltx", "finition": "worker-finition", "latentsync": "worker-latentsync", "comfyui": "worker-comfyui"}
 
 # Mémoire maximale d'un conteneur : LongCat a pris jusqu'à 25 Go du PC pendant son chargement, et la base du studio
 # (même Docker) ne répondait plus. Plafonné, il s'arrête au lieu de bloquer les comptes et le site.
-MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g"), "latentsync": os.environ.get("MEMOIRE_LATENTSYNC", "28g")}
+MEMOIRE_MAX = {"longcat": os.environ.get("MEMOIRE_LONGCAT", "32g"), "latentsync": os.environ.get("MEMOIRE_LATENTSYNC", "28g"), "comfyui": os.environ.get("MEMOIRE_COMFYUI", "32g")}
 # Modèle YOLO-pose (6,5 Mo, volume Docker) pour vérifier les coups de pied avant la finition (worker-finition/daka.py)
 VOLUME_POSE = os.environ.get("VOLUME_POSE", "studio-pose")
 MONTAGES_EN_PLUS = {"finition": ["-v", f"{VOLUME_POSE}:/pose:ro"]} if VOLUME_POSE.lower() != "aucun" else {}
@@ -268,7 +272,7 @@ def police(t, cle, defaut):
 # travail), ils sont rechargés avec les mêmes réglages. LMSTUDIO_PAUSE=0 coupe ce partage.
 LMSTUDIO_PAUSE = os.environ.get("LMSTUDIO_PAUSE", "1") != "0"
 LMS = os.environ.get("LMS", os.path.join(os.path.expanduser("~"), ".lmstudio", "bin", "lms.exe"))
-GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync,longcat,ltx,finition,latentsync").split(",") if g.strip()}
+GROUPES_GOURMANDS = {g.strip() for g in os.environ.get("LMSTUDIO_PAUSE_GROUPES", "worker,lipsync,longcat,ltx,finition,latentsync,comfyui").split(",") if g.strip()}
 FICHIER_PAUSE = os.path.join(DOSSIER_DONNEES, "lmstudio-en-pause.json")
 
 
@@ -1501,6 +1505,7 @@ NOMS_MOTEURS = {
     "musique": "Musique",
     "finition": "Finition — netteté (SeedVR2) et fluidité (RIFE)",
     "latentsync": "LatentSync — bouche d'après la voix",
+    "comfyui": "ComfyUI — Wan 2.2 T2V et Animate (action)",
 }
 
 
@@ -1522,6 +1527,34 @@ def _nombre(x):
         return float(x)
     except (TypeError, ValueError):
         return None
+
+
+# Menu « Action & Combat Studio » : modèles installés, téléchargement sur demande, mémoire vive et disque (action_modeles.py)
+@app.get("/action", dependencies=[Depends(autorise)])
+def action_etat():
+    try:
+        tailles, cours = ({}, False) if SIMULATION else (action_modeles.lire_volume(DOCKER, VOLUME_MODELES), action_modeles.en_marche(DOCKER))
+        modeles = action_modeles.etat_modeles(tailles, cours)
+    except Exception as e:
+        journal.warning(f"Modèles d'action : {e}")
+        modeles = None
+    return {"modeles": modeles, "ram": action_modeles.memoire(), "disque": action_modeles.disque()}
+
+
+@app.post("/action/{ordre}", dependencies=[Depends(autorise)])
+async def action_ordre(ordre: str, requete: Request):
+    import asyncio
+
+    corps = await requete.json()
+    if ordre not in ("installer", "arreter"):
+        raise HTTPException(404, "Action inconnue.")
+    if SIMULATION:
+        raise HTTPException(503, "Pas de Docker ici.")
+    if ordre == "arreter":
+        await asyncio.to_thread(action_modeles.arreter, DOCKER)
+    elif erreur := await asyncio.to_thread(action_modeles.installer, DOCKER, VOLUME_MODELES, journal, corps.get("modeles")):
+        raise HTTPException(409, erreur)
+    return await asyncio.to_thread(action_etat)
 
 
 @app.get("/carte", dependencies=[Depends(autorise)])

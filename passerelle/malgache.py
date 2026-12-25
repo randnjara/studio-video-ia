@@ -31,6 +31,7 @@ MOTEURS = {
     "defaut": {"nom": "Autre moteur", "genre": "", "langues": "en", "mots": 180, "consigne": "Plain, concrete sentences in time order."},
     "local-video": {"nom": "Wan 2.2 (image → vidéo)", "genre": "vidéo", "langues": "en, zh", "mots": 180, "consigne": "Short sentences of visible actions, in time order, present tense."},
     "local-vace": {"nom": "Wan 2.2 VACE (gestes copiés, retouche)", "genre": "vidéo", "langues": "en, zh", "mots": 180, "consigne": "Describe what must be seen, present tense."},
+    "local-action": {"nom": "Wan 2.2 T2V et Animate (action)", "genre": "vidéo", "langues": "en, zh", "mots": 180, "consigne": "Short sentences of visible actions, in time order, present tense."},
     "local-photo": {"nom": "Qwen-Image-Edit (photo)", "genre": "image", "langues": "en, zh", "mots": 250, "consigne": "An edit or picture instruction: keep every instruction as an instruction."},
     "local-longcat": {"nom": "LongCat (vidéo qui parle)", "genre": "vidéo", "langues": "en, zh", "mots": 200, "consigne": "Short sentences of visible gestures, in time order, present tense."},
     "local-ltx": {"nom": "LTX-2.3 (action avec son)", "genre": "vidéo", "langues": "en", "mots": 180, "consigne": "One flowing paragraph of visible actions, present tense."},

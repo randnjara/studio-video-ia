@@ -26,6 +26,7 @@ export default async function Accueil({
       // Vidéos du menu « Lip-sync » : rangées et montrées sur leur propre page, pas parmi les projets
       .not("title", "like", "Lip-sync ·%")
       .not("title", "like", "Animation & Voix ·%")
+      .not("title", "like", "Action & Combat %")
       .order("updated_at", { ascending: false }),
   ]);
 

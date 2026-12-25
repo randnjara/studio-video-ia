@@ -17,8 +17,12 @@ export const estObjets = (job: string | null | undefined): job is string => job 
 export const ANIMATION = "animation";
 export const estAnimation = (job: string | null | undefined): job is string => job === ANIMATION;
 
+// Menu « Action & Combat Studio » : suivi dans takes.controle.combat (voir combat-studio.ts)
+export const COMBAT = "combat";
+export const estCombatStudio = (job: string | null | undefined): job is string => job === COMBAT;
+
 // Un vrai numéro de travail serveur (ni vide, ni marque d'envoi, ni vidéo en plusieurs travaux)
-export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job) && !estAnimation(job);
+export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job) && !estAnimation(job) && !estCombatStudio(job);
 
 // Temps écoulé depuis la prise pour l'envoi ; « secours » pour l'ancienne marque sans heure
 export function depuisEnvoi(job: string, secours: number, maintenant = Date.now()) {
