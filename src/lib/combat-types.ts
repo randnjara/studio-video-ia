@@ -260,6 +260,10 @@ export function textesSansIA(g: ReglagesCombat, plans: Plan[]): { image: string;
   };
 }
 
+// « dia mihemotra ity farany » : la personne nommée en dernier, pas « le dernier » (essai du 25/12/2026 : le mauvais reculait)
+export const personneNommee = (demande: string) =>
+  demande.replace(/\b(?:ity|io|iny|itony|ilay)\s+farany\b(?!\s+(?:teo|tao|tany|amin))/gi, "the latter (the person named just before)");
+
 export const estUnCombat = (texte: string) => estCombat(enMotsClairs(texte));
 
 // Texte envoyé à Wan : l'action, le style, la caméra, puis ce qui ne doit pas changer

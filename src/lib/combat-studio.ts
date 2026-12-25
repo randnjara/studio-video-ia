@@ -1,11 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  CATEGORIES, type MoteurCombat, type Plan, type ReglagesCombat, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe,
+  CAMERAS, CATEGORIES, type MoteurCombat, type Plan, type ReglagesCombat, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
   planifierCombat, promptCombat, promptImageCombat, textesSansIA,
 } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
-import { promptLtx } from "@/lib/prompt-ltx";
+import { promptLtx, vitesseLtx } from "@/lib/prompt-ltx";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 
@@ -89,7 +89,7 @@ async function demanderTextes<T>(systeme: string, demande: string, imageUrl: str
     const r = await fetch(`${url}/texte`, {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.GPU_LOCAL_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ systeme, demande: motsMalgaches(demande), max_tokens: 8000, limite: 60000, delai: 300, attendre: true, image_url: imageUrl }),
+      body: JSON.stringify({ systeme, demande: motsMalgaches(personneNommee(demande)), max_tokens: 8000, limite: 60000, delai: 300, attendre: true, image_url: imageUrl }),
       signal: AbortSignal.timeout(25_000),
     });
     if (r.ok) return lire(((await r.json()) as { texte?: string }).texte);
@@ -215,14 +215,18 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         const [largeur, hauteur] = TAILLES[taille][g.format];
         const fini = await faire(c, SERVEUR[c.moteur], async () => {
           const commun = {
-            prompt: c.moteur === "ltx" ? promptLtx(promptCombat(g, c, c.texte!)) : promptCombat(g, c, c.texte!), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
+            // LTX suit mieux un texte court ; l'image de départ lui donne déjà le style
+            prompt: c.moteur === "ltx" ? promptLtx(`${c.texte} ${CAMERAS[c.camera].texte}`) : promptCombat(g, c, c.texte!), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
             video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!), sans_finition: true,
           };
           if (c.moteur === "t2v") return { ...commun, mode: "t2v", width: largeur, height: hauteur, qualite: g.qualite };
           const image_url = await lien(avant!);
+          // LTX fait les grands gestes au ralenti : même vitesse que dans le reste du studio
+          const vite = c.moteur === "ltx" ? vitesseLtx(c.texte!, c.duree) : 1;
           if (c.moteur === "animate") return { ...commun, mode: "animate", image_url, reference_video_url: await lien(g.reference!), debut: c.geste ?? 0, personne: g.personne, width: largeur, height: hauteur };
           return {
-            ...commun, image_url, format: g.format, resolution: c.moteur === "vace" ? "480p" : taille,
+            ...commun, image_url, format: g.format, resolution: c.moteur === "vace" ? "480p" : c.moteur === "ltx" ? g.resolution : taille,
+            ...(vite > 1 ? { vitesse: vite, combat: estUnCombat(c.texte!) } : {}),
             ...(k > 0 && avant !== ancre ? { ancre_url: await lien(ancre), ...(c.moteur === "ltx" ? {} : { couleurs_douces: true }) } : {}),
             ...(c.moteur === "vace" ? { mode: "vace", pose_url: await lien(g.reference!), pose_debut: c.geste ?? 0, reference_urls: [await lien(ancre)] } : {}),
             ...(c.fin && c.moteur !== "ltx" ? { image_fin_url: await lien(c.fin) } : {}),

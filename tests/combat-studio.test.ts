@@ -51,3 +51,7 @@ assert.ok(!C.estUnCombat("A car drifts around the corner."));
 assert.match(C.promptCombat(g, { camera: "autour" }, "A car drifts"), /^A car drifts\. .*circles/);
 assert.ok(C.negatifDe(g).includes("blood") && !C.negatifDe({ ...g, effets: ["blessures"] }).includes("blood"));
 console.log("Action & Combat Studio : OK");
+
+// « ity farany » désigne la personne nommée juste avant, pas la dernière
+assert.match(C.personneNommee("tafidina amin'ilay ankavia, dia mihemotra ity farany."), /mihemotra the latter \(the person named just before\)\./);
+assert.equal(C.personneNommee("ny lehilahy farany no mihemotra"), "ny lehilahy farany no mihemotra");
