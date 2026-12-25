@@ -57,6 +57,8 @@ def lire_env(chemin):
 
 lire_env(os.path.join(ICI, "passerelle.env"))
 
+import malgache  # noqa: E402
+
 JETON = os.environ.get("GPU_LOCAL_TOKEN", "")
 PORT = int(os.environ.get("PASSERELLE_PORT", "8000"))
 DOSSIER_DONNEES = os.environ.get("PASSERELLE_DONNEES", os.path.join(os.path.expanduser("~"), "serveur-ia-local"))
@@ -156,6 +158,8 @@ journal.addHandler(_fichier)
 journal.addHandler(logging.StreamHandler())
 
 VERROU = threading.RLock()
+MALGACHE = malgache.Base(DOSSIER_DONNEES)
+MALGACHE_ACTIF = os.environ.get("MALGACHE", "1") != "0"
 
 
 def maintenant_ms():
@@ -612,13 +616,151 @@ async def lancer(serveur: str, requete: Request):
     if conf["mode"] and not entree.get("mode"):
         entree["mode"] = conf["mode"]
     id_ = f"local-{uuid.uuid4()}"
+    parties = malgache_du_travail(serveur, entree)
+    if parties:
+        entree["_malgache"] = parties
     with VERROU, closing(connexion()) as c, c:
         c.execute(
             "INSERT INTO travaux (id, serveur, groupe, statut, entree, police, cree_ms) VALUES (?,?,?,?,?,?,?)",
             (id_, serveur, conf["groupe"], "IN_QUEUE", json.dumps(entree), json.dumps(corps.get("policy") or {}), maintenant_ms()),
         )
     journal.info(f"Nouveau travail {id_} pour {serveur}")
+    if parties:
+        threading.Thread(target=comprendre_travail, args=(id_,), daemon=True).start()
     return {"id": id_, "status": "IN_QUEUE"}
+
+
+# ------------------------------------------------- consignes en malgache (malgache.py), pour tous les moteurs
+
+def malgache_du_travail(serveur, entree):
+    try:
+        return malgache.a_traduire(MALGACHE, serveur, entree) if MALGACHE_ACTIF else {}
+    except Exception as e:  # une panne de cette couche ne bloque jamais une vidéo
+        journal.warning(f"Malgache : {e}")
+        return {}
+
+
+def demander_texte(corps, encore=lambda: True, patience_s=600):
+    """L'IA texte, dès que la carte est libre (elle passe avant la vidéo suivante). RuntimeError si elle ne répond pas."""
+    import asyncio
+
+    fin = None
+    while encore():
+        if carte_occupee():
+            TEXTE_ATTENDU[0], fin = time.time() + 20, None
+            time.sleep(1)
+            continue
+        fin = fin or time.time() + patience_s  # carte libre : l'attente est comptée
+        try:
+            return asyncio.run(texte_compte({**corps, "attendre": True}))["texte"]
+        except HTTPException as e:
+            if time.time() > fin or ("en pause" not in str(e.detail) and time.time() > fin - patience_s + 60):
+                raise RuntimeError(str(e.detail))
+            time.sleep(3)
+    raise RuntimeError("demande annulée")
+
+
+def comprendre_travail(id_):
+    """La partie malgache de la consigne devient de l'anglais vérifié, puis le travail entre dans la file. Si l'IA texte ne
+    répond pas, la consigne part telle qu'écrite."""
+    with closing(connexion()) as c:
+        t = c.execute("SELECT * FROM travaux WHERE id=?", (id_,)).fetchone()
+    entree, serveur = json.loads(t["entree"]), t["serveur"]
+
+    def encore():
+        with closing(connexion()) as c:
+            s = c.execute("SELECT statut FROM travaux WHERE id=?", (id_,)).fetchone()
+        return bool(s) and s["statut"] == "IN_QUEUE"
+
+    faits = {}
+    for champ, (a, b) in entree["_malgache"].items():
+        source, debut = entree[champ][a:b], time.time()
+        try:
+            deja = MALGACHE.lignes("SELECT anglais FROM demandes WHERE serveur=? AND source=? AND etat='compris' AND manque='' AND cree > (SELECT COALESCE(MAX(cree), 0) FROM corrections) ORDER BY id DESC LIMIT 1", serveur, source)
+            r = {"en": deja[0]["anglais"], "fr": None, "manque": []} if deja else malgache.comprendre(MALGACHE, source, serveur, lambda corps: demander_texte(corps, encore))
+        except Exception as e:
+            journal.warning(f"Travail {id_} : malgache non compris ({str(e)[:160]}), consigne envoyée telle quelle")
+            r = None
+        if not encore():
+            return
+        if r:
+            faits[champ] = entree[champ][:a] + r["en"] + entree[champ][b:]
+        if not r or r["fr"] is not None:
+            MALGACHE.ecrire("INSERT INTO demandes (serveur, source, anglais, francais, manque, etat, secondes, cree) VALUES (?,?,?,?,?,?,?,?)", serveur, source,
+                            r and r["en"], r and r["fr"], "; ".join((r or {}).get("manque", []) + (r or {}).get("doutes", [])), "compris" if r else "echec", round(time.time() - debut, 1), time.time())
+    with VERROU, closing(connexion()) as c, c:
+        ligne = c.execute("SELECT entree FROM travaux WHERE id=? AND statut='IN_QUEUE'", (id_,)).fetchone()
+        if ligne:
+            neuve = json.loads(ligne["entree"])
+            neuve.pop("_malgache", None)
+            c.execute("UPDATE travaux SET entree=? WHERE id=?", (json.dumps(neuve | faits), id_))
+    journal.info(f"Travail {id_} : consigne en malgache {'comprise' if faits else 'gardée telle quelle'}")
+
+
+def reprendre_malgache():
+    """Passerelle relancée pendant une compréhension : elle recommence."""
+    with closing(connexion()) as c:
+        ids = [r["id"] for r in c.execute("SELECT id FROM travaux WHERE statut='IN_QUEUE' AND json_extract(entree, '$._malgache') IS NOT NULL").fetchall()]
+    for i in ids:
+        threading.Thread(target=comprendre_travail, args=(i,), daemon=True).start()
+
+
+@app.get("/malgache", dependencies=[Depends(autorise)])
+def malgache_etat():
+    return malgache.etat(MALGACHE) | {"mesure_en_cours": MESURE["cours"]}
+
+
+MESURE = {"cours": False}
+
+
+def mesurer_malgache():
+    try:
+        MALGACHE.ecrire("INSERT INTO essais (genre, resultat, cree) VALUES ('comprehension', ?, ?)", json.dumps(malgache.mesurer(MALGACHE, demander_texte), ensure_ascii=False), time.time())
+    except Exception as e:
+        journal.warning(f"Mesure du malgache : {e}")
+    finally:
+        MESURE["cours"] = False
+
+
+@app.post("/malgache/{action}", dependencies=[Depends(autorise)])
+async def malgache_action(action: str, requete: Request):
+    import asyncio
+
+    p = await requete.json()
+    try:
+        if action == "corriger":
+            MALGACHE.corriger(p.get("mg", ""), p.get("sens", ""))
+        elif action == "oublier":
+            MALGACHE.ecrire("DELETE FROM corrections WHERE id=?", int(p["id"]))
+        elif action == "oublier-note":
+            MALGACHE.ecrire("DELETE FROM notes WHERE titre=?", str(p["titre"]))
+        elif action == "importer":
+            c, n = MALGACHE.importer(str(p.get("nom", "")), str(p.get("contenu", ""))[:5_000_000])
+            return {"corrections": c, "notes": n}
+        elif action == "moteur":
+            serveur_connu(p.get("serveur"))
+            MALGACHE.ecrire("INSERT INTO moteurs (serveur, actif) VALUES (?,?) ON CONFLICT(serveur) DO UPDATE SET actif=excluded.actif", p["serveur"], int(bool(p.get("actif"))))
+        elif action == "mesurer":
+            if not MESURE["cours"]:
+                MESURE["cours"] = True
+                threading.Thread(target=mesurer_malgache, daemon=True).start()
+        elif action == "essayer":
+            texte = str(p.get("texte", "")).strip()[:5000]
+            if not texte:
+                raise ValueError("Écrivez une phrase.")
+            if carte_occupee():
+                raise HTTPException(status_code=503, detail="Le PC calcule une vidéo : réessayez quand elle est finie.")
+            r = await asyncio.wait_for(asyncio.to_thread(malgache.comprendre, MALGACHE, texte, str(p.get("serveur") or "local-video"), lambda c: demander_texte(c, patience_s=70)), 85)
+            if not r:
+                raise ValueError("L'IA texte n'a pas donné de réponse lisible. Réessayez.")
+            return r | {"mots": [{"mg": m, "sens": s} for m, s, _ in malgache.reconnus(texte)], "malgache": any(malgache.est_malgache(x) for x in malgache.phrases(texte))}
+        else:
+            raise HTTPException(status_code=404, detail="Action inconnue")
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except (TimeoutError, asyncio.TimeoutError, RuntimeError):
+        raise HTTPException(status_code=503, detail="L'IA texte se prépare : réessayez dans une minute.")
+    return {"ok": True}
 
 
 @app.get("/v2/{serveur}/status/{id_}", dependencies=[Depends(autorise)])
@@ -689,7 +831,7 @@ def prochain_travail(groupe: str):
         # L'autre place garde un moteur qui ne tient pas à côté : il sera arrêté par l'orchestrateur, on attend
         if autre.groupe and not ensemble_possible(*((groupe, {autre.groupe}) if cont is CONTENEURS else (autre.groupe, {groupe}))):
             return Response(status_code=204)
-        t = c.execute("SELECT * FROM travaux WHERE statut='IN_QUEUE' AND groupe=? AND COALESCE(json_extract(entree, '$._pas_avant'), 0) <= ? "
+        t = c.execute("SELECT * FROM travaux WHERE statut='IN_QUEUE' AND groupe=? AND json_extract(entree, '$._malgache') IS NULL AND COALESCE(json_extract(entree, '$._pas_avant'), 0) <= ? "
                       "ORDER BY cree_ms LIMIT 1", (groupe, maintenant_ms())).fetchone()
         if not t:
             return Response(status_code=204)
@@ -1128,6 +1270,11 @@ async def texte_suivi(corps, suivi):
 
 
 async def texte_compte(corps):
+    if MALGACHE_ACTIF:
+        try:
+            corps = malgache.enrichir(MALGACHE, corps)
+        except Exception as e:
+            journal.warning(f"Malgache : {e}")
     cle = object()
     TEXTES_EN_COURS[cle] = time.time()
     try:
@@ -1552,7 +1699,7 @@ def decider(lourds, legers, cours, charge_lourd, charge_leger, t_ms):
 
 
 def tours(c, t_ms):
-    file = c.execute("SELECT groupe, cree_ms FROM travaux WHERE statut='IN_QUEUE' ORDER BY cree_ms").fetchall()
+    file = c.execute("SELECT groupe, cree_ms FROM travaux WHERE statut='IN_QUEUE' AND json_extract(entree, '$._malgache') IS NULL ORDER BY cree_ms").fetchall()
     cours = {place(r["groupe"]) for r in c.execute("SELECT groupe FROM travaux WHERE statut='IN_PROGRESS'").fetchall()}
     lourds = [(r["groupe"], r["cree_ms"]) for r in file if place(r["groupe"]) == "lourd"]
     legers = [(r["groupe"], r["cree_ms"]) for r in file if place(r["groupe"]) == "leger"]
@@ -1570,6 +1717,7 @@ if __name__ == "__main__":
     LEGER.reprendre()
     threading.Thread(target=orchestrateur, daemon=True).start()
     reprendre_films()
+    reprendre_malgache()
     if STUDIO_URL.lower() != "aucun":
         threading.Thread(target=pilote_file, daemon=True).start()
     journal.info(f"Passerelle prête sur le port {PORT} (données : {DOSSIER_DONNEES})")

@@ -1,0 +1,497 @@
+# formes malgaches séparées par / <TAB> sens anglais <TAB> genre
+# genre « couleur », « cote », « rang », « nombre » : le mot anglais doit se retrouver dans la traduction (contrôle automatique)
+mena	red	couleur
+mena antitra/mena matroka	dark red	couleur
+manga	blue (the fruit: mango)	couleur
+manga maivana/manga tanora	light blue	couleur
+manga antitra/manga matroka	dark blue	couleur
+maitso	green	couleur
+maitso tanora/maitso maivana	light green	couleur
+maitso antitra/maitso matroka	dark green	couleur
+manga maitso/maitso manga	turquoise	couleur
+mavo	yellow	couleur
+mavokely/mavo kely	pink	couleur
+fotsy	white	couleur
+mainty	black	couleur
+volomboasary/laoranjy	orange	couleur
+volomparasy/voloparasy	purple	couleur
+volontany/volon-tany/volontsokola/volon-tsokola	brown	couleur
+volondavenona/volon-davenona	grey	couleur
+volamena	gold	couleur
+volafotsy	silver	couleur
+volompasika/volom-pasika/beizy	beige	couleur
+ankavia/havia/ankaviany/kavia	left	cote
+ankavanana/havanana/ankavanany	right	cote
+ambony/eo ambony/ery ambony	on top, above, up	lieu
+ambany/eo ambany	below, under, bottom	lieu
+afovoany/antenatenany/afovoan	in the middle	lieu
+aloha/alohany/eo aloha	in front; before, first	lieu
+aoriana/aorian/any aoriana	behind; after	lieu
+anatiny/ao anaty/anaty	inside	lieu
+ivelany/any ivelany	outside	lieu
+akaiky/akaikin	near, close	lieu
+lavitra	far	lieu
+manodidina/manodidin	around, the surroundings	lieu
+eo anoloana/anoloana/manoloana	in front of, facing	lieu
+sisiny/eo amin'ny sisiny	at the side, edge	lieu
+voalohany	first	rang
+faharoa/faha-2	second	rang
+fahatelo/faha-3	third	rang
+fahefatra/fahaefatra/faha-4	fourth	rang
+fahadimy/faha-5	fifth	rang
+fahenina/fahaenina/faha-6	sixth	rang
+fahafito/faha-7	seventh	rang
+fahavalo/faha-8	eighth	rang
+farany	last	rang
+iray/iraika/raiky	one	nombre
+roa/roe	two	nombre
+telo	three	nombre
+efatra	four	nombre
+dimy	five	nombre
+enina	six	nombre
+fito	seven	nombre
+valo	eight	nombre
+sivy	nine	nombre
+folo	ten	nombre
+lehilahy/lelahy	man	personne
+vehivavy/viavy/ampela	woman	personne
+zazavavy/ankizivavy/tovovavy	girl, young woman	personne
+zazalahy/ankizilahy/tovolahy	boy, young man	personne
+zaza/ankizy/ajaja/zazakely	child	personne
+olona	person, people	personne
+renibe/bebe/nenibe	grandmother	personne
+raibe/dadabe	grandfather	personne
+reny/neny/mama	mother	personne
+ray/dada/papa	father	personne
+rahalahy/anadahy/zokilahy/zandrilahy	brother	personne
+rahavavy/anabavy/zokivavy/zandrivavy	sister	personne
+namana/sakaiza	friend	personne
+mpiady	fighter	personne
+mpivarotra	seller	personne
+mpanjifa/mpividy	customer	personne
+antitra	old, elderly (after a colour: dark)	personne
+tanora	young	personne
+loha	head	corps
+tarehy/endrika/tava	face	corps
+volo	hair (of the head); colour in compound words	corps
+maso	eye	corps
+orona	nose	corps
+vava	mouth	corps
+molotra/somaro	lips	corps
+somotra/volombava	beard, moustache	corps
+nify	teeth	corps
+sofina	ear	corps
+takolaka	cheek	corps
+saoka	chin	corps
+handrina	forehead	corps
+tenda/vozona	throat, neck	corps
+hatoka	nape	corps
+soroka	shoulder	corps
+sandry	arm	corps
+tanana/tanany/tanan	hand	corps
+rantsan-tanana/rantsantanana/rantsana	finger	corps
+hoho	nail	corps
+kiho	elbow	corps
+totohondry/totondry	closed fist, punch	corps
+tratra	chest	corps
+kibo	belly	corps
+lamosina	back (of the body)	corps
+tehezana	ribs, side of the body	corps
+fe	thigh	corps
+lohalika	knee	corps
+tongotra/ongotra	leg, foot	corps
+hoditra	skin	corps
+rà	blood	corps
+mandray/raiso/raisina/raisiny/ndrao/ndray/ndrandray/raisin	take in the hand, pick up	geste
+maka/alaina/alao/alainy/haka/naka	take, get	geste
+mitazona/tazomy/tazomina/tazoniny/tano	hold, keep	geste
+mampiseho/asehoy/aseho/asehony/atoroy/mampiseho	show, present	geste
+manondro/tondroy/atondroy/tondroiny	point at (with the finger, without taking)	geste
+mametraka/apetraho/apetraka/apetrany	put, put down	geste
+mamerina/avereno/averina/averiny	put back, bring back, do again	geste
+manainga/asandrato/atsangano/manandratra/aingao	lift, raise	geste
+mampidina/ampidino/midina	lower, go down	geste
+manome/omeo/omena/atolory/manolotra	give, hand over	geste
+mitondra/ento/entina/entiny/andesy	carry, bring (drive only if the thing is a vehicle)	geste
+manokatra/sokafy/sokafana/vohay/mamoha	open	geste
+manidy/hidio/hidiana/akatona/akatony/manakatona	close	geste
+mandraraka/araraka/raraho/mandatsaka	pour	geste
+manipy/atsipazo/atsipy	throw	geste
+misambotra/samborina/sambory	catch, grab	geste
+misintona/sintony/tarihina/tariho	pull	geste
+manosika/atosika/tosiho/atosiho	push	geste
+mikitika/kitiho/kitihina/mikasika/kasiho	touch	geste
+manaisotra/esory/esorina/manala/alana	remove, take off	geste
+manampy/ampio/ampiana	add; help	geste
+manova/ovay/ovaina/ovana	change	geste
+manamboatra/amboary/mamboatra/amboarina	repair, make	geste
+manasa/sasao/sasana	wash	geste
+mamafa/fafao/fafana/famafana	wipe, erase	geste
+mandoko/lokoy	paint	geste
+manoratra/soraty/soratana	write	geste
+mamaky/vakio/vakiana	read (vakio also: break)	geste
+manapaka/tapaho/tapahina	cut, stop	geste
+misotro/sotroy	drink	geste
+mihinana/hano/homana/hanina	eat	geste
+mahandro/andrahoy	cook	geste
+mihodina/ahodino/mitodika/miherika/miodina	turn around, turn the head	geste
+mijery/jereo/jerena/mitopy maso/mibanjina	look at	geste
+mitsangana/mijoro/mitsangàna	stand, stand up	geste
+mipetraka/mipetrahà/mitoetra	sit; stay	geste
+mandry/matory	lie down, sleep	geste
+mandohalika	kneel	geste
+miankohoka/mitongilana/miondrika	bend, lean, bow	geste
+mandeha/mandehana/mandeh/lasa	go, move (a person walks, a vehicle drives)	geste
+mihazakazaka/mitsoaka/milefa	run (mitsoaka, milefa: run away)	geste
+mitsambikina	jump	geste
+manatona/manakaiky/mandroso	come closer, step forward	geste
+mihemotra/miverin-dalana	step back	geste
+miditra	go in, enter	geste
+mivoaka	go out	geste
+mianjera/lavo/potraka/latsaka	fall	geste
+mianika/miakatra	climb, go up	geste
+milomano	swim	geste
+manidina	fly	geste
+mandihy	dance	geste
+mihira	sing	geste
+miteny/miresaka/mitafa/mivolana	speak, talk	geste
+milaza/lazao/lazaina	say, tell	geste
+mihaino/henoy	listen	geste
+miantso/antsoy	call	geste
+mikiaka/mihiaka	shout, scream	geste
+mitsiky	smile	geste
+mihomehy/mitohatoha	laugh	geste
+mitomany	cry	geste
+mihetsika/fihetsika	move; movement, gesture	geste
+mijanona/ajanony/atsaharo/miato	stop	geste
+miandry/andraso	wait	geste
+manao veloma	wave goodbye	geste
+mikopakopaka/manofahofa/manofahofa tanana/mihofahofa	wave the hand	geste
+mitehaka	clap the hands	geste
+manoroka/oroka	kiss	geste
+mamihina/mifamihina	hug	geste
+miarahaba	greet	geste
+mihatsaka/mianjady	(of a body) fall hard	geste
+manaiky/mihatoka	nod, agree	geste
+mandà/manda	refuse	geste
+milalao	play	geste
+miasa	work	geste
+mivarotra/amidio/amidy	sell	geste
+mividy/vidio	buy	geste
+manao/ataovy/atao/ataony/manaova	do, make (manao with clothes: wear)	geste
+miady/mifamely	fight	combat
+mamely/kapohy/mikapoka/mively/voa	hit, strike (voa: is hit)	combat
+mandaka/daka/dakao	kick	combat
+tehamaina/mitehamaina	slap	combat
+misakana/sakanana/sakano	block, stop the hit (active)	combat
+miala/mialà/miala bala	dodge, move away	combat
+mamaly/valio	answer, strike back	combat
+manenjika/enjeho	chase	combat
+ratra/maratra	wound, wounded	combat
+sabatra	sword	combat
+haingana/haingankaingana/malaky	fast, quickly	maniere
+miadana/moramora/miadampy/tsimoramora	slowly, gently	maniere
+mafy/mahery/mafimafy	hard, strong	maniere
+malefaka/malemy	soft, gentle	maniere
+malama	smooth	maniere
+kely/keliray/kelikely	small, a little	maniere
+be/lehibe/lehibebe/goavana	big; a lot	maniere
+lava	long	maniere
+fohy	short	maniere
+tsara/tsara tarehy	good, well; beautiful	maniere
+mazava	clear, bright	maniere
+maizina	dark	maniere
+faly/sambatra	happy	maniere
+malahelo	sad	maniere
+tezitra/vinitra	angry	maniere
+matahotra/taitra	afraid; startled	maniere
+gaga/talanjona	surprised	maniere
+menatra	shy	maniere
+reraka/vizana	tired	maniere
+voajanahary/tena izy	natural, realistic	maniere
+mitovy	the same	maniere
+hafa	other, different	maniere
+vaovao	new	maniere
+rehetra/daholo/daoly/jiaby/iaby	all, every	maniere
+tsirairay/tsirairairay	each one, one by one	maniere
+tsy	not, does not	petit mot
+aza	do not (forbidden)	petit mot
+tsy misy	without, there is no	petit mot
+misy	there is, with	petit mot
+avy eo/dia avy eo/de avy eo/manaraka/manarakaraka	then, next	petit mot
+sady/miaraka/miaraka amin	at the same time, together with	petit mot
+rehefa/raha	when; if	petit mot
+alohan'ny/mialoha	before	petit mot
+mandritra/mandritry	during	petit mot
+hatramin/hatrany/hatramin'ny farany	until; all along	petit mot
+indray/averimberina	again; repeatedly	petit mot
+foana	always, constantly; empty	petit mot
+fotsiny/ihany	only	petit mot
+mitsy/mihitsy/tsony/intsony	at all; (tsy … intsony) no longer	petit mot
+hoe/oe	that, saying	petit mot
+toy ny/otrany/ohatran/hoatran/otran	like, as	petit mot
+tiko/tiako	I want, I like	petit mot
+zaho/zah/iaho/aho	I	petit mot
+izy/azy	he, she, it	petit mot
+izy ireo/zareo/reo	they	petit mot
+ilay/lay/ilery	the, that one	petit mot
+isaky	every, each	petit mot
+segondra/seconde	second (time)	temps
+minitra	minute	temps
+maraina	morning	temps
+atoandro/antoandro/andro	day, daylight	temps
+hariva	evening, late afternoon	temps
+takariva/masoandro milentika	sunset, dusk	temps
+alina	night	temps
+masoandro	sun	decor
+volana	moon; month	decor
+lanitra	sky	decor
+rahona	cloud	decor
+rivotra	wind	decor
+orana	rain	decor
+afo	fire	decor
+setroka	smoke	decor
+vovoka	dust	decor
+jiro/hazavana	light, lamp	decor
+aloky/aloka	shadow, shade	decor
+rano	water	decor
+ranomasina/dranomasina	sea	decor
+morontsiraka/moron-dranomasina/amoron-dranomasina	seaside, beach	decor
+fasika	sand	decor
+riandrano	waterfall	decor
+renirano/ony	river	decor
+farihy	lake	decor
+ala	forest	decor
+tendrombohitra/vohitra	mountain, hill	decor
+tanimbary/tanimbary	rice field	decor
+saha/tanimboly	field	decor
+tanàna/vohitra kely/tanan-dehibe	town, village	decor
+lalana/arabe	road, street	decor
+tsena	market	decor
+fivarotana/magazay/toeram-pivarotana	shop	decor
+trano	house	decor
+efitra/efitrano	room	decor
+lakozia	kitchen	decor
+sekoly/fianarana	school	decor
+hopitaly	hospital	decor
+fiangonana	church	decor
+birao	office	decor
+zaridaina	garden	decor
+hazo	tree, wood	decor
+ravina	leaf	decor
+voninkazo	flower	decor
+vato	stone	decor
+rindrina	wall	decor
+varavarana	door	decor
+varavarankely	window	decor
+latabatra	table	objet
+seza	chair	objet
+fandriana	bed	objet
+talantalana/etazera	shelf	objet
+boaty/baoty/vata/boatiny	box	objet
+tavoahangy	bottle	objet
+kitapo/harona	bag, basket	objet
+fonosana/sachet	packet, packaging	objet
+vokatra/entana/produit	product, goods	objet
+soratra/teny	writing, text; word	objet
+vera	glass	objet
+fitaratra	mirror, glass	objet
+kaopy	cup	objet
+lovia	plate	objet
+sotro	spoon	objet
+antsy	knife	objet
+vilany	pot	objet
+boky	book	objet
+taratasy	paper	objet
+finday/telefaonina	phone	objet
+solosaina/ordinateur	computer	objet
+fahitalavitra	television	objet
+baolina	ball	objet
+fanalahidy	key	objet
+vola	money	objet
+akanjo/fitafiana/akanjo lava	clothes; dress	objet
+pataloha	trousers	objet
+satroka	hat	objet
+kiraro	shoes	objet
+solomaso	eyeglasses	objet
+lamba/lambahoany	traditional cloth, wrap	objet
+firavaka	jewellery	objet
+rojo	necklace	objet
+kavina	earring	objet
+peratra	ring (on the finger)	objet
+brasele/haba	bracelet	objet
+famantaranandro	watch, clock	objet
+fiara/tomobila/fiarakodia	car	objet
+kamiao	truck	objet
+moto	motorbike	objet
+bisikileta/bisy	bicycle	objet
+sambo/lakana	boat (lakana: canoe)	objet
+fiaramanidina	aeroplane	objet
+sakafo	food	objet
+vary	rice	objet
+mofo	bread	objet
+hena	meat	objet
+kafe	coffee	objet
+dite	tea	objet
+ronono	milk	objet
+voankazo	fruit	objet
+voasary	orange (the fruit)	objet
+akondro	banana	objet
+paoma	apple	objet
+fanafody	medicine	objet
+mpivady	husband and wife	personne
+alika/amboa	dog	animal
+saka/piso	cat	animal
+omby/aomby	zebu, cow	animal
+akoho	chicken	animal
+vorona	bird	animal
+soavaly	horse	animal
+trondro/fia	fish	animal
+varika/gidro/maky	lemur	animal
+sokatra/sokake	tortoise	animal
+sary	picture, photo	studio
+horonantsary/sarimihetsika	film, video	studio
+feo	voice, sound	studio
+mozika/hira	music; song	studio
+resaka/fifampiresahana	conversation, dialogue	studio
+tantara	story	studio
+toerana/seho	place; scene	studio
+ambadika/ambadiky/arriere plan	background, behind	studio
+manakaiky ny fakan-tsary/zoom	zoom in	studio
+fakan-tsary/fakantsary/caméra/camera	camera	studio
+tsy mihetsika ny camera/camera fixe	fixed camera	studio
+mifanatrika/mifanatrehana	face each other	geste
+mifampijery	look at each other	geste
+mifandray tanana/mifandray tànana	hold hands, shake hands	geste
+mifampiresaka	talk to each other	geste
+mifanenjika	chase each other	combat
+mifandona	collide	combat
+miankina	lean against, rest on	geste
+miantehitra	lean on	geste
+mananika/mianika hazo	climb	geste
+misikotra	hold on to	geste
+mitsinjaka	dance, jump about	geste
+mitraka	raise the head	geste
+mitanondrika/miondrika/mitanondrika	bend the head down	geste
+mihifikifika/mihifi-doha/mihifikifi-doha	shake the head (no)	geste
+manatanjona	stretch out	geste
+maninjitra/hinjiro/ahinjiro	stretch out (arm, hand)	geste
+manembona	miss somebody	maniere
+mieritreritra/misaina	think	geste
+mikipy/akimpio	close the eyes (akimpio: close them)	geste
+mipi-maso/mipy maso/manipy maso	wink, blink	geste
+mifoka	smoke (a cigarette)	geste
+mifoha	wake up	geste
+miala sasatra	rest	geste
+mitafy/miakanjo/manao akanjo	wear, be dressed in	geste
+miesona/manala akanjo	take off clothes	geste
+manaraka azy/arahina/araho	follow	geste
+mitady/tadiavo/tadiavina	look for	geste
+mahita/hita	see, find	geste
+manafina/afeno/afenina	hide	geste
+manongotra	pull out	geste
+mamono/vonoy/vonoina	switch off (a light, a fire); kill	geste
+mandrehitra/arehito	light, switch on	geste
+mirehitra	burning, lit	decor
+mitete/mitsika	drip	decor
+mikoriana	flow (water)	decor
+milatsaka	fall down (things, rain)	decor
+mitsoka/mifofofofo	blow (wind)	decor
+manjavona	disappear, fade	geste
+mipoitra/miseho	appear	geste
+mitombo/mihalehibe	grow, get bigger	geste
+mihakely	get smaller	geste
+mihorohoro/mangovitra	tremble, shake	geste
+mifofotra	busy	maniere
+misento	sigh	geste
+mievina	sneeze	geste
+mikohaka	cough	geste
+mibitsibitsika	whisper	geste
+mitabataba	make noise, shout	geste
+mivavaka	pray	geste
+mianatra	study, learn	geste
+mampianatra	teach	geste
+mitaingina/mitaingina soavaly	ride (an animal, a vehicle)	geste
+mamily	steer, drive	geste
+mametaka/apetaka	stick, glue	geste
+mamoritra/aforeto	fold	geste
+manarona/saromy/rakofy	cover	geste
+mamadika/avadiho/avadika	turn over, flip	geste
+mampiakatra/ampiakaro	raise	geste
+mampitombo/ampitomboy/ampitomboina	increase	geste
+mampihena/ahenao/ahena	reduce	geste
+manazava/hazavao	light up, explain	geste
+miandrandra	look up	geste
+mitazana	watch from afar	geste
+mibaribary	wide open eyes	geste
+mizotra	walk along	geste
+mandalo	pass by	geste
+mihodinkodina	spin round and round	geste
+mihazona	hold back	geste
+mitanisa	list, recite	geste
+mandraikitra	fix, attach	geste
+mamonjy	rescue	combat
+handatra/mandratra	hurt, wound	combat
+basy	gun	combat
+lefona	spear	combat
+sofin-damba	tail of cloth	objet
+ampinga	shield	combat
+hatezerana	anger	maniere
+fahavaratra	rainy season	temps
+ririnina	winter, cold season	temps
+maika	in a hurry	maniere
+mangina	silent, calm	maniere
+tony	calm	maniere
+mavitrika	lively	maniere
+matoky tena	confident	maniere
+sahirana	worried, in trouble	maniere
+marary	ill, sick	maniere
+mando/lena	wet	maniere
+maina	dry	maniere
+mafana	hot, warm	maniere
+mangatsiaka	cold	maniere
+madio	clean	maniere
+maloto	dirty	maniere
+feno	full of	maniere
+foana ny	empty	maniere
+vaky	broken	maniere
+mivelatra	open wide, spread	maniere
+mahitsy	straight	maniere
+boribory	round	maniere
+matevina	thick	maniere
+manify	thin	maniere
+mavesatra	heavy	maniere
+maivana	light (weight); light (colour)	maniere
+lafo	expensive	maniere
+mora	cheap; easy	maniere
+vidiny/vidy	price	objet
+tolotra	offer	objet
+ombalahy	bull	animal
+kisoa/lambo	pig (lambo: wild boar)	animal
+ondry	sheep	animal
+osy	goat	animal
+bitro	rabbit	animal
+voay	crocodile	animal
+gana/ganagana	duck	animal
+lolo	butterfly	animal
+fanirina	wish	maniere
+baobaba/reniala	baobab tree	decor
+ravinala	traveller's tree	decor
+lapa/rova	palace	decor
+tetezana	bridge	decor
+seranana	harbour	decor
+nosy	island	decor
+kintana	star	decor
+avana	rainbow	decor
+zavona	fog, mist	decor
+tselatra	lightning	decor
+varatra	thunder	decor
+fahazavana	light	decor
+indroa/in-droa	twice	nombre
+intelo/in-telo	three times	nombre
+indray mandeha	once	petit mot
+salegy	salegy (fast Malagasy dance and music: keep the word salegy)	studio
+hira gasy	traditional Malagasy song and dance show	studio
+tohatra	stairs, ladder	decor
+soma/kilalao	game, toy	objet
+famadihana	Malagasy ceremony of the turning of the dead	decor
