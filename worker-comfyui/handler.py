@@ -128,7 +128,8 @@ def calculer(g):
         etat["fin"].set()
     for sortie in h["outputs"].values():
         for x in sortie.get("images", []) + sortie.get("video", []):
-            if x["filename"].endswith(".mp4"):
+            # Les vidéos lues en entrée sont aussi listées ici : seule la vidéo enregistrée compte
+            if x["filename"].endswith(".mp4") and x.get("type", "output") == "output":
                 return os.path.join(COMFY, "output", x.get("subfolder", ""), x["filename"])
     raise RuntimeError("ComfyUI n'a rendu aucune vidéo.")
 
