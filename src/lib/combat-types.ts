@@ -224,7 +224,7 @@ export function demandeCombat(g: ReglagesCombat, plans: Plan[]) {
     g.effets.length ? `Effects to include where they fit: ${g.effets.map((e) => EFFETS[e].texte).join("; ")}.` : "",
     ...g.personnages.map((p, k) => `Picture ${k + 1}: ${[p.nom, p.description].filter(Boolean).join(", ") || "a character"}.`),
     g.reference ? "The body movements are copied from a reference video: describe the people, the place and the light, and only the movements that the request names." : "",
-    g.transformer ? "The picture is the first image of an existing video. \"image\" must describe the same picture with the changes asked, same poses and same framing." : "",
+    g.transformer ? "The picture is the first image of an existing video. \"image\" must describe the same picture with every change asked, same poses and same framing. What the request names (place, weather, clothes, people) REPLACES what the picture shows: in \"image\" and in the clips, describe the new clothes and the new place, never the old ones they replace." : "",
     `Request: ${g.demande || "(only the movements above)"}`,
   ].filter(Boolean).join("\n");
 }
@@ -277,7 +277,7 @@ export function promptCombat(g: ReglagesCombat, p: Pick<Plan, "camera">, texte: 
 
 export const promptImageCombat = (g: ReglagesCombat, texte: string) =>
   g.transformer
-    ? `${texte} Keep exactly the same poses, positions, framing and camera angle as the picture. ${CATEGORIES[g.categorie].style}`.trim()
+    ? `Change this picture into: ${texte} Change the clothes and the place as described. Keep exactly the same poses, positions, framing and camera angle as the picture. ${CATEGORIES[g.categorie].style}`.trim()
     : `${texte} Keep the exact face, hair, body shape and clothes of each person in the pictures. Full bodies visible, a single photo, not a collage. ${CATEGORIES[g.categorie].style}`.trim();
 
 export const NEGATIF_COMBAT =

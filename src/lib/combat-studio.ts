@@ -216,7 +216,9 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         const fini = await faire(c, SERVEUR[c.moteur], async () => {
           const commun = {
             // LTX suit mieux un texte court ; l'image de départ lui donne déjà le style
-            prompt: c.moteur === "ltx" ? promptLtx(`${c.texte} ${CAMERAS[c.camera].texte}`) : promptCombat(g, c, c.texte!), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
+            prompt: c.moteur === "ltx" ? promptLtx(`${c.texte} ${CAMERAS[c.camera].texte}`)
+              // Sans image, le texte de départ dit le lieu, la lumière et les tenues (essai du 25/12/2026 : le temple manquait)
+              : promptCombat(g, c, c.moteur === "t2v" && k === 0 && s.depart.texte && !c.demande ? `${s.depart.texte} ${c.texte}` : c.texte!), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
             video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!), sans_finition: true,
           };
           if (c.moteur === "t2v") return { ...commun, mode: "t2v", width: largeur, height: hauteur, qualite: g.qualite };

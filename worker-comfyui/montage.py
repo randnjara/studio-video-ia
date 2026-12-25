@@ -94,7 +94,20 @@ def cadrage(l, h, format_, cote):
 def bruits(chemin, vitesse, duree, texte, graine):
     """Bruits de coups et cris d'une séquence, (2, échantillons) à 48 kHz, et leurs instants."""
     import son_combat as s
+    from lames import LAME, metal
 
+    n = round(duree * s.TAUX)
+    if LAME.search(texte):
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lames.py"), "--json", chemin], capture_output=True, text=True, timeout=600)
+        try:
+            instants = [t / vitesse for t in json.loads(r.stdout.strip().splitlines()[-1])]
+        except Exception:
+            print("Chocs de lames non cherchés :", r.stderr[-200:], flush=True)
+            instants = []
+        son = np.zeros((2, n), np.float32)
+        for k, t in enumerate(instants):
+            s.poser(son, metal(graine + k), int(t * s.TAUX), 0.6)
+        return son, instants
     s.CHOCS_MAX = 60  # pas de limite au nombre de coups d'une séquence
     # À part : un plantage de la lecture d'image ne doit jamais faire perdre la vidéo
     r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "contacts.py"), "--json", chemin, "1"], capture_output=True, text=True, timeout=600)
@@ -103,7 +116,6 @@ def bruits(chemin, vitesse, duree, texte, graine):
     except Exception:
         print("Coups non cherchés sur l'image :", r.stderr[-200:], flush=True)
         vus = []
-    n = round(duree * s.TAUX)
     if not vus:
         return np.zeros((2, n), np.float32), []
     son, instants = s.son_combat(np.zeros((2, n), np.float32), 1, texte, graine, True, [(t / vitesse, c, g) for t, c, g in vus])
