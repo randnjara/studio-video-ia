@@ -57,6 +57,7 @@ def lire_env(chemin):
 
 lire_env(os.path.join(ICI, "passerelle.env"))
 
+import action_modeles  # noqa: E402
 import malgache  # noqa: E402
 
 JETON = os.environ.get("GPU_LOCAL_TOKEN", "")
@@ -1526,6 +1527,34 @@ def _nombre(x):
         return float(x)
     except (TypeError, ValueError):
         return None
+
+
+# Menu « Action & Combat Studio » : modèles installés, téléchargement sur demande, mémoire vive et disque (action_modeles.py)
+@app.get("/action", dependencies=[Depends(autorise)])
+def action_etat():
+    try:
+        tailles, cours = ({}, False) if SIMULATION else (action_modeles.lire_volume(DOCKER, VOLUME_MODELES), action_modeles.en_marche(DOCKER))
+        modeles = action_modeles.etat_modeles(tailles, cours)
+    except Exception as e:
+        journal.warning(f"Modèles d'action : {e}")
+        modeles = None
+    return {"modeles": modeles, "ram": action_modeles.memoire(), "disque": action_modeles.disque()}
+
+
+@app.post("/action/{ordre}", dependencies=[Depends(autorise)])
+async def action_ordre(ordre: str, requete: Request):
+    import asyncio
+
+    corps = await requete.json()
+    if ordre not in ("installer", "arreter"):
+        raise HTTPException(404, "Action inconnue.")
+    if SIMULATION:
+        raise HTTPException(503, "Pas de Docker ici.")
+    if ordre == "arreter":
+        await asyncio.to_thread(action_modeles.arreter, DOCKER)
+    elif erreur := await asyncio.to_thread(action_modeles.installer, DOCKER, VOLUME_MODELES, journal, corps.get("modeles")):
+        raise HTTPException(409, erreur)
+    return await asyncio.to_thread(action_etat)
 
 
 @app.get("/carte", dependencies=[Depends(autorise)])

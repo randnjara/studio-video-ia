@@ -4,6 +4,7 @@ Entrée :
 - mode « t2v » : prompt, negative_prompt, width, height, duration (s), seed, qualite (« rapide » 4 étapes, « haute » 20) ;
 - mode « animate » : image_url (la personne), reference_video_url (les gestes), personne (« gauche », « droite » ou rien :
   la plus grande), prompt, negative_prompt, width, height, duration, debut (s dans la référence), seed ;
+- mode « montage » : clips [{url, vitesse, texte, combat, coupe}], format, hauteur, fps, bruitage, son_url (montage.py) ;
 - upload_url, video_path, last_frame_upload_url, last_frame_path.
 ComfyUI charge et décharge lui-même les modèles selon la mémoire de la carte ; tout est lu dans /hf/comfyui, sans Internet.
 """
@@ -201,8 +202,38 @@ def deposer(url, donnees, genre):
         raise RuntimeError(f"Envoi refusé ({r.status_code}) : {r.text[:200]}")
 
 
+def monter(e):
+    import tempfile
+
+    import montage
+
+    debut = time.time()
+    if not e.get("clips"):
+        return {"error": "Aucune séquence à assembler."}
+    with tempfile.TemporaryDirectory() as d:
+        def prendre(url, nom):
+            r = requests.get(url, timeout=300)
+            r.raise_for_status()
+            with open(os.path.join(d, nom), "wb") as f:
+                f.write(r.content)
+            return os.path.join(d, nom)
+
+        signaler("preparation", None, "lecture des séquences", forcer=True)
+        clips = [{**c, "fichier": prendre(c["url"], f"{k}.mp4"), "vitesse": max(0.25, min(3.0, float(c.get("vitesse") or 1)))} for k, c in enumerate(e["clips"])]
+        son = prendre(e["son_url"], "son") if e.get("son_url") else None
+        sortie = os.path.join(d, "final.mp4")
+        r = montage.monter(clips, sortie, d, ips=int(e.get("fps") or 30), format_=e.get("format"), cote=max(360, min(1080, int(e.get("hauteur") or 1080))), bruitage=e.get("bruitage", True), son=son,
+                           graine=int(e.get("seed") or 0) % 2**31, avancer=lambda p: signaler("montage", p, "assemblage"))
+        signaler("envoi", None, "dépôt de la vidéo", forcer=True)
+        with open(sortie, "rb") as f:
+            deposer(e["upload_url"], f, "video/mp4")
+    return {"video_path": e.get("video_path"), **r, "secondes": round(time.time() - debut, 1)}
+
+
 def travail(e):
     debut, mode = time.time(), e.get("mode") or "t2v"
+    if mode == "montage":
+        return monter(e)
     if mode not in graphes.BESOINS:
         return {"error": f"Métier inconnu : {mode}"}
     if absents := manquants(mode):
