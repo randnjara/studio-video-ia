@@ -91,6 +91,29 @@ export const INTENSITES = {
 } as const;
 export type Intensite = keyof typeof INTENSITES;
 
+const MOTS_RALENTI = String.raw`(?:slow[\s-]?mo(?:tion)?|in slow|(?:au )?ralentis?|miadana)`;
+const RALENTI = new RegExp(String.raw`\b${MOTS_RALENTI}\b`, "i");
+// « NO SLOW MOTION », « sans ralenti », « tsy miadana » : le contraire d'un ralenti demandé
+const RALENTI_REFUSE = new RegExp(
+  String.raw`(?:\b(?:no|not|never|without|avoid|zero|non|sans|pas|jamais|aucune?|ni|tsy|tsisy|aza)\b|n['’]t\b)(?:(?!\b(?:but|and|mais|et|fa|ary)\b)[^.,;:!?\n]){0,40}?\b${MOTS_RALENTI}\b`, "gi");
+// Retiré du texte envoyé au moteur : en mode rapide il ne lit pas la négation, il verrait seulement « slow motion »
+export const sansRalentiRefuse = (texte: string) => {
+  const net = texte.replace(RALENTI_REFUSE, "");
+  return net === texte ? texte : net.replace(/\s+([.,;:!?])/g, "$1").replace(/([.,;:!?])(?:\s*[,;:])+/g, "$1").trim();
+};
+export const ralentiVoulu = (texte: string) => RALENTI.test(texte.replace(RALENTI_REFUSE, " "));
+
+// « Intense » et « Intense et rapide » choisis : ils passent avant un ralenti écrit dans le texte
+const ralentir = (intensite: Intensite, texte: string) => intensite < 3 && ralentiVoulu(texte);
+
+// Intensité « Automatique » : celle que la demande décrit
+const TRES_RAPIDE = /\b(?:(?:extreme(?:ly)?|very|ultra|super|insanely)[\s-]+(?:fast|quick|rapid|intense|violent|powerful)|full[\s-]speed|fast[\s-]paced|high[\s-]speed|lightning|explosive|(?:très|ultra|extrêmement)[\s-]+(?:rapides?|intenses?|violente?s?|puissante?s?)|explosi(?:fs?|ves?)|(?:haingana|mahery|mafy)\s+(?:be|dia|tokoa|vaika))(?![\p{L}])/iu;
+const ENERGIQUE = /\b(?:fast|quick|rapid|intense|powerful|violent|aggressive|rapides?|vites?|puissante?s?|violente?s?|haingana|mahery|mafy)\b/i;
+export const intensiteDuTexte = (texte: string): Intensite => {
+  if (ralentiVoulu(texte)) return 2;
+  return TRES_RAPIDE.test(texte) ? 4 : ENERGIQUE.test(texte) || estUnCombat(texte) ? 3 : 2;
+};
+
 export type Demandee = { demande: string; duree: number; moteur: ChoixMoteur; vitesse: number; camera: Camera };
 export type Personnage = { photo: string; nom: string; description: string };
 export type ReglagesCombat = {
@@ -150,7 +173,7 @@ export function lireReglagesCombat(p: Partial<Record<keyof ReglagesCombat, unkno
   const g: ReglagesCombat = {
     demande, categorie: cleDe(CATEGORIES, p.categorie, "realiste"),
     effets: [...new Set((Array.isArray(p.effets) ? p.effets : []).filter((x): x is Effet => typeof x === "string" && Object.hasOwn(EFFETS, x)))],
-    camera: cleDe(CAMERAS, p.camera, "auto"), intensite: ([1, 2, 3, 4] as const).find((n) => n === Number(p.intensite)) ?? 2,
+    camera: cleDe(CAMERAS, p.camera, "auto"), intensite: ([1, 2, 3, 4] as const).find((n) => n === Number(p.intensite)) ?? intensiteDuTexte([demande, ...sequences.map((s) => s.demande)].join("\n")),
     negatif: String(p.negatif ?? "").trim().slice(0, 3000), photo, personnages, reference, ...(transformer ? { transformer } : {}),
     personne: parmi(["seule", "gauche", "droite", "plusieurs"] as const, p.personne, "seule"), moteur,
     qualite: p.qualite === "haute" ? "haute" : "rapide", duree: borne(p.duree, 1, 600) ?? 5, sequences,
@@ -185,18 +208,17 @@ const PAS = 0.25; // 4 images à 16 images/s, le pas du modèle
 export type Plan = { demandee: number; duree: number; moteur: MoteurCombat; choisi: boolean; vitesse: number; rythme?: number; camera: Camera; coupe?: boolean; geste?: number };
 
 // Images calculées en plus pour que l'action tienne dans moins de temps (voir INTENSITES). Un ralenti écrit dans le texte est
-// respecté. Vidéo de gestes : le modèle ne l'étire pas, « Modérée » garde donc exactement sa vitesse.
-const RALENTI = /\b(?:slow[\s-]?mo(?:tion)?|in slow|au ralenti|miadana)\b/i;
+// respecté jusqu'à « Modérée ». Vidéo de gestes : le modèle ne l'étire pas, « Modérée » garde donc exactement sa vitesse.
 const RYTHME_GESTES: Record<Intensite, number> = { 1: 0.875, 2: 1, 3: 1.125, 4: 1.25 };
 // duree : clip déjà découpé (refait seul), il doit tenir en un calcul
 export function rythmeCombat(moteur: MoteurCombat, intensite: Intensite, texte: string, duree = 0): number {
-  if (moteur === "ltx" || RALENTI.test(texte)) return 1;
+  if (moteur === "ltx" || ralentir(intensite, texte)) return 1;
   const r = moteur === "animate" || moteur === "vace" ? RYTHME_GESTES[intensite] : INTENSITES[intensite].rythme;
   return duree ? Math.min(r, Math.max(1, DUREE_MAX[moteur] / duree)) : r;
 }
 // LTX a déjà son accélération, faite par son serveur (vitesseLtx) : l'intensité la règle
 export const vitesseLtxCombat = (base: number, intensite: Intensite, texte: string) =>
-  RALENTI.test(texte) ? 1 : Math.max(1, Math.round(base * INTENSITES[intensite].ltx * 20) / 20);
+  ralentir(intensite, texte) ? 1 : Math.max(1, Math.round(base * INTENSITES[intensite].ltx * 20) / 20);
 
 export function planifierCombat(g: ReglagesCombat): Plan[] {
   const voulues: Demandee[] = g.sequences.length ? g.sequences : [{ demande: g.demande, duree: g.duree, moteur: "auto", vitesse: g.vitesse, camera: "auto" }];
@@ -260,6 +282,8 @@ export function demandeCombat(g: ReglagesCombat, plans: Plan[]) {
     c.style ? `Style: ${c.style}` : "",
     `Intensity of the action: ${INTENSITES[g.intensite].action}`,
     g.effets.length ? `Effects to include where they fit: ${g.effets.map((e) => EFFETS[e].texte).join("; ")}.` : "",
+    // En mode rapide les moteurs ne lisent pas le texte négatif : l'IA texte tient ces éléments hors de l'action
+    g.negatif ? `Must not be seen: ${g.negatif}. Write the clips so that none of it happens, without naming it.` : "",
     ...g.personnages.map((p, k) => `Picture ${k + 1}: ${[p.nom, p.description].filter(Boolean).join(", ") || "a character"}.`),
     g.reference ? "The body movements are copied from a reference video: describe the people, the place and the light, and only the movements that the request names." : "",
     g.transformer ? "The picture is the first image of an existing video. \"image\" must describe the same picture with every change asked, same poses and same framing. What the request names (place, weather, clothes, people) REPLACES what the picture shows: in \"image\" and in the clips, describe the new clothes and the new place, never the old ones they replace." : "",
@@ -304,13 +328,21 @@ export const personneNommee = (demande: string) =>
 
 export const estUnCombat = (texte: string) => estCombat(enMotsClairs(texte));
 
+// Effet coché que l'IA texte n'a pas écrit : ajouté, sinon le bouton resterait sans suite
+const MOTS_EFFETS: Record<Effet, RegExp> = {
+  poussiere: /\bdust/i, fumee: /\bsmok/i, debris: /\b(?:debris|fragments?|shards?|rubble)/i, etincelles: /\bspark/i, feu: /\b(?:fire|flame)/i, explosion: /\bexplo(?:sion|de)/i,
+  pluie: /\brain/i, eau: /\bsplash/i, onde: /\bshock\s?wave/i, energie: /\b(?:energy|glow)/i, eclairs: /\blightning\s+(?:flash|bolt|strike|crack|split|light)/i, blessures: /\b(?:wound|bruise|red mark|cut on|blood)/i,
+};
+export const effetsOublies = (g: Pick<ReglagesCombat, "effets">, texte: string) =>
+  g.effets.filter((e) => !MOTS_EFFETS[e].test(texte)).map((e) => `${EFFETS[e].texte[0].toUpperCase()}${EFFETS[e].texte.slice(1)}.`).join(" ");
+
 // Texte envoyé à Wan : l'action, le style, la caméra, puis ce qui ne doit pas changer
 export function promptCombat(g: ReglagesCombat, p: Pick<Plan, "camera">, texte: string, gens = ""): string {
   const { gestes } = INTENSITES[g.intensite];
-  const action = sangPossible(enMotsClairs(texte)).trim().replace(/([^.!?])$/, "$1.");
+  const action = sangPossible(enMotsClairs(sansRalentiRefuse(texte))).trim().replace(/([^.!?])$/, "$1.");
   return [
     // Au début : c'est là que le texte pèse le plus sur les gestes
-    RALENTI.test(action) ? "" : gestes, action, CATEGORIES[g.categorie].style, CAMERAS[p.camera].texte,
+    ralentir(g.intensite, action) ? "" : gestes, action, effetsOublies(g, texte), CATEGORIES[g.categorie].style, CAMERAS[p.camera].texte,
     // Un vêtement caché sur l'image d'où part la séquence serait oublié (essai du 26/12/2026 : le T-shirt blanc disparu)
     gens ? `The people, dressed like this from start to end: ${gens.replace(/([^.!?])$/, "$1.")}` : "",
     "Same people, same faces, same clothes and same place throughout. Correct anatomy, natural weight, fluid movement.",

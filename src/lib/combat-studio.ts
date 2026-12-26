@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   CAMERAS, CATEGORIES, INTENSITES, type MoteurCombat, type Plan, type ReglagesCombat, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
-  planifierCombat, promptCombat, promptImageCombat, rythmeCombat, textesSansIA, vitesseLtxCombat,
+  planifierCombat, promptCombat, promptImageCombat, effetsOublies, rythmeCombat, sansRalentiRefuse, textesSansIA, vitesseLtxCombat,
 } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
@@ -224,7 +224,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         const fini = await faire(c, SERVEUR[c.moteur], async () => {
           const commun = {
             // LTX suit mieux un texte court ; l'image de départ lui donne déjà le style
-            prompt: c.moteur === "ltx" ? promptLtx(`${INTENSITES[intensite].gestes} ${c.texte} ${CAMERAS[c.camera].texte}`)
+            prompt: c.moteur === "ltx" ? promptLtx(`${INTENSITES[intensite].gestes} ${sansRalentiRefuse(c.texte!)} ${effetsOublies(g, c.texte!)} ${CAMERAS[c.camera].texte}`)
               // Sans image, le texte de départ dit le lieu, la lumière et les tenues (essai du 25/12/2026 : le temple manquait)
               : promptCombat(g, c, c.moteur === "t2v" && k === 0 && s.depart.texte && !c.demande ? `${s.depart.texte} ${c.texte}` : c.texte!, s.gens), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
             video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!), sans_finition: true, ...(rythme !== 1 ? { rythme } : {}),
@@ -234,7 +234,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
           if (c.moteur === "t2v") return { ...commun, mode: "t2v", width: largeur, height: hauteur, qualite: g.qualite };
           const image_url = await lien(avant!);
           // LTX fait les grands gestes au ralenti : même vitesse que dans le reste du studio
-          const vite = c.moteur === "ltx" ? vitesseLtxCombat(vitesseLtx(c.texte!, c.duree), intensite, c.texte!) : 1;
+          const vite = c.moteur === "ltx" ? vitesseLtxCombat(vitesseLtx(sansRalentiRefuse(c.texte!), c.duree), intensite, c.texte!) : 1;
           if (c.moteur === "animate") return { ...commun, mode: "animate", image_url, reference_video_url: await lien(g.reference!), debut: (c.geste ?? 0) * rythme, personne: g.personne, width: largeur, height: hauteur };
           return {
             ...commun, image_url, format: g.format, resolution: c.moteur === "vace" ? "480p" : c.moteur === "ltx" ? g.resolution : taille,
