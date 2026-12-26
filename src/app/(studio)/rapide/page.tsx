@@ -45,7 +45,7 @@ export default async function PageRapide({
   const enProjet = mode === "projet";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pt-3 md:pt-14">
       {!enProjet && (
         <>
           {/* Bannière */}

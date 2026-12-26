@@ -1,3 +1,4 @@
+import { EnTete } from "@/components/en-tete";
 import { ICONES_GENRES } from "@/components/icones-genres";
 import { GENRES } from "@/lib/genres";
 import { endpointLipsync } from "@/lib/runpod";
@@ -13,6 +14,9 @@ const SOUS_TITRES: Partial<Record<Specialite, string>> = {
 
 export async function PageSpecialite({ specialite }: { specialite: Specialite }) {
   const titre = GENRES[specialite].libelle;
+  // Dernier mot du titre en doré, comme partout
+  const debut = titre.split(" ");
+  const dernier = debut.length > 1 ? debut.pop() : undefined;
   const Icone = ICONES_GENRES[specialite];
   const sousTitre = SOUS_TITRES[specialite] ?? "Une photo et un texte : le studio fait la vidéo dans ce style.";
   const { supabase } = await requireProfile();
@@ -38,15 +42,9 @@ export async function PageSpecialite({ specialite }: { specialite: Specialite })
   );
   return (
     <div className="flex flex-col gap-6">
-      <div className="text-center">
-        <h1 className="flex items-center justify-center gap-3 text-3xl font-bold tracking-tight md:text-[2.4rem]">
-          <span className="degrade flex size-11 items-center justify-center rounded-2xl" aria-hidden>
-            <Icone className="size-6" />
-          </span>
-          {titre}
-        </h1>
-        <p className="mt-2 text-lg text-encre/80">{sousTitre}</p>
-      </div>
+      <EnTete Icone={Icone} titre={debut.join(" ")} dore={dernier}>
+        {sousTitre}
+      </EnTete>
       {specialite === "drame" ? (
         <BasculeFilm
           voix={voixDuStudio}

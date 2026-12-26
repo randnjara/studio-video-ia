@@ -103,9 +103,9 @@ function useActif() {
   };
 }
 
-const LIGNE = "flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium whitespace-nowrap transition";
-const ACTIF = "bg-accent/20 text-encre ring-1 ring-accent/40";
-const REPOS = "text-encre/85 hover:bg-surface-2 hover:text-encre";
+const LIGNE = "flex shrink-0 items-center gap-3.5 rounded-xl border-[1.5px] px-3 py-2 text-[15px] font-medium whitespace-nowrap transition md:gap-3 md:py-0.5 md:pr-1 md:text-[14.5px] md:leading-5 md:tracking-tight";
+const ACTIF = "degrade border-[#e58bff] font-bold shadow-[0_0_18px_rgb(190_60_255/0.65)] md:py-[5px]";
+const REPOS = "border-transparent text-encre/95 hover:bg-surface-2 hover:text-encre";
 
 function Groupe({ e, actif }: { e: Entree; actif: (href: string) => boolean }) {
   const dedans = (e.sous ?? []).some((s) => actif(s.href));
@@ -123,7 +123,7 @@ function Groupe({ e, actif }: { e: Entree; actif: (href: string) => boolean }) {
             <Link
               key={s.href}
               href={s.href}
-              className={`flex items-center gap-3 rounded-lg px-2 py-1.5 text-[15px] transition ${actif(s.href) ? "font-semibold text-encre" : "text-encre/80 hover:text-encre"}`}
+              className={`flex items-center gap-3 rounded-lg px-2 py-1.5 text-[15px] transition md:py-0.5 md:text-sm ${actif(s.href) ? "font-semibold text-encre" : "text-encre/80 hover:text-encre"}`}
             >
               <span aria-hidden className={`size-1.5 rounded-full ${actif(s.href) ? "bg-accent" : "bg-accent/60"}`} />
               {s.libelle}
@@ -141,13 +141,13 @@ export function Navigation({ equipe }: { equipe: boolean }) {
   return (
     <>
       {/* Ordinateur : sections et groupes */}
-      <nav className="hidden flex-col gap-4 md:flex">
-        <Link href="/rapide#creation" className="degrade flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-semibold shadow-[0_6px_24px_-6px_var(--accent)]">
+      <nav className="hidden flex-col gap-1 md:flex">
+        <Link href="/rapide#creation" className="degrade mx-1 mb-1 flex items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#e58bff] px-4 py-1.5 text-lg font-bold shadow-[0_0_20px_rgb(190_60_255/0.6)]">
           <Plus aria-hidden className="size-5" /> Nouvelle vidéo
         </Link>
         {liste.map((s, i) => (
-          <div key={s.titre ?? i} className={`flex flex-col gap-0.5 ${s.titre ? "" : "border-t border-ligne pt-3"}`}>
-            {s.titre && <p className="px-3 pb-1.5 text-xs font-semibold tracking-wider text-accent uppercase">{s.titre}</p>}
+          <div key={s.titre ?? i} className={`flex flex-col gap-0.5 ${s.titre ? "" : "border-t border-ligne pt-1.5"}`}>
+            {s.titre && <p className="titre mb-0.5 rounded-lg bg-linear-to-r from-[#5a1fc0]/80 to-[#5a1fc0]/10 px-2.5 py-px text-[15px] leading-6 tracking-tight whitespace-nowrap text-[#eeb0ff] uppercase">{s.titre}</p>}
             {s.entrees.map((e) =>
               e.sous ? (
                 <Groupe key={e.libelle} e={e} actif={actif} />
@@ -177,14 +177,15 @@ export function Navigation({ equipe }: { equipe: boolean }) {
   );
 }
 
-// Barre du haut : le compte seulement (les pages sont dans le menu de gauche)
-export function BarreHaut({ initiale, nom }: { initiale: string; nom: string }) {
+// En haut à droite, sur le bandeau : le compte, le thème et la déconnexion (les pages sont dans le menu de gauche)
+export function BarreHaut({ initiale, nom, role, children }: { initiale: string; nom: string; role: string; children?: React.ReactNode }) {
   return (
-    <div className="mb-4 hidden justify-end md:flex">
-      <Link href="/compte" className="flex items-center gap-3 rounded-full py-1 pr-1 pl-3 text-[15px] font-medium text-encre/85 hover:bg-surface-2" title="Préférences">
-        {nom}
-        <span className="degrade flex size-10 items-center justify-center rounded-full text-base font-bold">{initiale}</span>
+    <div data-theme="dark" className="absolute top-1.5 right-4 z-10 hidden items-center gap-1 text-encre md:flex">
+      <Link href="/compte" className="flex items-center gap-3 rounded-full bg-[#0b0536]/70 py-0.5 pr-0.5 pl-3 text-[15px] font-semibold hover:bg-surface-2" title={`Préférences · ${nom}`}>
+        {role}
+        <span className="flex size-9 items-center justify-center rounded-full border border-[#d79bff] bg-linear-to-br from-[#c62be8] to-[#5d1fe0] text-base font-bold shadow-[0_0_14px_rgb(190_60_255/0.7)]">{initiale}</span>
       </Link>
+      {children}
     </div>
   );
 }

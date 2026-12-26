@@ -244,7 +244,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-ligne pt-3 text-sm">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/logo-studio.png" alt="" aria-hidden className="ml-1 size-6 rounded-md" />
+          <img src="/images/logo-neon.png" alt="" aria-hidden className="ml-1 h-6 w-auto rounded-md bg-[#0b0536]" />
           <span className="font-medium text-encre/85">Studio Vidéo IA</span>
           <span className="text-ligne">|</span>
           {mode === "texte" ? null : (

@@ -172,10 +172,10 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   return (
     <div className="carte flex flex-col gap-4 p-3 md:p-4">
       {suite ? null : (
-        <div className="flex gap-1 overflow-x-auto border-b border-ligne pb-2">
+        <div className="flex gap-3 overflow-x-auto border-b border-ligne px-2 pb-3">
           {MODES.map(([id, nom]) => (
-            <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition ${mode === id ? "bg-surface-2 text-encre" : "text-encre/70 hover:text-encre"}`}>
-              {nom}
+            <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={`onglet px-4! ${mode === id ? "onglet-actif" : ""}`}>
+              <span>{nom}</span>
             </button>
           ))}
         </div>
@@ -330,7 +330,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
 
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ligne pt-3">
         <span className="mr-auto text-xs text-sourdine">{manque ?? `${plans.length > 1 ? `${plans.length} calculs qui s'enchaînent, ` : ""}${dureeFinale(plans).toFixed(1)} s de vidéo.`}</span>
-        <button type="button" className="bouton" disabled={Boolean(manque || etape)} onClick={creer}>
+        <button type="button" className="bouton-creer" disabled={Boolean(manque || etape)} onClick={creer}>
           {etape ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
           {etape ?? "Créer la vidéo"}
         </button>
@@ -439,7 +439,7 @@ function Dictee({ ecrire, dire }: { ecrire: (t: string) => void; dire: (e: strin
   }
   return (
     <div className="flex items-center gap-1">
-      <select className="champ w-32 shrink-0 py-1 text-xs" aria-label="Langue de l'enregistrement" value={langue} onChange={(e) => setLangue(e.target.value)}>
+      <select className="champ w-32! shrink-0 py-1! text-xs!" aria-label="Langue de l'enregistrement" value={langue} onChange={(e) => setLangue(e.target.value)}>
         <option value="mg">Malagasy</option>
         <option value="fr">Français</option>
         <option value="en">English</option>

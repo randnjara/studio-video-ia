@@ -1,11 +1,12 @@
 "use client";
 
-import { Brush, Download, FastForward, RotateCcw, Trash2, X } from "lucide-react";
+import { Download, FastForward, Images, LayoutGrid, List, PencilLine, Play, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
 import { Assemblage } from "../lipsync/assemblage";
+import { horloge } from "./onde";
 import { Retouches, type SequenceFaite } from "./retouches";
 import { annulerAnimation, reessayerAnimation, supprimerAnimation } from "./actions";
 
@@ -34,8 +35,15 @@ export type ResultatAnimation = {
   erreur: string | null;
 };
 
-export function ResultatsAnimation({ resultats, continuer }: { resultats: ResultatAnimation[]; continuer?: (r: ResultatAnimation) => void }) {
+const sansAccent = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+// « voir » : montre la vidéo dans l'aperçu (absent : elle se lit ici)
+export function ResultatsAnimation({ resultats, vue, voir, continuer }: { resultats: ResultatAnimation[]; vue: string | null; voir?: (id: string) => void; continuer?: (r: ResultatAnimation) => void }) {
   const router = useRouter();
+  const [enListe, setEnListe] = useState(false);
+  const [cherche, setCherche] = useState("");
+  const [actualise, actualiser] = useTransition();
+  const montrees = resultats.filter((r) => sansAccent(r.titre).includes(sansAccent(cherche.trim())));
   const [ouverte, setOuverte] = useState<string | null>(null);
   // Vidéos cochées pour être assemblées, dans l'ordre où elles ont été cochées
   const [cochees, setCochees] = useState<string[]>([]);
@@ -79,24 +87,89 @@ export function ResultatsAnimation({ resultats, continuer }: { resultats: Result
   }, [attente, router]);
 
   if (!resultats.length) return null;
+  const M = "flex items-center justify-center p-1.5 transition";
   return (
-    <div className="flex flex-col gap-3">
-      <h2 className="text-lg font-semibold">Vos vidéos</h2>
-      {pretes.size >= 2 ? (
-        <p className="text-sm text-sourdine">Cochez les vidéos à mettre bout à bout : elles s&apos;assemblent toutes seules.</p>
-      ) : null}
+    <section className="panneau flex flex-col gap-2.5 p-3 md:px-4" aria-label="Vos vidéos">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="tuile tuile-chaude" aria-hidden>
+          <Images className="size-[18px]" />
+        </span>
+        <h2 className="text-2xl">Vos vidéos</h2>
+        <p className="mr-auto text-sm">{pretes.size >= 2 ? "Cochez les vidéos à mettre bout à bout : elles s'assemblent toutes seules." : ""}</p>
+        <div className="flex overflow-hidden rounded-lg border border-ligne bg-surface-2/60">
+          {([[false, LayoutGrid, "Vignettes"], [true, List, "Liste"]] as const).map(([l, Icone, nom]) => (
+            <button key={nom} type="button" aria-pressed={enListe === l} title={nom} aria-label={nom} onClick={() => setEnListe(l)} className={`${M} px-2.5 ${enListe === l ? "bg-linear-to-b from-[#ff9a1f] to-[#e0641a] text-white" : ""}`}>
+              <Icone className="size-5" aria-hidden />
+            </button>
+          ))}
+        </div>
+        <label className="relative w-full sm:w-52">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-5 -translate-y-1/2" aria-hidden />
+          <input type="search" className="champ py-1! pl-10! text-[15px]!" placeholder="Rechercher…" aria-label="Rechercher une vidéo" value={cherche} onChange={(e) => setCherche(e.target.value)} />
+        </label>
+        <button type="button" className={`bouton-discret p-1.5!`} title="Actualiser" aria-label="Actualiser" disabled={actualise} onClick={() => actualiser(() => router.refresh())}>
+          <RefreshCw className={`size-5 ${actualise ? "animate-spin" : ""}`} aria-hidden />
+        </button>
+      </div>
       <Assemblage choisies={aAssembler.map((r) => ({ id: r.version, titre: r.titre, url: r.url! }))} nom="animation-voix-montage" />
       {choisie ? <Retouches key={choisie.id + choisie.url} id={choisie.id} titre={choisie.titre} importee={choisie.importee} sequences={choisie.sequences} fermer={() => setOuverte(null)} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {resultats.map((r) => {
+      {montrees.length ? null : <p className="text-sm text-sourdine">Aucune vidéo ne porte ce nom.</p>}
+      <div className={`grid gap-3 ${enListe ? "" : "md:grid-cols-2 2xl:grid-cols-3"}`}>
+        {montrees.map((r) => {
           const tourne = r.etat === "en_cours" || r.etat === "attente";
           return (
-            <div key={r.id} className="carte flex min-w-0 flex-col gap-2 p-3">
-              {r.url ? (
-                <video src={r.url} controls playsInline className="max-h-[60vh] w-full rounded-xl bg-black" />
-              ) : null}
+            <article key={r.id} className={`flex min-w-0 flex-col gap-2 rounded-xl border-[1.5px] bg-surface-2/30 p-1.5 ${vue === r.id ? "border-accent" : "border-ligne"}`}>
+              <div className="flex min-w-0 gap-3">
+                {r.url ? (
+                  <div className="relative h-[90px] w-[132px] shrink-0">
+                    <Vignette url={r.url} version={r.version} titre={r.titre} voir={voir ? () => voir(r.id) : undefined} />
+                    <label className="absolute top-1 left-1 flex cursor-pointer items-center gap-1 rounded bg-black/60 p-0.5 text-white" title="Assembler cette vidéo avec d'autres">
+                      <input type="checkbox" className="size-4" aria-label={`Assembler ${r.titre}`} checked={cochees.includes(r.id)} onChange={() => cocher(r.id)} />
+                      {cochees.includes(r.id) ? <span className="pr-1 text-xs font-bold tabular-nums">{aAssembler.findIndex((c) => c.id === r.id) + 1}</span> : null}
+                    </label>
+                  </div>
+                ) : null}
+                <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <div className="min-w-28 flex-1">
+                      <span className="block truncate text-sm font-semibold" title={r.titre}>{r.titre}</span>
+                      <span className="block text-sm">{new Date(r.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span>
+                    </div>
+                    {r.suite && continuer ? (
+                      <button type="button" className="bouton shrink-0 gap-1.5! rounded-lg! px-2.5! py-1! text-sm" title="La vidéo suivante repart de la fin de celle-ci : les gestes s'enchaînent" onClick={() => continuer(r)}>
+                        <FastForward className="size-4" aria-hidden /> Continuer
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {r.url && r.sequences.length && !tourne ? (
+                      <button type="button" className="bouton-discret flex-1 px-2! py-1! text-sm" aria-expanded={ouverte === r.id} onClick={() => setOuverte(ouverte === r.id ? null : r.id)}>
+                        <PencilLine className="size-4" aria-hidden /> Retoucher
+                      </button>
+                    ) : null}
+                    {r.url ? (
+                      <a href={r.url} download className="bouton-discret px-3.5! py-1.5!" title="Télécharger" aria-label="Télécharger">
+                        <Download className="size-[18px]" aria-hidden />
+                      </a>
+                    ) : null}
+                    {tourne ? (
+                      <Bouton action={() => annulerAnimation(r.id)} question="Arrêter cette vidéo ?" className="bouton-discret px-2! py-1! text-sm" titre="Annuler cette vidéo">
+                        <X className="size-4" aria-hidden /> Annuler
+                      </Bouton>
+                    ) : null}
+                    <Bouton
+                      action={() => supprimerAnimation(r.id)}
+                      question={tourne ? "Arrêter et supprimer cette vidéo ?" : "Supprimer cette vidéo ? (elle va dans la corbeille des projets)"}
+                      className="bouton-discret px-3.5! py-1.5!"
+                      titre="Supprimer cette vidéo"
+                    >
+                      <Trash2 className="size-[18px]" aria-hidden />
+                    </Bouton>
+                  </div>
+                </div>
+              </div>
               {r.etat === "prete" && r.url ? null : (
-                <div className="flex aspect-video flex-col items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
+                <div className="flex flex-col items-center justify-center gap-2 rounded-lg bg-surface-2/50 p-3 text-center text-sm">
                   {tourne ? (
                     <EnCours a={avancements[r.id]} />
                   ) : r.etat === "non_partie" ? (
@@ -113,49 +186,28 @@ export function ResultatsAnimation({ resultats, continuer }: { resultats: Result
                   )}
                 </div>
               )}
-              <div className="flex flex-wrap items-center gap-2">
-                {r.url ? (
-                  <label className="flex shrink-0 cursor-pointer items-center gap-1" title="Assembler cette vidéo avec d'autres">
-                    <input type="checkbox" className="size-4" aria-label={`Assembler ${r.titre}`} checked={cochees.includes(r.id)} onChange={() => cocher(r.id)} />
-                    {cochees.includes(r.id) ? <span className="text-xs font-bold tabular-nums">{aAssembler.findIndex((c) => c.id === r.id) + 1}</span> : null}
-                  </label>
-                ) : null}
-                <span className="min-w-24 flex-1 truncate font-medium">{r.titre}</span>
-                <span className="shrink-0 text-xs text-sourdine">{new Date(r.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span>
-                {r.suite && continuer ? (
-                  <button type="button" className="bouton-discret flex shrink-0 items-center gap-1 px-2 py-1 text-xs" title="La vidéo suivante repart de la fin de celle-ci : les gestes s'enchaînent" onClick={() => continuer(r)}>
-                    <FastForward className="size-4" aria-hidden /> Continuer
-                  </button>
-                ) : null}
-                {r.url && r.sequences.length && !tourne ? (
-                  <button type="button" className="bouton-discret px-2 py-1 text-xs" aria-expanded={ouverte === r.id} onClick={() => setOuverte(ouverte === r.id ? null : r.id)}>
-                    <Brush className="size-4" aria-hidden /> Retoucher
-                  </button>
-                ) : null}
-                {r.url ? (
-                  <a href={r.url} download className="bouton-discret px-2 py-1" title="Télécharger" aria-label="Télécharger">
-                    <Download className="size-4" aria-hidden />
-                  </a>
-                ) : null}
-                {tourne ? (
-                  <Bouton action={() => annulerAnimation(r.id)} question="Arrêter cette vidéo ?" className="bouton-discret px-2 py-1 text-xs" titre="Annuler cette vidéo">
-                    <X className="size-4" aria-hidden /> Annuler
-                  </Bouton>
-                ) : null}
-                <Bouton
-                  action={() => supprimerAnimation(r.id)}
-                  question={tourne ? "Arrêter et supprimer cette vidéo ?" : "Supprimer cette vidéo ? (elle va dans la corbeille des projets)"}
-                  className="bouton-discret px-2 py-1 text-alerte"
-                  titre="Supprimer cette vidéo"
-                >
-                  <Trash2 className="size-4" aria-hidden />
-                </Bouton>
-              </div>
-            </div>
+            </article>
           );
         })}
       </div>
-    </div>
+    </section>
+  );
+}
+
+function Vignette({ url, version, titre, voir }: { url: string; version: string; titre: string; voir?: () => void }) {
+  // Même vidéo, lien renouvelé : l'image ne se recharge pas
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const src = useMemo(() => `${url}#t=0.1`, [version]);
+  const [d, setD] = useState<number | null>(null);
+  if (!voir) return <video src={src} controls playsInline preload="metadata" className="size-full rounded-lg bg-black object-contain" />;
+  return (
+    <button type="button" onClick={voir} className="group relative size-full overflow-hidden rounded-lg bg-black" title="Voir dans l'aperçu" aria-label={`Voir ${titre} dans l'aperçu`}>
+      <video src={src} muted playsInline preload="metadata" className="size-full object-contain" onLoadedMetadata={(e) => setD(e.currentTarget.duration)} />
+      <span className="absolute inset-0 m-auto flex size-9 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+        <Play className="size-5 fill-current" aria-hidden />
+      </span>
+      {d ? <span className="absolute right-1 bottom-1 rounded bg-black/75 px-1.5 text-sm text-white tabular-nums">{horloge(Math.round(d))}</span> : null}
+    </button>
   );
 }
 

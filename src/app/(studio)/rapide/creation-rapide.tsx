@@ -653,7 +653,7 @@ export function CreationRapide({
           <div className="flex flex-wrap items-center gap-x-1 gap-y-2 border-t border-ligne pt-3 text-sm">
             {/* Moteur : au nom du studio */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/logo-studio.png" alt="" aria-hidden className="ml-1 size-6 rounded-md" />
+            <img src="/images/logo-neon.png" alt="" aria-hidden className="ml-1 h-6 w-auto rounded-md bg-[#0b0536]" />
             {voixAudio ? (
               <span className="px-2 font-medium text-encre/85">1080P ·</span>
             ) : (
@@ -756,7 +756,7 @@ const OUTILS = [
 // place, au même endroit ; ailleurs (pages des styles), elle mène à l'accueil avec l'outil ouvert.
 export function RailOutils({ actif, choisir }: { actif: Outil; choisir?: (o: Outil) => void }) {
   const classe = (oui: boolean) =>
-    `group relative flex size-12 items-center justify-center rounded-xl transition ${oui ? "bg-encre text-surface" : "text-encre/75 hover:bg-surface-2 hover:text-encre"}`;
+    `group relative flex size-12 items-center justify-center rounded-xl transition ${oui ? "degrade shadow-[0_0_14px_rgb(190_60_255/0.6)]" : "text-encre/75 hover:bg-surface-2 hover:text-encre"}`;
   // Nom de l'outil, affiché à droite du bouton pendant que la souris est dessus
   const contenu = (titre: string, Icone: (typeof OUTILS)[number]["Icone"]) => (
     <>

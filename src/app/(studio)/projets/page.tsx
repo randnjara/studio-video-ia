@@ -1,3 +1,5 @@
+import { Folder } from "lucide-react";
+import { EnTete } from "@/components/en-tete";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { getClient, requireProfile } from "@/lib/session";
 import { dateCourte } from "@/lib/libelles";
@@ -47,15 +49,10 @@ export default async function Accueil({
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Mes projets</h1>
-          <p className="text-sourdine">
-            {enCours.length} en cours · {faits.length} avec des vidéos faites · tout est enregistré : ouvrez un projet pour le
+      <EnTete Icone={Folder} titre="Mes" dore="productions">
+        {enCours.length} en cours · {faits.length} avec des vidéos faites · tout est enregistré : ouvrez un projet pour le
             reprendre ou le modifier, même après un arrêt du PC.
-          </p>
-        </div>
-      </div>
+      </EnTete>
 
       {supprime && <p className="message-ok">Projet mis à la corbeille. Vous pouvez le restaurer en bas de la page.</p>}
       {vide && <p className="message-ok">Corbeille vidée.</p>}

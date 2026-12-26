@@ -34,6 +34,8 @@ export default function Connexion() {
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-4 py-10">
       {lireParametres}
       <div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/logo-neon.png" alt="" aria-hidden className="mx-auto mb-4 h-28 w-auto rounded-3xl in-data-[theme=light]:bg-[#0b0536]" />
         <p className="text-sm font-semibold tracking-wide text-accent uppercase">Studio Vidéo IA</p>
         <h1 className="mt-1 text-3xl font-bold">Connexion</h1>
       </div>

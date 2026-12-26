@@ -1,3 +1,5 @@
+import { Swords } from "lucide-react";
+import { EnTete } from "@/components/en-tete";
 import { requireProfile } from "@/lib/session";
 import { lireBibliotheque } from "./actions";
 import { ContenuCombat } from "./contenu";
@@ -9,13 +11,10 @@ export default async function PageActionCombat() {
   const [{ profile }, bibliotheque] = await Promise.all([requireProfile(), lireBibliotheque()]);
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Action & Combat Studio</h1>
-        <p className="text-sm text-sourdine">
-          Combats, cascades et effets spéciaux de fiction, à partir d&apos;un texte, d&apos;une image ou d&apos;une vidéo. Tout est calculé sur le PC du
+      <EnTete Icone={Swords} titre="Action &amp; Combat" dore="Studio">
+        Combats, cascades et effets spéciaux de fiction, à partir d&apos;un texte, d&apos;une image ou d&apos;une vidéo. Tout est calculé sur le PC du
           studio. Écrivez en malgache, en français ou en anglais.
-        </p>
-      </div>
+      </EnTete>
       <ContenuCombat bibliotheque={bibliotheque} responsable={profile.role === "responsable" || Boolean(profile.super_admin)} />
     </div>
   );
