@@ -1,6 +1,6 @@
 "use client";
 
-import { Clapperboard, Download, FastForward, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
+import { Clapperboard, Download, FastForward, Gauge, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CADENCES_COMBAT, MOTEURS_COMBAT, RESOLUTIONS_COMBAT, VITESSES } from "@/lib/combat-types";
@@ -8,6 +8,7 @@ import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
 import { annulerCombat, reessayerCombat, retoucherCombat, supprimerCombat } from "./actions";
 import { BoutonAction, Choix } from "./champs";
+import { Diagnostic } from "./diagnostic";
 
 const ETAPES: Record<string, string> = {
   "combat-texte": "Écriture de la chorégraphie",
@@ -39,6 +40,7 @@ export type ResultatCombat = {
 export function ResultatsCombat({ resultats, continuer }: { resultats: ResultatCombat[]; continuer: (r: ResultatCombat) => void }) {
   const router = useRouter();
   const [ouverte, setOuverte] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState<string | null>(null);
   const [avancements, setAvancements] = useState<Record<string, Avancement>>({});
   const cle = resultats.filter((r) => r.etat === "en_cours").map((r) => r.id).join(",");
   const attente = resultats.some((r) => r.etat === "attente");
@@ -83,7 +85,7 @@ export function ResultatsCombat({ resultats, continuer }: { resultats: ResultatC
           const tourne = r.etat === "en_cours" || r.etat === "attente";
           const deplie = ouverte === r.id;
           return (
-            <div key={r.id} className={`carte flex min-w-0 flex-col gap-2 p-3 ${deplie ? "lg:col-span-2" : ""}`}>
+            <div key={r.id} className={`carte flex min-w-0 flex-col gap-2 p-3 ${deplie || diagnostic === r.id ? "lg:col-span-2" : ""}`}>
               {r.url ? <video src={r.url} controls playsInline className="max-h-[60vh] w-full rounded-xl bg-black" /> : null}
               {r.etat === "prete" && r.url ? null : (
                 <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
@@ -112,6 +114,11 @@ export function ResultatsCombat({ resultats, continuer }: { resultats: ResultatC
                     <Clapperboard className="size-4" aria-hidden /> Séquences
                   </button>
                 ) : null}
+                {r.sequences.some((s) => s.url) ? (
+                  <button type="button" className="bouton-discret px-2 py-1 text-xs" aria-expanded={diagnostic === r.id} title="Ce que chaque moteur a vraiment reçu et rendu" onClick={() => setDiagnostic(diagnostic === r.id ? null : r.id)}>
+                    <Gauge className="size-4" aria-hidden /> Diagnostic
+                  </button>
+                ) : null}
                 {r.url && r.image ? (
                   <button type="button" className="bouton-discret px-2 py-1 text-xs" title="La vidéo suivante part de la dernière image de celle-ci" onClick={() => continuer(r)}>
                     <FastForward className="size-4" aria-hidden /> Continuer
@@ -132,6 +139,7 @@ export function ResultatsCombat({ resultats, continuer }: { resultats: ResultatC
                 </BoutonAction>
               </div>
               {deplie ? <Sequences key={r.version} r={r} modifiable={!tourne && Boolean(r.url)} /> : null}
+              {diagnostic === r.id ? <Diagnostic key={`d${r.version}`} id={r.id} /> : null}
             </div>
           );
         })}

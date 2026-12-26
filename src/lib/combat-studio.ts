@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  CAMERAS, CATEGORIES, type MoteurCombat, type Plan, type ReglagesCombat, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
-  planifierCombat, promptCombat, promptImageCombat, textesSansIA,
+  CAMERAS, CATEGORIES, INTENSITES, type MoteurCombat, type Plan, type ReglagesCombat, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
+  planifierCombat, promptCombat, promptImageCombat, rythmeCombat, textesSansIA, vitesseLtxCombat,
 } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
@@ -13,7 +13,7 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // séquences l'une après l'autre (chacune part de la dernière image de la précédente), montage (vitesses, bruits de coups,
 // son importé). Tout est suivi dans takes.controle.combat : la page peut être fermée.
 
-type Travail = { job?: string; ok?: boolean; ratees?: number };
+type Travail = { job?: string; ok?: boolean; ratees?: number; calcul?: string }; // calcul : dernier travail réussi, gardé pour le diagnostic
 export type ClipCombat = Travail & Plan & { texte?: string; demande?: string; seed?: number; fin?: string; video?: string; image?: string; garde?: boolean; secours?: string };
 export type EtatCombat = {
   v: number;
@@ -21,10 +21,12 @@ export type EtatCombat = {
   debut: number;
   occupe?: number;
   reglages: ReglagesCombat;
+  choix?: Record<string, unknown>; // valeurs envoyées par la page, avant toute relecture (diagnostic)
   texteDepuis?: number;
   textesRates?: number;
   photoUrl?: string;
   depart: Travail & { texte?: string; chemin?: string };
+  gens?: string; // qui est vu et ses vêtements, rappelés à chaque séquence
   clips: ClipCombat[];
   montage: Travail;
   pct?: number | null;
@@ -40,12 +42,12 @@ const TAILLES = { "480p": { "16:9": [832, 480], "9:16": [480, 832], "1:1": [624,
 
 export const etatCombat = (controle: unknown) => ((controle ?? {}) as { combat?: EtatCombat }).combat;
 
-export const nouvelEtatCombat = (reglages: ReglagesCombat): EtatCombat => ({ v: 0, etape: "texte", debut: Date.now(), reglages, depart: {}, clips: planifierCombat(reglages), montage: {} });
+export const nouvelEtatCombat = (reglages: ReglagesCombat, choix?: Record<string, unknown>): EtatCombat => ({ v: 0, etape: "texte", debut: Date.now(), reglages, ...(choix ? { choix } : {}), depart: {}, clips: planifierCombat(reglages), montage: {} });
 
 // Même vidéo, reprise : ce qui est fait est gardé, le reste repart. Le montage est toujours refait.
 export function reprendreCombat(e: EtatCombat): EtatCombat {
   const net = <T extends Travail>(t: T): T => ({ ...t, job: undefined, ratees: undefined, garde: Boolean(t.ok) });
-  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, depart: net(e.depart), clips: e.clips.map(net), montage: {} };
+  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, choix: e.choix, gens: e.gens, depart: net(e.depart), clips: e.clips.map(net), montage: {} };
 }
 
 // Une séquence à refaire. Elle arrive sur la même dernière image quand son moteur sait le faire (I2V, VACE) : la suite reste
@@ -60,7 +62,7 @@ export function refaireCombat(e: EtatCombat, k: number, demande: string, seed: n
   const enchainee = Boolean(e.clips[k + 1] && !e.clips[k + 1].coupe);
   const vise = enchainee && (m === "i2v" || m === "vace") && Boolean(c.image);
   s.clips[k] = {
-    demandee: c.demandee, duree: c.duree, moteur: m, choisi: Boolean(moteur) || c.choisi, vitesse: c.vitesse, camera: c.camera, seed,
+    demandee: c.demandee, duree: c.duree, rythme: rythmeCombat(m, e.reglages.intensite, demande || c.texte || "", c.duree), moteur: m, choisi: Boolean(moteur) || c.choisi, vitesse: c.vitesse, camera: c.camera, seed,
     ...(m === "t2v" && k > 0 ? { coupe: true } : {}),
     ...(m === "animate" || m === "vace" ? { geste: c.geste ?? e.clips.slice(0, k).reduce((t, x) => t + x.duree, 0) } : {}),
     ...(vise ? { fin: c.image } : {}), ...(demande ? { demande } : { texte: c.texte }),
@@ -161,7 +163,10 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
       return false;
     }
     [s.pct, s.detail, s.enFile] = [null, undefined, false];
-    if (r.etat === "terminee") return (t.ok = true);
+    if (r.etat === "terminee") {
+      t.calcul = t.job;
+      return (t.ok = true);
+    }
     t.job = undefined;
     // Une demande impossible donnerait la même réponse
     if ((t.ratees ?? 0) >= 1 || /pas encore installé|vidéo de référence|illisible/i.test(r.erreur)) return r.erreur || "Le calcul a échoué.";
@@ -178,6 +183,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         if (r) {
           s.clips.forEach((c, k) => (c.texte ??= r.clips[k]));
           s.depart.texte ??= r.image;
+          s.gens ??= r.gens;
         }
       } else if (refaite) {
         const k = s.clips.indexOf(refaite);
@@ -213,24 +219,28 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         const ouverture = s.clips.slice(0, k + 1).findLastIndex((x) => x.coupe);
         const ancre = ouverture < 0 ? (s.depart.chemin ?? s.clips[0].image!) : s.clips[ouverture].image!;
         const [largeur, hauteur] = TAILLES[taille][g.format];
+        const { intensite } = g;
+        const rythme = c.rythme ? rythmeCombat(c.moteur, intensite, c.texte!, c.duree) : 1;
         const fini = await faire(c, SERVEUR[c.moteur], async () => {
           const commun = {
             // LTX suit mieux un texte court ; l'image de départ lui donne déjà le style
-            prompt: c.moteur === "ltx" ? promptLtx(`${c.texte} ${CAMERAS[c.camera].texte}`)
+            prompt: c.moteur === "ltx" ? promptLtx(`${INTENSITES[intensite].gestes} ${c.texte} ${CAMERAS[c.camera].texte}`)
               // Sans image, le texte de départ dit le lieu, la lumière et les tenues (essai du 25/12/2026 : le temple manquait)
-              : promptCombat(g, c, c.moteur === "t2v" && k === 0 && s.depart.texte && !c.demande ? `${s.depart.texte} ${c.texte}` : c.texte!), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
-            video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!), sans_finition: true,
+              : promptCombat(g, c, c.moteur === "t2v" && k === 0 && s.depart.texte && !c.demande ? `${s.depart.texte} ${c.texte}` : c.texte!, s.gens), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
+            video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!), sans_finition: true, ...(rythme !== 1 ? { rythme } : {}),
+            // La séquence suivante part de la dernière image : elle est choisie là où les visages se voient
+            ...(s.clips[k + 1] && !s.clips[k + 1].coupe && !c.fin && (c.moteur === "i2v" || c.moteur === "t2v") ? { raccord: true } : {}),
           };
           if (c.moteur === "t2v") return { ...commun, mode: "t2v", width: largeur, height: hauteur, qualite: g.qualite };
           const image_url = await lien(avant!);
           // LTX fait les grands gestes au ralenti : même vitesse que dans le reste du studio
-          const vite = c.moteur === "ltx" ? vitesseLtx(c.texte!, c.duree) : 1;
-          if (c.moteur === "animate") return { ...commun, mode: "animate", image_url, reference_video_url: await lien(g.reference!), debut: c.geste ?? 0, personne: g.personne, width: largeur, height: hauteur };
+          const vite = c.moteur === "ltx" ? vitesseLtxCombat(vitesseLtx(c.texte!, c.duree), intensite, c.texte!) : 1;
+          if (c.moteur === "animate") return { ...commun, mode: "animate", image_url, reference_video_url: await lien(g.reference!), debut: (c.geste ?? 0) * rythme, personne: g.personne, width: largeur, height: hauteur };
           return {
             ...commun, image_url, format: g.format, resolution: c.moteur === "vace" ? "480p" : c.moteur === "ltx" ? g.resolution : taille,
             ...(vite > 1 ? { vitesse: vite, combat: estUnCombat(c.texte!) } : {}),
             ...(k > 0 && avant !== ancre ? { ancre_url: await lien(ancre), ...(c.moteur === "ltx" ? {} : { couleurs_douces: true }) } : {}),
-            ...(c.moteur === "vace" ? { mode: "vace", pose_url: await lien(g.reference!), pose_debut: c.geste ?? 0, reference_urls: [await lien(ancre)] } : {}),
+            ...(c.moteur === "vace" ? { mode: "vace", pose_url: await lien(g.reference!), pose_debut: (c.geste ?? 0) * rythme, reference_urls: [await lien(ancre)] } : {}),
             ...(c.fin && c.moteur !== "ltx" ? { image_fin_url: await lien(c.fin) } : {}),
             ...(g.qualite === "haute" && c.moteur !== "ltx" ? { mouvement: "fort" } : {}),
           };

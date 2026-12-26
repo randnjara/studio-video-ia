@@ -55,23 +55,24 @@ def modele(g, nom, loras, decalage):
     return g.ajouter("ModelSamplingSD3", model=m(), shift=decalage)
 
 
-def enregistrer(g, images):
-    video = g.ajouter("CreateVideo", images=images, fps=float(IPS))
+def enregistrer(g, images, rythme=1.0):
+    """rythme : à 1.5, les images sont jouées à 24 par seconde au lieu de 16 (gestes plus rapides, sans image inventée)."""
+    video = g.ajouter("CreateVideo", images=images, fps=float(IPS * rythme))
     g.ajouter("SaveVideo", video=video(), filename_prefix="studio/video", format="mp4", codec="h264")
 
 
-def t2v(prompt, negatif, largeur, hauteur, secondes, seed, rapide=True):
+def t2v(prompt, negatif, largeur, hauteur, secondes, seed, rapide=True, rythme=1.0, marge=0):
     """Texte vers vidéo : modèle « bruit fort » (composition, mouvement) puis « bruit faible » (détails)."""
     g = Graphe()
     vae, plus, moins = base(g, prompt, negatif)
     pas, coupe, guidage = (4, 2, 1.0) if rapide else (20, 10, 3.5)
     haut = modele(g, "t2v_haut", [("t2v_lora_haut", 1.0)] if rapide else [], 5.0)
     bas = modele(g, "t2v_bas", [("t2v_lora_bas", 1.0)] if rapide else [], 5.0)
-    vide = g.ajouter("EmptyHunyuanLatentVideo", width=multiple(largeur), height=multiple(hauteur), length=longueur(secondes), batch_size=1)
+    vide = g.ajouter("EmptyHunyuanLatentVideo", width=multiple(largeur), height=multiple(hauteur), length=longueur(secondes * rythme) + marge, batch_size=1)
     commun = dict(noise_seed=seed, steps=pas, cfg=guidage, sampler_name="euler", scheduler="simple", positive=plus(), negative=moins())
     un = g.ajouter("KSamplerAdvanced", model=haut(), add_noise="enable", latent_image=vide(), start_at_step=0, end_at_step=coupe, return_with_leftover_noise="enable", **commun)
     deux = g.ajouter("KSamplerAdvanced", model=bas(), add_noise="disable", latent_image=un(), start_at_step=coupe, end_at_step=pas, return_with_leftover_noise="disable", **commun)
-    enregistrer(g, g.ajouter("VAEDecode", samples=deux(), vae=vae())())
+    enregistrer(g, g.ajouter("VAEDecode", samples=deux(), vae=vae())(), rythme)
     return g
 
 
@@ -80,7 +81,7 @@ def passages(images):
     return 1 if images <= MORCEAU else 1 + -(-(images - MORCEAU) // (MORCEAU - REPRISE))
 
 
-def animate(prompt, negatif, largeur, hauteur, images, seed, photo, pose, visage):
+def animate(prompt, negatif, largeur, hauteur, images, seed, photo, pose, visage, rythme=1.0):
     """La personne de la photo refait les gestes (squelette) et l'expression (visage) de la vidéo de référence.
     Fichiers photo, pose et visage : noms dans le dossier d'entrée de ComfyUI, vidéos à 16 images/s."""
     g = Graphe()
@@ -103,5 +104,5 @@ def animate(prompt, negatif, largeur, hauteur, images, seed, photo, pose, visage
     tout = morceaux[0]
     for x in morceaux[1:]:
         tout = g.ajouter("ImageBatch", image1=tout, image2=x)()
-    enregistrer(g, g.ajouter("ImageFromBatch", image=tout, batch_index=0, length=images)())
+    enregistrer(g, g.ajouter("ImageFromBatch", image=tout, batch_index=0, length=images)(), rythme)
     return g

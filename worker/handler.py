@@ -57,6 +57,7 @@ from decoupe import avec_marges, ecart, garder_source, note_retrait, vers_cadre
 from attention import activer as activer_sage, sans_sage
 from gpu import verifier_carte
 from prises import travail as travail_de_prise
+import raccord
 from progression import commencer, signaler
 
 # Carte graphique gérée par le torch de l'image ? Sinon chaque travail répond par un message clair, sans planter
@@ -496,6 +497,13 @@ def ramener_couleurs(images, depart, calee):
     return sortie if isinstance(images[0], Image.Image) else np.stack(sortie)
 
 
+def rythme_de(entree):
+    """Menu « Action & Combat Studio » : images calculées par seconde de vidéo, en multiple des 16 du modèle. À 1.5, la même
+    durée reçoit 24 images par seconde au lieu de 16 : l'action que Wan étale sur 7,5 s se joue en 5 s. Absent : 1."""
+    r = max(0.75, min(2.0, float(entree.get("rythme") or 1)))
+    return r if r <= 1 else max(1.0, min(r, 10 / max(1.0, float(entree.get("duration") or 5))))  # 161 images au plus
+
+
 def nombre_images(duree):
     """Le modèle veut 4k + 1 images : 5 s à 16 images/s donnent 81 images.
 
@@ -550,6 +558,8 @@ def generer_video(pipe, entree):
         fin = {"last_image": ImageOps.fit(telecharger_image(entree["image_fin_url"]), (largeur, hauteur), Image.LANCZOS)}
 
     etapes, g1, g2 = reglages(pipe, entree=entree)
+    n = nombre_images(float(entree.get("duration") or 5) * rythme_de(entree))
+    voulues, n = n, n + (raccord.MARGE if entree.get("raccord") else 0)
     debut = time.time()
     images = pipe(
         image=photo,
@@ -557,21 +567,29 @@ def generer_video(pipe, entree):
         **args_texte(pipe, entree["prompt"], entree.get("negative_prompt", ""), max(g1, g2)),
         width=largeur,
         height=hauteur,
-        num_frames=nombre_images(entree.get("duration", 5)),
+        num_frames=n,
         num_inference_steps=etapes,
-        callback_on_step_end=suivi_etapes(etapes, f"{nombre_images(entree.get('duration', 5))} images"),
+        callback_on_step_end=suivi_etapes(etapes, f"{n} images"),
         # La version rapide se passe du guidage classique (1.0) ; en mode fort, seul le premier expert est guidé
         guidance_scale=g1,
         guidance_scale_2=g2,
         generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
     ).frames[0]
+    if entree.get("raccord"):  # une autre séquence part de la dernière image : les visages doivent s'y voir
+        images = images[: raccord.fin([np.asarray(im.convert("RGB") if isinstance(im, Image.Image) else im)[:, :, ::-1].copy() for im in images], voulues - 1) + 1]
     if calee is not None:
         images = ramener_couleurs(images, photo, calee)
     # Plan continu : la dernière image devient la photo de départ du clip suivant (un échec ici ne perd pas la vidéo)
-    return deposer_video(entree, images, time.time() - debut)
+    return deposer_video(entree, images, time.time() - debut, fiche(pipe, (largeur, hauteur), n, etapes, g1, g2))
 
 
-def deposer_video(entree, images, secondes):
+def fiche(pipe, taille, images, etapes, g1, g2):
+    """Réglages réellement donnés au moteur, pour le diagnostic du studio."""
+    return {"moteur": type(pipe).__name__, "largeur": taille[0], "hauteur": taille[1], "images": images, "ips_natif": IMAGES_PAR_SECONDE, "etapes": etapes, "guidage": [g1, g2],
+            "negatif_lu": max(g1, g2) > 1, "planificateur": type(pipe.scheduler).__name__, "decalage": getattr(pipe.scheduler.config, "flow_shift", None) or getattr(pipe.scheduler.config, "shift", None)}
+
+
+def deposer_video(entree, images, secondes, fiche=None):
     """Finitions demandées par le studio (couleurs, fluidité, netteté), puis dépôt du clip (et de sa dernière image si
     elle est demandée) dans le stockage du studio."""
     debut = time.time()
@@ -593,7 +611,7 @@ def deposer_video(entree, images, secondes):
             print(f"Textes de la photo non remis : {x}")
     print(f"Finitions en {time.time() - debut:.1f} s : {len(images)} → {len(video)} images, {video[0].width}x{video[0].height}")
     # RIFE double les images : la durée du clip reste la même
-    fps = IMAGES_PAR_SECONDE * (len(video) - 1) / max(1, len(images) - 1)
+    fps = IMAGES_PAR_SECONDE * rythme_de(entree) * (len(video) - 1) / max(1, len(images) - 1)
     with tempfile.TemporaryDirectory() as dossier:
         chemin = os.path.join(dossier, "clip.mp4")
         export_to_video(video, chemin, fps=round(fps), quality=8)
@@ -608,6 +626,8 @@ def deposer_video(entree, images, secondes):
     if not envoi.ok:
         return {"error": f"Envoi de la vidéo refusé ({envoi.status_code}) : {envoi.text[:200]}"}
     resultat = {"video_path": entree["video_path"], "secondes": round(secondes, 1), "taille": f"{video[0].width}x{video[0].height}"}
+    if fiche:
+        resultat["fiche"] = {**fiche, "rythme": round(rythme_de(entree), 3), "images_sortie": len(video), "ips_sortie": round(fps), "duree": round(len(video) / round(fps), 2)}
     if entree.get("last_frame_upload_url") and entree.get("last_frame_path"):
         tampon = BytesIO()
         # Dernière image en taille d'origine, couleurs déjà corrigées : la dérive ne passe pas au clip suivant
@@ -660,7 +680,7 @@ def generer_vace(pipe, entree):
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
     photo = image_de_depart(entree, largeur, hauteur)
     references = [telecharger_image(u) for u in (entree.get("reference_urls") or [])[:3]]
-    n = nombre_images(entree.get("duration", 5))
+    n = nombre_images(float(entree.get("duration") or 5) * rythme_de(entree))
     ECONOMIE_VACE["active"] = n > IMAGES_ECONOMIE
     gris = Image.new("RGB", (largeur, hauteur), (128, 128, 128))
     garde, cree = Image.new("L", (largeur, hauteur), 0), Image.new("L", (largeur, hauteur), 255)
@@ -705,7 +725,7 @@ def generer_vace(pipe, entree):
         guidance_scale_2=g2,
         generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
     ).frames[0]
-    return deposer_video(entree, images, time.time() - debut)
+    return deposer_video(entree, images, time.time() - debut, fiche(pipe, (largeur, hauteur), n, etapes, g1, g2))
 
 
 # Lip-sync, prise d'un objet : images faites au plus, note à partir de laquelle on s'arrête, note au-delà de laquelle on renonce

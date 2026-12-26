@@ -28,12 +28,14 @@ import numpy as np
 import requests
 
 import graphes
+import raccord
 from progression import commencer, signaler
 
 COMFY = "/app/ComfyUI"
 POIDS = os.environ.get("COMFY_POIDS", "/hf/comfyui")
 ADRESSE = "127.0.0.1:8188"
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+TETE = 8  # images ôtées au début d'un long T2V
 SERVEUR = {"p": None}
 
 
@@ -241,14 +243,21 @@ def travail(e):
         return {"error": f"Modèle pas encore installé : {', '.join(absents)}"}
     l, h = graphes.multiple(int(e.get("width") or 832)), graphes.multiple(int(e.get("height") or 480))
     secondes, seed = max(1.0, float(e.get("duration") or 5)), int(e.get("seed") or 0) % 2**32
+    # Images calculées par seconde de vidéo, en multiple des 16 du modèle (intensité des gestes) ; 161 images au plus en T2V
+    rythme = max(0.75, min(2.0, float(e.get("rythme") or 1)))
+    if mode == "t2v":
+        rythme = min(rythme, max(1.0, 10 / secondes))
     signaler("demarrage", None, "démarrage de ComfyUI", forcer=True)
     demarrer()
     entrees = os.path.join(COMFY, "input", uuid.uuid4().hex)
     os.makedirs(entrees)
     fichier = None
     try:
+        tete = 0
         if mode == "t2v":
-            g = graphes.t2v(e.get("prompt") or "", e.get("negative_prompt") or "", l, h, secondes, seed, rapide=e.get("qualite") != "haute")
+            # Au-delà de 81 images, Wan rend les premières trop contrastées (essai du 26/12/2026) : calculées en plus, puis ôtées
+            tete = TETE if graphes.longueur(secondes * rythme) > 81 else 0
+            g = graphes.t2v(e.get("prompt") or "", e.get("negative_prompt") or "", l, h, secondes, seed, rapide=e.get("qualite") != "haute", rythme=rythme, marge=tete + (raccord.MARGE if e.get("raccord") else 0))
         else:
             photo = cv2.imdecode(np.frombuffer(requests.get(e["image_url"], timeout=60).content, np.uint8), cv2.IMREAD_COLOR)
             if photo is None:
@@ -257,10 +266,30 @@ def travail(e):
             video = os.path.join(entrees, "reference")
             with open(video, "wb") as f:
                 f.write(requests.get(e["reference_video_url"], timeout=300).content)
-            n = controles(video, l, h, float(e.get("debut") or 0), secondes, e.get("personne"), entrees)
+            depart = float(e.get("debut") or 0)
+            if rythme > 1:  # une vidéo de gestes trop courte ne raccourcit pas le clip : ses gestes gardent leur vitesse
+                lue = cv2.VideoCapture(video)
+                reste = lue.get(cv2.CAP_PROP_FRAME_COUNT) / (lue.get(cv2.CAP_PROP_FPS) or 25) - depart
+                lue.release()
+                rythme = max(1.0, min(rythme, reste / secondes))
+            n = controles(video, l, h, depart, secondes * rythme, e.get("personne"), entrees)
             d = os.path.basename(entrees)
-            g = graphes.animate(e.get("prompt") or "a person moving", e.get("negative_prompt") or "", l, h, n, seed, f"{d}/photo.png", f"{d}/pose.mp4", f"{d}/visage.mp4")
+            g = graphes.animate(e.get("prompt") or "a person moving", e.get("negative_prompt") or "", l, h, n, seed, f"{d}/photo.png", f"{d}/pose.mp4", f"{d}/visage.mp4", rythme)
         fichier = calculer(g)
+        if mode == "t2v" and (tete or e.get("raccord")):
+            garde = graphes.longueur(secondes * rythme)
+            if e.get("raccord"):  # une autre séquence part de la dernière image : les visages doivent s'y voir
+                lue, toutes = cv2.VideoCapture(fichier), []
+                while (im := lue.read())[0]:
+                    toutes.append(im[1])
+                lue.release()
+                garde = raccord.fin(toutes[tete:], garde - 1) + 1
+            lue = cv2.VideoCapture(fichier)
+            ips = round(lue.get(cv2.CAP_PROP_FPS), 3)  # sans lui, ffmpeg repasse à 25 images par seconde après la coupe
+            lue.release()
+            court = fichier[:-4] + "-court.mp4"
+            subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-nostdin", "-i", fichier, "-vf", f"trim=start_frame={tete}:end_frame={tete + garde},setpts=PTS-STARTPTS,fps={ips}", "-an", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", court], check=True)
+            os.replace(court, fichier)
         signaler("envoi", None, "dépôt de la vidéo", forcer=True)
         with open(fichier, "rb") as f:
             deposer(e["upload_url"], f, "video/mp4")
@@ -268,7 +297,12 @@ def travail(e):
         while (lu := cap.read())[0]:
             derniere, images = lu[1], images + 1
         cap.release()
-        r = {"video_path": e.get("video_path"), "taille": f"{l}x{h}", "duree": round(images / graphes.IPS, 2), "images": images, "seed": seed, "secondes": round(time.time() - debut, 1)}
+        r = {"video_path": e.get("video_path"), "taille": f"{l}x{h}", "duree": round(images / graphes.IPS / rythme, 2), "images": images, "seed": seed, "secondes": round(time.time() - debut, 1)}
+        pas = [x["inputs"] for x in g.values() if x["class_type"].startswith("KSampler")]
+        r["fiche"] = {"moteur": "ComfyUI", "largeur": l, "hauteur": h, "images": images, "ips_natif": graphes.IPS, "rythme": round(rythme, 3), "images_sortie": images, "ips_sortie": round(graphes.IPS * rythme, 2), "duree": r["duree"],
+                      "etapes": pas[0]["steps"], "guidage": [x["cfg"] for x in pas], "negatif_lu": any(x["cfg"] > 1 for x in pas), "planificateur": f'{pas[0]["sampler_name"]} / {pas[0]["scheduler"]}',
+                      "decalage": next(x["inputs"]["shift"] for x in g.values() if "shift" in x["inputs"])}
+        r["workflow"] = g  # exactement ce que ComfyUI a exécuté
         if e.get("last_frame_upload_url") and e.get("last_frame_path") and derniere is not None:
             deposer(e["last_frame_upload_url"], BytesIO(cv2.imencode(".jpg", derniere, [cv2.IMWRITE_JPEG_QUALITY, 97])[1].tobytes()), "image/jpeg")
             r["last_frame_path"] = e["last_frame_path"]

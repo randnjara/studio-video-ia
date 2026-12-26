@@ -3,9 +3,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { type EtatCombat, type Remontage, etatCombat, nouvelEtatCombat, refaireCombat, remonterCombat, reprendreCombat } from "@/lib/combat-studio";
-import { MOTEURS_COMBAT, type MoteurCombat, PREFIXE_COMBAT, type ReglagesCombat, TITRE_BIBLIOTHEQUE, lireReglagesCombat } from "@/lib/combat-types";
+import { INTENSITES, MOTEURS_COMBAT, type MoteurCombat, PREFIXE_COMBAT, type ReglagesCombat, TITRE_BIBLIOTHEQUE, lireReglagesCombat } from "@/lib/combat-types";
 import { COMBAT } from "@/lib/envoi";
-import { SERVEURS_LOCAUX, modeLocal } from "@/lib/gpu-local";
+import { SERVEURS_LOCAUX, jetonServeur, modeLocal, urlLocale } from "@/lib/gpu-local";
 import { journaliser } from "@/lib/journal";
 import { arreterEssais, marquerEnProduction } from "@/lib/production";
 import { lancerMotsDeLaVoix, lireSortie } from "@/lib/runpod";
@@ -29,6 +29,10 @@ async function demander(supabase: SupabaseClient, auteur: string, projectId: str
   await marquerEnProduction(supabase, projectId);
   return null;
 }
+
+// Ce que la page a envoyé, tel quel : le diagnostic le compare à ce que le serveur a gardé
+const choixDeLaPage = (p: DemandeCombat) =>
+  Object.fromEntries((["intensite", "vitesse", "duree", "fps", "resolution", "format", "moteur", "qualite", "seed", "camera", "categorie"] as const).flatMap((k) => (p[k] === undefined ? [] : [[k, String(p[k]).slice(0, 60)]])));
 
 async function dernierEssai(supabase: SupabaseClient, projectId: string, statut?: string) {
   let requete = supabase.from("takes").select("status, scene_id, controle, scenes!takes_scene_id_fkey!inner(project_id)").eq("scenes.project_id", projectId);
@@ -92,7 +96,7 @@ export async function lancerCombat(projectId: string, p: DemandeCombat) {
     if (error || !plan) return { erreur: "La vidéo n'a pas pu être créée." };
     sceneId = plan.id as string;
   }
-  const erreur = await demander(supabase, profile.id, projectId, sceneId, nouvelEtatCombat(g));
+  const erreur = await demander(supabase, profile.id, projectId, sceneId, nouvelEtatCombat(g, choixDeLaPage(p)));
   if (erreur) return { erreur };
   await journaliser(supabase, profile.id, "generation", "projet", projectId, { combat: true, categorie: g.categorie });
   revalidatePath(PAGE);
@@ -130,6 +134,37 @@ export async function retoucherCombat(projectId: string, r: RetoucheCombat) {
   await journaliser(supabase, profile.id, "generation", "projet", projectId, { combat: true, retouche: r.type });
   revalidatePath(PAGE);
   return { ok: true as const };
+}
+
+export type TravailDiagnostic = { id: string; serveur: string; statut: string; recu: Record<string, unknown>; rendu: Record<string, unknown> | null; calcul_s: number | null };
+export type DiagnosticCombat = {
+  choix: Record<string, unknown> | null;
+  reglages: Record<string, unknown>;
+  sequences: { moteur: string; vitesse: number; rythme: number | null; travail: TravailDiagnostic | null }[];
+  montage: TravailDiagnostic | null;
+};
+
+// Mode diagnostic : les valeurs de la page, celles gardées par le serveur, et ce que chaque moteur a vraiment reçu et rendu
+export async function lireDiagnostic(projectId: string): Promise<DiagnosticCombat | { erreur: string }> {
+  const { supabase } = await requireProfile();
+  // Lu avec les droits de la personne : une vidéo qu'elle ne voit pas n'a pas de diagnostic
+  const essai = (await dernierEssai(supabase, projectId, "terminee")) ?? (await dernierEssai(supabase, projectId));
+  if (!essai) return { erreur: "Cette vidéo est introuvable." };
+  const { choix, reglages, clips, montage } = essai.etat;
+  const lire = async (id?: string): Promise<TravailDiagnostic | null> => {
+    if (!id) return null;
+    const r = await fetch(`${urlLocale()}/diagnostic/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${jetonServeur()}` }, cache: "no-store", signal: AbortSignal.timeout(20_000) });
+    return r.status === 404 ? null : r.ok ? ((await r.json()) as TravailDiagnostic) : Promise.reject(new Error(String(r.status)));
+  };
+  try {
+    const [m, ...travaux] = await Promise.all([montage, ...clips].map((t) => lire(t.calcul ?? t.job)));
+    return {
+      choix: choix ?? null, reglages: { ...reglages, intensite_nom: INTENSITES[reglages.intensite].nom }, montage: m,
+      sequences: clips.map((c, k) => ({ moteur: MOTEURS_COMBAT[c.moteur].nom, vitesse: c.vitesse, rythme: c.rythme ?? null, travail: travaux[k] })),
+    };
+  } catch {
+    return { erreur: "Le PC du studio ne répond pas." };
+  }
 }
 
 export async function annulerCombat(projectId: string) {

@@ -70,6 +70,27 @@ export const MOTEURS_COMBAT = {
 export type ChoixMoteur = keyof typeof MOTEURS_COMBAT;
 export type MoteurCombat = Exclude<ChoixMoteur, "auto">;
 
+// Aucun moteur (Wan, VACE, Animate, LTX) n'a de réglage « intensité » ni « vitesse des gestes ». Trois moyens réels :
+// - action et toutes : la chorégraphie écrite par l'IA (force des gestes, une action toutes les x secondes) ;
+// - rythme : la même action est calculée en plus d'images, jouées en moins de temps, sans changer la durée de la vidéo ;
+// - gestes : une phrase envoyée au moteur. Mesuré le 26/12/2026 en mode rapide : seule, elle ne change presque rien.
+// Mots du ralenti jamais écrits ici : sans guidage (mode rapide), un moteur ne lit pas la négation ni le texte négatif.
+export const INTENSITES = {
+  1: { nom: "Faible", aide: "Petits gestes légers", rythme: 1, ltx: 0.7, toutes: 2.5,
+    action: "Low. Few, small, light and controlled gestures: strikes only touch lightly, the bodies barely react, nobody falls, nobody jumps.",
+    gestes: "Light, gentle, controlled movements: small gestures, little force, a calm pace." },
+  2: { nom: "Modérée", aide: "Gestes naturels", rythme: 1.25, ltx: 0.85, toutes: 1.25,
+    action: "Moderate. Natural gestures with normal human force and believable reactions, at the pace of everyday life.",
+    gestes: "Natural movements at the real pace of everyday life, with normal human force." },
+  3: { nom: "Intense", aide: "Gestes énergiques", rythme: 1.5, ltx: 1, toutes: 0.83,
+    action: "High. Energetic, forceful, wide full-body gestures driven by the legs and hips, and clear physical reactions: the hit person is pushed back.",
+    gestes: "Energetic, forceful movements: big full-body gestures driven by the legs and hips, clear physical reactions." },
+  4: { nom: "Intense et rapide", aide: "Gestes rapides et puissants", rythme: 2, ltx: 1.2, toutes: 0.62,
+    action: "Extreme. Very fast and powerful: explosive steps, quick combinations without any pause between actions, wide full-body gestures, sudden accelerations, violent instant reactions: the hit person is thrown back.",
+    gestes: "Very fast, explosive, powerful movements: lightning-quick gestures and steps, sudden accelerations, full-body power, strong instant reactions, high-speed action." },
+} as const;
+export type Intensite = keyof typeof INTENSITES;
+
 export type Demandee = { demande: string; duree: number; moteur: ChoixMoteur; vitesse: number; camera: Camera };
 export type Personnage = { photo: string; nom: string; description: string };
 export type ReglagesCombat = {
@@ -77,7 +98,7 @@ export type ReglagesCombat = {
   categorie: Categorie;
   effets: Effet[];
   camera: Camera;
-  intensite: 1 | 2 | 3;
+  intensite: Intensite;
   negatif: string;
   photo?: string; // image de départ
   personnages: Personnage[];
@@ -129,7 +150,7 @@ export function lireReglagesCombat(p: Partial<Record<keyof ReglagesCombat, unkno
   const g: ReglagesCombat = {
     demande, categorie: cleDe(CATEGORIES, p.categorie, "realiste"),
     effets: [...new Set((Array.isArray(p.effets) ? p.effets : []).filter((x): x is Effet => typeof x === "string" && Object.hasOwn(EFFETS, x)))],
-    camera: cleDe(CAMERAS, p.camera, "auto"), intensite: ([1, 2, 3] as const).find((n) => n === Number(p.intensite)) ?? 2,
+    camera: cleDe(CAMERAS, p.camera, "auto"), intensite: ([1, 2, 3, 4] as const).find((n) => n === Number(p.intensite)) ?? 2,
     negatif: String(p.negatif ?? "").trim().slice(0, 3000), photo, personnages, reference, ...(transformer ? { transformer } : {}),
     personne: parmi(["seule", "gauche", "droite", "plusieurs"] as const, p.personne, "seule"), moteur,
     qualite: p.qualite === "haute" ? "haute" : "rapide", duree: borne(p.duree, 1, 600) ?? 5, sequences,
@@ -156,11 +177,26 @@ function verifierMoteurs(g: ReglagesCombat): string | null {
 
 // Durée d'un calcul que chaque moteur tient bien (secondes) ; au-delà, la séquence continue dans un second calcul, qui part de
 // la dernière image du premier. Animate enchaîne lui-même ses passages.
+const DUREE_T2V_DENSE = 6.4; // 101 images d'un coup tiennent ; à 121, ils restent surtout en garde (essais du 26/12/2026)
 const DUREE_MAX: Record<MoteurCombat, number> = { t2v: 5.5, i2v: 5.5, vace: 5.5, ltx: 10, animate: 20 };
 const PAS = 0.25; // 4 images à 16 images/s, le pas du modèle
 
 // coupe : la séquence ouvre un nouveau plan (elle ne part pas de la dernière image d'avant). geste : moment de la vidéo de gestes
-export type Plan = { demandee: number; duree: number; moteur: MoteurCombat; choisi: boolean; vitesse: number; camera: Camera; coupe?: boolean; geste?: number };
+export type Plan = { demandee: number; duree: number; moteur: MoteurCombat; choisi: boolean; vitesse: number; rythme?: number; camera: Camera; coupe?: boolean; geste?: number };
+
+// Images calculées en plus pour que l'action tienne dans moins de temps (voir INTENSITES). Un ralenti écrit dans le texte est
+// respecté. Vidéo de gestes : le modèle ne l'étire pas, « Modérée » garde donc exactement sa vitesse.
+const RALENTI = /\b(?:slow[\s-]?mo(?:tion)?|in slow|au ralenti|miadana)\b/i;
+const RYTHME_GESTES: Record<Intensite, number> = { 1: 0.875, 2: 1, 3: 1.125, 4: 1.25 };
+// duree : clip déjà découpé (refait seul), il doit tenir en un calcul
+export function rythmeCombat(moteur: MoteurCombat, intensite: Intensite, texte: string, duree = 0): number {
+  if (moteur === "ltx" || RALENTI.test(texte)) return 1;
+  const r = moteur === "animate" || moteur === "vace" ? RYTHME_GESTES[intensite] : INTENSITES[intensite].rythme;
+  return duree ? Math.min(r, Math.max(1, DUREE_MAX[moteur] / duree)) : r;
+}
+// LTX a déjà son accélération, faite par son serveur (vitesseLtx) : l'intensité la règle
+export const vitesseLtxCombat = (base: number, intensite: Intensite, texte: string) =>
+  RALENTI.test(texte) ? 1 : Math.max(1, Math.round(base * INTENSITES[intensite].ltx * 20) / 20);
 
 export function planifierCombat(g: ReglagesCombat): Plan[] {
   const voulues: Demandee[] = g.sequences.length ? g.sequences : [{ demande: g.demande, duree: g.duree, moteur: "auto", vitesse: g.vitesse, camera: "auto" }];
@@ -170,15 +206,18 @@ export function planifierCombat(g: ReglagesCombat): Plan[] {
     const choix = s.moteur === "auto" ? g.moteur : s.moteur;
     const premier = !plans.length;
     let moteur: MoteurCombat = choix !== "auto" ? choix : g.reference ? (g.personne === "plusieurs" ? "vace" : "animate") : premier && !avecImage(g) ? "t2v" : "i2v";
-    const total = Math.max(1, Math.round(s.duree / PAS) * PAS);
+    // Accélérée : plus d'action dans la même durée. Ralentie : la même action, étirée (la vidéo est plus longue).
+    const total = Math.max(1, Math.round((s.duree * Math.max(1, s.vitesse)) / PAS) * PAS);
     let reste = total;
     for (let k = 0; reste > 1e-6; k++) {
       if (k > 0 && moteur === "t2v") moteur = "i2v";
-      const parts = Math.ceil(reste / DUREE_MAX[moteur] - 1e-6);
+      // Au-delà de 81 à 89 images d'un coup, Wan revient à la première image et refait le même geste (mesuré le 26/12/2026)
+      const rythme = rythmeCombat(moteur, g.intensite, s.demande);
+      const parts = Math.ceil((reste * Math.max(1, moteur === "animate" ? 1 : rythme)) / (moteur === "t2v" && rythme > 1 ? DUREE_T2V_DENSE : DUREE_MAX[moteur]) - 1e-6);
       const duree = parts <= 1 ? reste : Math.round(reste / parts / PAS) * PAS;
       const suitGestes = moteur === "animate" || moteur === "vace";
       plans.push({
-        demandee: i, duree, moteur, choisi: choix !== "auto", vitesse: s.vitesse, camera: s.camera === "auto" ? g.camera : s.camera,
+        demandee: i, duree, moteur, choisi: choix !== "auto", vitesse: s.vitesse, ...(rythme !== 1 ? { rythme } : {}), camera: s.camera === "auto" ? g.camera : s.camera,
         ...(moteur === "t2v" && plans.length ? { coupe: true } : {}), ...(suitGestes ? { geste } : {}),
       });
       if (suitGestes) geste += duree;
@@ -190,23 +229,21 @@ export function planifierCombat(g: ReglagesCombat): Plan[] {
 
 export const dureeFinale = (plans: { duree: number; vitesse: number }[]) => plans.reduce((t, p) => t + p.duree / p.vitesse, 0);
 
-const INTENSITE = {
-  1: "The action is light and controlled.",
-  2: "The action is energetic, at real human speed.",
-  3: "The action is intense and fast, with powerful moves and strong physical reactions, at real speed, never in slow motion.",
-} as const;
-
 export const CONSIGNE_COMBAT = `You write the shots of a fictional action movie for AI video models. You receive a request in any language (often Malagasy or French), the list of consecutive clips with their length, and sometimes a picture.
-Reply with ONE JSON object only: {"image": "...", "clips": ["...", "..."]} with exactly the requested number of English clip texts, in time order.
+Reply with ONE JSON object only: {"image": "...", "people": "...", "clips": ["...", "..."]} with exactly the requested number of English clip texts, in time order.
 Rules for the clips:
 - Translate faithfully. Every action asked for appears once, in the asked order. A movement listed for a clip belongs to that clip. When the request gives only an idea, write a simple believable choreography for it, one clear action after another.
 - Name each person the same way in every clip, by position, sex and clothes ("the man on the left in the red shirt"). Say who does what to whom, with which limb and side, and where it lands.
 - After each strike that lands, say how the body of the person who is hit reacts: the head turns, the body bends, a step back, a fall. A punch is always a closed fist.
 - Nobody appears, disappears or changes clothes. Each clip starts exactly where the previous one ends, with the same people at the same places; after a fall, say how the person gets up before the next action.
 - If a clip says "new shot", describe the place, the people and their clothes again from the start.
-- Only put in a clip what fits in its length: about one action every 1.5 seconds.
+- Each clip gives its number of actions. When the request gives only an idea, write exactly that number: different actions, one right after the other, by one person then the other (strike, block, dodge, counter, step, turn, jump). A reaction, an impact or a held position is not an action: nobody keeps a limb raised, holds or grips the other one for the rest of the clip. When the request itself names precise actions, write those and no other, all kept.
+- The intensity decides how strong, wide and fast every gesture and every reaction is: show it in the verbs.
+- A clip that follows another one starts in the middle of a movement, never with a pause or a pose.
+- A clip that is followed by another one (not "new shot") ends with everyone on their feet and every face visible to the camera: nobody ends bent over, lying down or with the back turned.
 - The surroundings are alive: people, leaves, cloth, water or dust move a little.
 - One paragraph per clip, at most 110 words, present tense, plain action sentences.
+Rule for "people": who is seen, one short sentence per person, at most 60 words in all: "the man in the grey hoodie: short black hair, open grey hoodie over a white T-shirt, black trousers, black shoes". Name every garment that the picture shows, also the one worn under an open jacket, and only what is seen. No action, no position. "" when there is nobody.
 Rule for "image": the start picture, just before the first action: the place, the light, each person with clothes, position and stance, full bodies visible. At most 90 words. With numbered pictures of characters, write "the person from picture 1", "the person from picture 2".`;
 
 export function demandeCombat(g: ReglagesCombat, plans: Plan[]) {
@@ -214,13 +251,14 @@ export function demandeCombat(g: ReglagesCombat, plans: Plan[]) {
   const lignes = plans.map((p, k) => {
     const meme = plans.filter((x) => x.demandee === p.demandee);
     const partie = meme.length > 1 ? ` (part ${meme.indexOf(p) + 1} of ${meme.length} of this movement)` : "";
-    return `Clip ${k + 1}: ${p.duree.toFixed(1)} s${p.coupe ? ", new shot" : ""}.${g.sequences.length ? ` Movement${partie}: ${g.sequences[p.demandee].demande}` : ""}`;
+    const actions = Math.max(1, Math.round(p.duree / INTENSITES[g.intensite].toutes));
+    return `Clip ${k + 1}: ${p.duree.toFixed(1)} s, ${actions} action${actions > 1 ? "s" : ""}${p.coupe ? ", new shot" : ""}.${g.sequences.length ? ` Movement${partie}: ${g.sequences[p.demandee].demande}` : ""}`;
   });
   return [
     `Number of clips: ${plans.length}.`,
     ...lignes,
     c.style ? `Style: ${c.style}` : "",
-    INTENSITE[g.intensite],
+    `Intensity of the action: ${INTENSITES[g.intensite].action}`,
     g.effets.length ? `Effects to include where they fit: ${g.effets.map((e) => EFFETS[e].texte).join("; ")}.` : "",
     ...g.personnages.map((p, k) => `Picture ${k + 1}: ${[p.nom, p.description].filter(Boolean).join(", ") || "a character"}.`),
     g.reference ? "The body movements are copied from a reference video: describe the people, the place and the light, and only the movements that the request names." : "",
@@ -236,22 +274,22 @@ export const consigneCombat = (g: ReglagesCombat, n: number) => {
 };
 
 // Réponse illisible ou incomplète : null
-export function lireTextesCombat(texte: string | null | undefined, n: number): { image: string; clips: string[] } | null {
+export function lireTextesCombat(texte: string | null | undefined, n: number): { image: string; gens?: string; clips: string[] } | null {
   const brut = (texte ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/)?.[0];
   if (!brut) return null;
   const net = (v: unknown) => String(typeof v === "string" ? v : "").replace(/\s+/g, " ").trim().slice(0, 1500);
   try {
-    const r = JSON.parse(brut) as { image?: unknown; clips?: unknown };
+    const r = JSON.parse(brut) as { image?: unknown; people?: unknown; clips?: unknown };
     if (!Array.isArray(r.clips)) return null;
     const clips = r.clips.map(net);
-    return clips.length === n && clips.every(Boolean) ? { image: net(r.image), clips } : null;
+    return clips.length === n && clips.every(Boolean) ? { image: net(r.image), ...(net(r.people) ? { gens: net(r.people).slice(0, 600) } : {}), clips } : null;
   } catch {
     return null;
   }
 }
 
 // IA texte injoignable : la demande telle quelle, ses phrases partagées entre les séquences
-export function textesSansIA(g: ReglagesCombat, plans: Plan[]): { image: string; clips: string[] } {
+export function textesSansIA(g: ReglagesCombat, plans: Plan[]): { image: string; gens?: string; clips: string[] } {
   if (g.sequences.length) return { image: g.demande || g.sequences[0].demande, clips: plans.map((p) => g.sequences[p.demandee].demande) };
   const phrases = g.demande.split(/(?<=[.!?;\n])\s+/).map((p) => p.trim()).filter(Boolean);
   return {
@@ -267,11 +305,15 @@ export const personneNommee = (demande: string) =>
 export const estUnCombat = (texte: string) => estCombat(enMotsClairs(texte));
 
 // Texte envoyé à Wan : l'action, le style, la caméra, puis ce qui ne doit pas changer
-export function promptCombat(g: ReglagesCombat, p: Pick<Plan, "camera">, texte: string): string {
+export function promptCombat(g: ReglagesCombat, p: Pick<Plan, "camera">, texte: string, gens = ""): string {
+  const { gestes } = INTENSITES[g.intensite];
   const action = sangPossible(enMotsClairs(texte)).trim().replace(/([^.!?])$/, "$1.");
   return [
-    action, CATEGORIES[g.categorie].style, CAMERAS[p.camera].texte,
-    "Same people, same faces, same clothes and same place throughout. Correct anatomy, natural weight, smooth continuous movement at real speed.",
+    // Au début : c'est là que le texte pèse le plus sur les gestes
+    RALENTI.test(action) ? "" : gestes, action, CATEGORIES[g.categorie].style, CAMERAS[p.camera].texte,
+    // Un vêtement caché sur l'image d'où part la séquence serait oublié (essai du 26/12/2026 : le T-shirt blanc disparu)
+    gens ? `The people, dressed like this from start to end: ${gens.replace(/([^.!?])$/, "$1.")}` : "",
+    "Same people, same faces, same clothes and same place throughout. Correct anatomy, natural weight, fluid movement.",
   ].filter(Boolean).join(" ");
 }
 
