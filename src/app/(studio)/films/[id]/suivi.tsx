@@ -70,13 +70,13 @@ export function SuiviFilm(p: {
   const photoDe = (nom: string, genre: string) => p.refs.find((r) => r.genre === genre && memeNom(r.nom) === memeNom(nom))?.url;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 pt-3 md:pt-12">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <Link href="/creer/drame" className="lien text-sm">
             ← Film & Série
           </Link>
-          <h1 className="truncate text-2xl font-bold">{p.titre}</h1>
+          <h1 className="titre truncate text-2xl">{p.titre}</h1>
           <p className="flex items-center gap-2 text-sourdine">
             {actif && <Loader2 className="size-4 animate-spin" aria-hidden />}
             {p.etape || LIBELLE_ETAT[p.etat]}

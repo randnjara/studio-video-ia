@@ -1,3 +1,5 @@
+import { Settings } from "lucide-react";
+import { EnTete } from "@/components/en-tete";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { LONGUEUR_MOT_DE_PASSE } from "@/lib/identifiant";
 import { requireProfile } from "@/lib/session";
@@ -21,8 +23,9 @@ export default async function Compte({
   const { profile } = await requireProfile();
 
   return (
-    <div className="flex max-w-xl flex-col gap-8">
-      <h1 className="text-2xl font-bold tracking-tight">Mon compte</h1>
+    <div className="flex flex-col gap-4">
+      <EnTete Icone={Settings} titre="Mon" dore="compte" />
+      <div className="flex max-w-xl flex-col gap-8">
 
       {sp.nouveau && <p className="message-ok">Vous êtes connecté. Choisissez maintenant votre nouveau mot de passe.</p>}
       {sp.profil && <p className="message-ok">Profil enregistré.</p>}
@@ -111,6 +114,7 @@ export default async function Compte({
           <BoutonEnvoi enCours="Enregistrement…">Enregistrer</BoutonEnvoi>
         </div>
       </form>
+      </div>
     </div>
   );
 }

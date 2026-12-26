@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 type Theme = "light" | "dark";
 
 // Bascule entre thème clair et sombre (interrupteur soleil / lune) ; le choix est retenu sur cet appareil.
-export function ChoixTheme() {
+export function ChoixTheme({ petit }: { petit?: boolean }) {
   const [theme, setTheme] = useState<Theme | null>(null);
 
   useEffect(() => {
@@ -22,6 +22,12 @@ export function ChoixTheme() {
   }
 
   const sombre = theme !== "light";
+  if (petit)
+    return (
+      <button type="button" title={sombre ? "Passer au thème clair" : "Passer au thème sombre"} aria-label={sombre ? "Passer au thème clair" : "Passer au thème sombre"} onClick={() => choisir(sombre ? "light" : "dark")} className="rounded-lg bg-[#0b0536]/70 p-2 transition hover:bg-surface-2">
+        {sombre ? <Sun className="size-5" aria-hidden /> : <Moon className="size-5" aria-hidden />}
+      </button>
+    );
   return (
     <div className="flex items-center justify-between rounded-2xl border border-ligne bg-surface-2/40 px-4 py-2.5">
       <span className="text-[15px] font-medium">Thème</span>

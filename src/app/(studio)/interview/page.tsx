@@ -1,3 +1,5 @@
+import { Video } from "lucide-react";
+import { EnTete } from "@/components/en-tete";
 import Link from "next/link";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { lireInterview } from "@/lib/interview";
@@ -23,10 +25,9 @@ export default async function PageInterview({ searchParams }: { searchParams: Pr
   });
   return (
     <div className="flex flex-col gap-8">
-      <header>
-        <h1 className="text-2xl font-bold">Interview & Reportage</h1>
-        <p className="mt-1 text-sourdine">Choisissez un type : vous donnez les photos et la voix off, l&apos;IA prépare et filme le reste.</p>
-      </header>
+      <EnTete Icone={Video} titre="Interview &amp;" dore="Reportage">
+        Choisissez un type : vous donnez les photos et la voix off, l&apos;IA prépare et filme le reste.
+      </EnTete>
       {erreur && <p className="message-erreur">L&apos;interview n&apos;a pas pu être créée. Réessayez.</p>}
       <CartesTypes creer={creerInterview} types={ORDRE_TYPES} />
       {liste.length > 0 && (

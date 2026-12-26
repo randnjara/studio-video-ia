@@ -1,3 +1,5 @@
+import { VenetianMask } from "lucide-react";
+import { EnTete } from "@/components/en-tete";
 import { PREFIXE_CHANGEMENT } from "@/lib/changeur-voix";
 import { requireProfile } from "@/lib/session";
 import { Changeur, type ResultatVoix } from "./changeur";
@@ -47,13 +49,10 @@ export default async function PageChangeurVoix() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">🎭 Changeur de voix</h1>
-        <p className="text-sm text-sourdine">
-          Importez ou enregistrez une voix, puis choisissez la nouvelle : enfant, jeune, adulte, personne âgée, ou la voix d&apos;une
+      <EnTete Icone={VenetianMask} titre="Changeur de" dore="voix">
+        Importez ou enregistrez une voix, puis choisissez la nouvelle : enfant, jeune, adulte, personne âgée, ou la voix d&apos;une
           personne du studio. Les mots, l&apos;intonation et la durée restent les mêmes, dans toutes les langues.
-        </p>
-      </div>
+      </EnTete>
       <Changeur voix={(voix ?? []).map((v) => ({ id: v.id, nom: v.nom }))} resultats={resultats} />
     </div>
   );

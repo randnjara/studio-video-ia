@@ -78,12 +78,12 @@ export default async function CadreProjet({
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
+      <div className="pt-3 md:pt-12">
         <Link href="/projets" className="lien text-sm">
           ← Tous les projets
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight">{projet.title}</h1>
+          <h1 className="titre text-2xl tracking-tight">{projet.title}</h1>
           <span className={`pastille ${couleurStatut(projet.status)}`}>{STATUTS_PROJET[projet.status]}</span>
           <span className="text-sm text-sourdine">Format {projet.aspect_ratio}</span>
           <span className="ml-auto flex flex-wrap items-center gap-4 text-sm">

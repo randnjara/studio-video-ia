@@ -1,3 +1,5 @@
+import { Users } from "lucide-react";
+import { EnTete } from "@/components/en-tete";
 import { redirect } from "next/navigation";
 import { requireProfile, type Profile } from "@/lib/session";
 import { BoutonEnvoi } from "@/components/bouton-envoi";
@@ -152,7 +154,7 @@ export default async function Equipe({
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="text-2xl font-bold tracking-tight">Équipe</h1>
+      <EnTete Icone={Users} titre="Équipe" />
 
       {invite && <p className="message-ok">Invitation envoyée à {invite}.</p>}
       {sp.cree && (

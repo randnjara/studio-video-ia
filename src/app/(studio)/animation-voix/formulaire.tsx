@@ -1,8 +1,9 @@
 "use client";
 
-import { ChevronDown, Dices, Loader2, X } from "lucide-react";
+import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader2, type LucideIcon, Mic, Monitor, PencilLine, Proportions, Settings, Sparkles, Timer, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Reglage } from "@/components/reglage";
 import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, lireReglages } from "@/lib/animation-types";
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
@@ -10,15 +11,17 @@ import { envoyerPhoto } from "@/lib/envoi-photo";
 import { avecReprise } from "@/lib/renvoi-site";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerAnimation } from "./actions";
+import { Apercu, type VideoFaite } from "./apercu";
 import { Depot } from "./depot";
 import type { ResultatAnimation } from "./resultats";
-import { type Action, type Cle, ImagesCles, Timeline, nombre } from "./timeline";
+import { type Cle, ImagesCles, Timeline, nombre, useMouvements } from "./timeline";
 
 const extension = (f: File) => (f.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
 const graine = () => String(Math.floor(Math.random() * 2_000_000_000));
 
 // « suite » : la vidéo à continuer ; elle remplace l'image de départ
-export function FormulaireAnimation({ suite, quitterSuite }: { suite: ResultatAnimation | null; quitterSuite: () => void }) {
+// « vue » : la vidéo finie montrée dans l'aperçu (null : l'image ou la vidéo qu'on prépare)
+export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: { suite: ResultatAnimation | null; quitterSuite: () => void; videos: VideoFaite[]; vue: string | null; voir: (id: string | null) => void }) {
   const router = useRouter();
   const [mode, setMode] = useState<"animer" | "bouche">("animer");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -29,7 +32,13 @@ export function FormulaireAnimation({ suite, quitterSuite }: { suite: ResultatAn
   const [dureeVoix, setDureeVoix] = useState<number | null>(null);
   const [prompt, setPrompt] = useState("");
   const [cles, setCles] = useState<Cle[]>([]);
-  const [actions, setActions] = useState<Action[]>([]);
+  const mouvements = useMouvements();
+  const { actions } = mouvements;
+  const [temps, setTemps] = useState(0);
+  const [verrouVoix, setVerrouVoix] = useState(false);
+  const media = useRef<HTMLMediaElement>(null);
+  const urlPhoto = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
+  useEffect(() => () => void (urlPhoto && URL.revokeObjectURL(urlPhoto)), [urlPhoto]);
   const [negatif, setNegatif] = useState("");
   const [moteur, setMoteur] = useState<"latentsync" | "aucun">("latentsync");
   const [commeVoix, setCommeVoix] = useState(true);
@@ -75,6 +84,7 @@ export function FormulaireAnimation({ suite, quitterSuite }: { suite: ResultatAn
   function choisirPhoto(f: File | null) {
     setPhoto(f);
     if (!f) return;
+    voir(null);
     const i = new Image();
     i.onload = () => {
       const [l, h] = [i.naturalWidth, i.naturalHeight];
@@ -130,143 +140,196 @@ export function FormulaireAnimation({ suite, quitterSuite }: { suite: ResultatAn
     setEtape(null);
   }
 
+  const longueur = secondes || 5;
+  const formats: [string, string][] = [...(animer ? [] : ([["origine", "Comme la vidéo"]] as [string, string][])), ["9:16", "9:16 vertical"], ["16:9", "16:9 paysage"], ["1:1", "1:1 carré"]];
+  const choixFormat = { valeur: animer ? format : formatSource, changer: animer ? setFormat : setFormatSource, inactif: animer && Boolean(suite) };
+  const aller = (t: number) => {
+    const m = media.current;
+    if (m && Number.isFinite(m.duration)) m.currentTime = Math.min(t, m.duration);
+    setTemps(t);
+  };
+  const voixDepot = <Depot genre="audio" titre={animer ? "Voix (facultatif)" : "Voix"} aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} inactif={verrouVoix} />;
+
   return (
-    <div className="carte flex flex-col gap-4 p-3 md:p-4">
-      <div className="flex gap-1 overflow-x-auto border-b border-ligne pb-2">
-        {([["animer", "Animer une image"], ["bouche", "Lip Sync sur une vidéo"]] as const).map(([id, libelle]) => (
-          <button key={id} type="button" onClick={() => setMode(id)} aria-pressed={mode === id} className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition ${mode === id ? "bg-surface-2 text-encre" : "text-encre/70 hover:text-encre"}`}>
-            {libelle}
+    <div className="flex flex-col gap-3">
+      <div data-theme="dark" className="flex gap-3 overflow-x-auto px-2 py-1 xl:-mt-[62px]">
+        {([["animer", "Animer une image", Images], ["bouche", "Lip Sync sur une vidéo", FileVideo]] as const).map(([id, libelle, Icone]) => (
+          <button key={id} type="button" onClick={() => setMode(id)} aria-pressed={mode === id} className={`onglet ${mode === id ? "onglet-actif" : ""}`}>
+            <Icone className="size-5" aria-hidden /> <span>{libelle}</span>
           </button>
         ))}
       </div>
 
-      {animer ? (
-        <div className="grid gap-3 sm:grid-cols-3">
-          {suite ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="etiquette mb-0">Suite de la vidéo</span>
-              <div className="relative flex h-44 flex-col items-center justify-center overflow-hidden rounded-xl border border-accent/60 bg-surface-2/50">
-                {suite.suite?.image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={suite.suite.image} alt="Fin de la vidéo à continuer" className="absolute inset-0 size-full object-contain" />
+      <div className="grid gap-3 lg:grid-cols-2 min-[90rem]:grid-cols-[minmax(0,30fr)_minmax(0,31fr)_minmax(0,21fr)]">
+        <section className="panneau flex min-w-0 flex-col gap-2 p-3" aria-label="Fichiers et mouvements">
+          {animer ? (
+            <>
+              <Reglage Icone={Images}>
+                {suite ? (
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[15px] leading-tight font-semibold">Suite de la vidéo</span>
+                    <div className="flex items-stretch gap-3">
+                      <span className="flex min-w-0 flex-1 items-center rounded-lg border border-accent/60 bg-surface-2/50 px-3 text-sm">
+                        <span className="truncate">
+                          {suite.suite?.image ? "" : "Partira toute seule dès que la vidéo d'avant sera finie · "}
+                          {suite.titre} · {new Date(suite.date).toLocaleTimeString("fr-FR", { timeStyle: "short" })}
+                        </span>
+                      </span>
+                      <div className="relative h-[54px] w-[102px] shrink-0 overflow-hidden rounded-lg border border-accent/60 bg-black/40">
+                        {suite.suite?.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={suite.suite.image} alt="Fin de la vidéo à continuer" className="size-full object-cover object-top" />
+                        ) : null}
+                        <button type="button" onClick={quitterSuite} className="absolute top-0.5 right-0.5 rounded-full bg-black/70 p-0.5 text-white" title="Ne plus continuer cette vidéo" aria-label="Ne plus continuer cette vidéo">
+                          <X className="size-3.5" aria-hidden />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 ) : (
-                  <span className="p-3 text-center text-sm text-sourdine">Partira toute seule dès que la vidéo d&apos;avant sera finie.</span>
+                  <Depot genre="image" titre="Image de départ" aide="Glissez l'image ici, ou cliquez" fichier={photo} choisir={choisirPhoto} />
                 )}
-                <button type="button" onClick={quitterSuite} className="absolute top-2 right-2 rounded-full bg-surface p-1 shadow" title="Ne plus continuer cette vidéo" aria-label="Ne plus continuer cette vidéo">
-                  <X className="size-4" aria-hidden />
+              </Reglage>
+              <Reglage Icone={Images}>
+                <Depot genre="image" titre="Image finale (facultatif)" aide="La vidéo se termine sur cette image" fichier={fin} choisir={setFin} />
+              </Reglage>
+              <Reglage Icone={FileVideo}>
+                <Depot genre="video" titre="Vidéo de gestes (facultatif)" aide="Ses mouvements sont recopiés" fichier={gestes} choisir={setGestes} />
+              </Reglage>
+              <Reglage Icone={Layers}>
+                <ImagesCles cles={cles} changer={setCles} duree={longueur} />
+              </Reglage>
+              <Reglage Icone={Mic}>{voixDepot}</Reglage>
+              <Reglage Icone={PencilLine}>
+                <label className="block">
+                  <span className="text-[15px] leading-tight font-semibold">Mouvements (Prompt)</span>
+                  <textarea
+                    rows={2}
+                    className="champ max-h-96 min-h-14 resize-y py-1.5! text-sm! leading-snug [field-sizing:content]"
+                    placeholder="Ex. : elle prend la boîte bleue à droite, la montre à la caméra, puis la repose à sa place."
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                  />
+                </label>
+              </Reglage>
+              <Reglage Icone={Layers}>
+                <label className="block">
+                  <span className="text-[15px] leading-tight font-semibold">À éviter (Negative Prompt)</span>
+                  <textarea rows={1} className={`champ resize-y py-1.5! text-sm! ${negatif ? "min-h-9 [field-sizing:content]" : "h-9 overflow-hidden"}`} placeholder={NEGATIF_ANIMATION} value={negatif} onChange={(e) => setNegatif(e.target.value)} />
+                </label>
+              </Reglage>
+            </>
+          ) : (
+            <>
+              <Reglage Icone={FileVideo}>
+                <Depot
+                  genre="video"
+                  titre="Vidéo à synchroniser"
+                  aide="Glissez la vidéo ici, ou cliquez : seule la bouche change"
+                  fichier={source}
+                  choisir={(f) => {
+                    setSource(f);
+                    if (!f) return;
+                    voir(null);
+                    dureeVideo(f).then((d) => d && setDuree(d.toFixed(1)));
+                  }}
+                />
+              </Reglage>
+              <Reglage Icone={Mic}>{voixDepot}</Reglage>
+            </>
+          )}
+        </section>
+
+        <Apercu
+          media={media}
+          videos={videos}
+          vue={vue}
+          voir={voir}
+          image={animer ? (suite ? (suite.suite?.image ?? null) : urlPhoto) : null}
+          source={animer ? null : source}
+          voix={voix}
+          temps={temps}
+          changerTemps={setTemps}
+          format={
+            <select aria-label="Format de la vidéo" className="champ w-auto! px-2! py-1! text-[15px]!" disabled={choixFormat.inactif} value={choixFormat.valeur} onChange={(e) => choixFormat.changer(e.target.value)}>
+              {formats.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          }
+        />
+
+        <section className="panneau flex min-w-0 flex-col gap-2.5 p-4 lg:col-span-2 min-[90rem]:col-span-1" aria-label="Réglages de la vidéo">
+          <div className="flex items-center gap-3">
+            <span className="tuile" aria-hidden>
+              <Settings className="size-[18px]" />
+            </span>
+            <h2 className="text-2xl">Lip Sync</h2>
+          </div>
+          <Choix Icone={AudioLines} titre="Lip Sync" sansTitre valeur={moteur} changer={(v) => setMoteur(v as typeof moteur)} options={[["latentsync", "LatentSync 1.6"], ...(animer ? ([["aucun", "Aucun"]] as [string, string][]) : [])]} />
+          <Reglage Icone={Timer}>
+            <span className="text-[15px] leading-tight font-semibold">Durée (secondes)</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <input className="champ w-24! py-1!" inputMode="decimal" aria-label="Durée en secondes" disabled={surVoix} value={surVoix ? (dureeVoix?.toFixed(1) ?? "…") : duree} onChange={(e) => setDuree(e.target.value)} />
+              <label className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" className="size-4" checked={commeVoix} onChange={(e) => setCommeVoix(e.target.checked)} /> Même durée que la voix
+              </label>
+            </div>
+          </Reglage>
+          <Choix Icone={Proportions} titre="Format" {...choixFormat} options={formats} />
+          <Choix Icone={Monitor} titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS.map((r) => [r, r])} />
+          <Choix Icone={Film} titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), c === "auto" ? "Auto FPS" : `${c} FPS`])} />
+
+          <button type="button" onClick={() => setAvance(!avance)} aria-expanded={avance} className="bouton-discret mt-1 justify-start! py-1.5!">
+            <ChevronDown className={`size-5 transition ${avance ? "rotate-180" : ""}`} aria-hidden /> Paramètres avancés
+          </button>
+          {avance ? (
+            <div className="grid grid-cols-2 gap-2">
+              {animer ? (
+                <>
+                  <Choix titre="Mouvement" valeur={mouvement} changer={setMouvement} options={[["rapide", "Normal (rapide)"], ["fort", "Fort (plus long)"]]} />
+                  <Nombre titre="Steps" vide={mouvement === "fort" ? "20" : "4"} valeur={etapes} changer={setEtapes} />
+                  <Nombre titre="Guidance Scale" vide={mouvement === "fort" ? "3.5" : "1"} valeur={guidage} changer={setGuidage} />
+                </>
+              ) : null}
+              <div className="flex items-end gap-1">
+                <div className="min-w-0 flex-1">
+                  <Nombre titre="Seed" vide="au hasard" valeur={seed} changer={setSeed} />
+                </div>
+                <button type="button" className="bouton-discret px-2! py-1!" title="Autre seed" aria-label="Autre seed" onClick={() => setSeed(graine())}>
+                  <Dices className="size-5" aria-hidden />
                 </button>
               </div>
-              <span className="truncate text-xs text-sourdine">
-                {suite.titre} · {new Date(suite.date).toLocaleTimeString("fr-FR", { timeStyle: "short" })}
-              </span>
+              <Nombre titre="Steps de la bouche" vide="20" valeur={etapesBouche} changer={setEtapesBouche} />
+              <Nombre titre="Guidance de la bouche" vide="1.5" valeur={guidageBouche} changer={setGuidageBouche} />
             </div>
-          ) : (
-            <Depot genre="image" titre="Image de départ" aide="Glissez l'image ici, ou cliquez" fichier={photo} choisir={choisirPhoto} />
-          )}
-          <Depot genre="image" titre="Image finale (facultatif)" aide="La vidéo se termine sur cette image" fichier={fin} choisir={setFin} />
-          <Depot
-            genre="video"
-            titre="Vidéo de gestes (facultatif)"
-            aide="Ses mouvements sont recopiés"
-            fichier={gestes}
-            choisir={setGestes}
-          />
-        </div>
-      ) : (
-        <Depot
-          genre="video"
-          titre="Vidéo à synchroniser"
-          aide="Glissez la vidéo ici, ou cliquez : seule la bouche change"
-          fichier={source}
-          choisir={(f) => {
-            setSource(f);
-            if (f) dureeVideo(f).then((d) => d && setDuree(d.toFixed(1)));
-          }}
-        />
-      )}
-      {animer ? <ImagesCles cles={cles} changer={setCles} duree={secondes || 5} /> : null}
-      <Depot genre="audio" titre={animer ? "Voix (facultatif)" : "Voix"} aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} />
+          ) : null}
+
+          <div className="mt-auto flex flex-col gap-2 pt-2">
+            {(photo || suite) && manque ? <p className="text-xs text-sourdine">{manque}</p> : sequences.length > 1 ? <p className="text-xs text-sourdine">{sequences.length} séquences qui s&apos;enchaînent.</p> : null}
+            {erreur ? <p className="message-erreur">{erreur}</p> : null}
+            <button type="button" className="bouton-creer w-full" disabled={!pret} onClick={creer}>
+              {etape ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Sparkles className="size-6" aria-hidden />}
+              {etape ?? "Créer la vidéo"}
+            </button>
+          </div>
+        </section>
+      </div>
 
       {animer ? (
-        <>
-          <label>
-            <span className="etiquette">Mouvements (Prompt)</span>
-            <textarea
-              rows={4}
-              className="champ max-h-96 min-h-28 resize-y [field-sizing:content]"
-              placeholder="Ex. : elle prend la boîte bleue à droite, la montre à la caméra, puis la repose à sa place."
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-          </label>
-          <Timeline actions={actions} changer={setActions} cles={cles} duree={secondes || 5} coupes={sequences.map((q) => q.debut)} />
-          <label>
-            <span className="etiquette">À éviter (Negative Prompt)</span>
-            <textarea rows={2} className="champ resize-y text-sm" placeholder={NEGATIF_ANIMATION} value={negatif} onChange={(e) => setNegatif(e.target.value)} />
-          </label>
-        </>
+        <Timeline mouvements={mouvements} cles={cles} duree={longueur} coupes={sequences.map((q) => q.debut)} temps={temps} aller={aller} voix={voix} vignette={suite ? (suite.suite?.image ?? null) : urlPhoto} verrouVoix={verrouVoix} changerVerrouVoix={setVerrouVoix} />
       ) : null}
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Choix titre="Lip Sync" valeur={moteur} changer={(v) => setMoteur(v as typeof moteur)} options={[["latentsync", "LatentSync 1.6"], ...(animer ? ([["aucun", "Aucun"]] as [string, string][]) : [])]} />
-        <div>
-          <span className="etiquette">Durée (secondes)</span>
-          <input className="champ" inputMode="decimal" aria-label="Durée en secondes" disabled={surVoix} value={surVoix ? (dureeVoix?.toFixed(1) ?? "…") : duree} onChange={(e) => setDuree(e.target.value)} />
-          <label className="mt-1 flex items-center gap-2 text-xs text-sourdine">
-            <input type="checkbox" checked={commeVoix} onChange={(e) => setCommeVoix(e.target.checked)} /> Même durée que la voix
-          </label>
-        </div>
-        <Choix titre="Format" inactif={animer && Boolean(suite)} valeur={animer ? format : formatSource} changer={animer ? setFormat : setFormatSource} options={[...(animer ? [] : ([["origine", "Comme la vidéo"]] as [string, string][])), ["9:16", "9:16 vertical"], ["16:9", "16:9 paysage"], ["1:1", "1:1 carré"]]} />
-        <Choix titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS.map((r) => [r, r])} />
-        <Choix titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), c === "auto" ? "Auto FPS" : `${c} FPS`])} />
-      </div>
-
-      <div className="border-t border-ligne pt-3">
-        <button type="button" onClick={() => setAvance(!avance)} aria-expanded={avance} className="flex items-center gap-2 text-sm font-semibold">
-          <ChevronDown className={`size-4 transition ${avance ? "rotate-180" : ""}`} aria-hidden /> Paramètres avancés
-        </button>
-        {avance ? (
-          <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
-            {animer ? (
-              <>
-                <Choix titre="Mouvement" valeur={mouvement} changer={setMouvement} options={[["rapide", "Normal (rapide)"], ["fort", "Fort (plus long)"]]} />
-                <Nombre titre="Steps" vide={mouvement === "fort" ? "20" : "4"} valeur={etapes} changer={setEtapes} />
-                <Nombre titre="Guidance Scale" vide={mouvement === "fort" ? "3.5" : "1"} valeur={guidage} changer={setGuidage} />
-              </>
-            ) : null}
-            <div className="flex items-end gap-1">
-              <div className="min-w-0 flex-1">
-                <Nombre titre="Seed" vide="au hasard" valeur={seed} changer={setSeed} />
-              </div>
-              <button type="button" className="bouton-discret px-3" title="Autre seed" aria-label="Autre seed" onClick={() => setSeed(graine())}>
-                <Dices className="size-5" aria-hidden />
-              </button>
-            </div>
-            <Nombre titre="Steps de la bouche" vide="20" valeur={etapesBouche} changer={setEtapesBouche} />
-            <Nombre titre="Guidance de la bouche" vide="1.5" valeur={guidageBouche} changer={setGuidageBouche} />
-          </div>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ligne pt-3">
-        <span className="mr-auto text-xs text-sourdine">
-          {(photo || suite) && manque ? manque : sequences.length > 1 ? `${sequences.length} séquences qui s'enchaînent.` : ""}
-        </span>
-        <button type="button" className="bouton" disabled={!pret} onClick={creer}>
-          {etape ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-          {etape ?? "Créer la vidéo"}
-        </button>
-      </div>
-      {erreur ? <p className="message-erreur">{erreur}</p> : null}
     </div>
   );
 }
 
-function Choix({ titre, valeur, changer, options, inactif }: { inactif?: boolean; titre: string; valeur: string; changer: (v: string) => void; options: (readonly [string, string])[] }) {
-  return (
-    <label>
-      <span className="etiquette">{titre}</span>
-      <select className="champ" disabled={inactif} value={valeur} onChange={(e) => changer(e.target.value)}>
+function Choix({ Icone, titre, sansTitre, valeur, changer, options, inactif }: { Icone?: LucideIcon; inactif?: boolean; titre: string; sansTitre?: boolean; valeur: string; changer: (v: string) => void; options: (readonly [string, string])[] }) {
+  const choix = (
+    <label className="block min-w-0">
+      {sansTitre ? null : <span className="block text-[15px] leading-tight font-semibold">{titre}</span>}
+      <select className="champ py-1! text-[15px]!" aria-label={titre} disabled={inactif} value={valeur} onChange={(e) => changer(e.target.value)}>
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}
@@ -275,13 +338,14 @@ function Choix({ titre, valeur, changer, options, inactif }: { inactif?: boolean
       </select>
     </label>
   );
+  return Icone ? <Reglage Icone={Icone}>{choix}</Reglage> : choix;
 }
 
 function Nombre({ titre, vide, valeur, changer }: { titre: string; vide: string; valeur: string; changer: (v: string) => void }) {
   return (
     <label className="block">
-      <span className="etiquette">{titre}</span>
-      <input className="champ" inputMode="decimal" placeholder={vide} value={valeur} onChange={(e) => changer(e.target.value.replace(",", ".").replace(/[^0-9.]/g, ""))} />
+      <span className="block text-[13px] font-semibold">{titre}</span>
+      <input className="champ py-1! text-[15px]!" inputMode="decimal" placeholder={vide} value={valeur} onChange={(e) => changer(e.target.value.replace(",", ".").replace(/[^0-9.]/g, ""))} />
     </label>
   );
 }

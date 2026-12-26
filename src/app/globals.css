@@ -23,25 +23,30 @@
   --succes-doux: #ecfdf5;
   --alerte: #dc2626;
   --alerte-doux: #fef2f2;
+  --panneau: linear-gradient(165deg, #ffffff, #faf8ff);
+  --lueur: 0 6px 24px rgb(106 43 232 / 0.12);
+  --or: #ffd60a;
   --ombre: 0 1px 2px rgb(16 14 51 / 0.05), 0 4px 16px rgb(54 53 225 / 0.07);
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --encre: #f1f0f7;
-  --sourdine: #aeabdb;
-  --ligne: #2b2870;
-  --fond: #070629;
-  --surface: #0e0c3d;
-  --surface-2: #1a1758;
-  --accent: #7c3bf5;
-  --accent-lisible: #b79bff;
-  --accent-doux: #2c1a80;
-  --succes: #22c55e;
-  --succes-doux: #062a19;
-  --alerte: #f87171;
-  --alerte-doux: #3b0d1d;
-  --ombre: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 40px rgb(5 3 45 / 0.6);
+  --encre: #ffffff;
+  --sourdine: #c4bdf2;
+  --ligne: #43299f;
+  --fond: #06031f;
+  --surface: #0e0838;
+  --surface-2: #1d1159;
+  --accent: #8f2cf6;
+  --accent-lisible: #c79bff;
+  --accent-doux: #35178a;
+  --succes: #22e05a;
+  --succes-doux: #04302f;
+  --alerte: #ff7d8b;
+  --alerte-doux: #3b0d2d;
+  --panneau: linear-gradient(165deg, #150b4b, #0a0530 55%, #0c0638);
+  --lueur: 0 0 22px rgb(150 60 255 / 0.3), inset 0 0 26px rgb(110 50 255 / 0.12);
+  --ombre: 0 0 20px rgb(130 50 255 / 0.25);
   color-scheme: dark;
 }
 
@@ -59,16 +64,14 @@
   --color-succes-doux: var(--succes-doux);
   --color-alerte: var(--alerte);
   --color-alerte-doux: var(--alerte-doux);
-  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --color-or: var(--or);
+  --font-sans: "Noto Sans", "Segoe UI", system-ui, sans-serif;
+  --font-titre: "Montserrat", "Noto Sans", "Segoe UI", system-ui, sans-serif;
 }
 
 /* Barres de défilement aux couleurs du studio */
 html {
   scrollbar-color: color-mix(in srgb, var(--accent) 55%, var(--ligne)) transparent;
-}
-
-aside {
-  scrollbar-width: thin;
 }
 
 body {
@@ -82,15 +85,33 @@ body {
 }
 
 .champ {
-  @apply w-full rounded-lg border border-ligne bg-surface px-3 py-2 text-base text-encre outline-none transition placeholder:text-sourdine/70 focus:border-accent focus:ring-2 focus:ring-accent/25;
+  @apply w-full rounded-lg border border-ligne bg-surface px-3 py-2 text-base text-encre outline-none transition placeholder:text-sourdine/80 focus:border-accent focus:ring-2 focus:ring-accent/40;
+}
+[data-theme="dark"] .champ {
+  border-color: #6d4bd8;
+  background-color: rgb(8 4 38 / 0.85);
 }
 
+/* Boutons lumineux : violet -> magenta ; « Créer » part de l'orange */
 .bouton {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 font-semibold text-accent-texte shadow-sm transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 font-semibold text-white transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60;
+  border: 1.5px solid rgb(214 130 255 / 0.75);
+  background-image: linear-gradient(100deg, #6a1fe0, #a51fe8 60%, #c42be6);
+  box-shadow: 0 0 16px rgb(170 50 255 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+.bouton-creer {
+  @apply inline-flex items-center justify-center gap-3 rounded-2xl px-6 py-3 text-xl font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60;
+  border: 1.5px solid #ffb46b;
+  background-image: linear-gradient(95deg, #ff9a1f, #f2567a 32%, #a42bea 68%, #5a2be8);
+  box-shadow: 0 0 24px rgb(240 80 200 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.35);
 }
 
 .bouton-discret {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-ligne bg-surface px-4 py-2 font-semibold text-encre transition hover:bg-surface-2 disabled:cursor-wait disabled:opacity-60;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-ligne bg-surface px-4 py-2 font-semibold text-encre transition hover:bg-surface-2 disabled:cursor-wait disabled:opacity-60;
+}
+[data-theme="dark"] .bouton-discret {
+  border-color: #5a3ac8;
+  background-color: rgb(24 13 78 / 0.8);
 }
 
 .bouton-danger {
@@ -103,24 +124,33 @@ body {
 }
 
 .carte {
-  @apply rounded-2xl border border-ligne bg-surface p-5;
-  box-shadow: var(--ombre);
+  @apply rounded-2xl p-5;
 }
 
-.etiquette {
-  @apply mb-1 block text-sm font-semibold;
+/* Panneau au bord lumineux (bleu -> violet -> magenta) */
+.carte,
+.panneau {
+  border: 1.5px solid transparent;
+  border-radius: 1rem;
+  background:
+    var(--panneau) padding-box,
+    linear-gradient(135deg, #5f7bff, #7d3cf5 35%, #c645f2 75%, #7a4bff) border-box;
+  box-shadow: var(--lueur);
 }
 
-.pastille {
-  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
+.titre {
+  @apply font-titre font-extrabold;
 }
 
-.message-ok {
-  @apply rounded-lg bg-succes-doux px-4 py-2 text-sm text-succes;
+/* Bandeau du haut des pages : clap, bobine et pellicule du studio, toujours sur fond nuit */
+.entete {
+  background: #08042a linear-gradient(90deg, #08042a 30%, rgb(8 4 42 / 0.55));
+  color: var(--encre);
 }
-
-.message-erreur {
-  @apply rounded-lg bg-alerte-doux px-4 py-2 text-sm text-alerte;
+@media (width >= 80rem) {
+  .entete {
+    background: linear-gradient(90deg, #0b0536 calc(100% - 795px), rgb(11 5 54 / 0) calc(100% - 600px)), url("/images/banniere-neon.webp") right top / auto 131px no-repeat #0b0536;
+  }
 }
 
 /* Violet éclairci sur fond sombre, pour rester lisible en petit texte */
@@ -138,7 +168,7 @@ body {
 
 /* Dégradé du logo : boutons principaux, puce choisie, menu actif */
 .degrade {
-  background-image: linear-gradient(90deg, var(--logo-bleu), var(--logo-violet) 55%, var(--logo-magenta));
+  background-image: linear-gradient(95deg, #5d1fe0, #9a22ea 55%, #c62be8);
   color: #fff;
 }
 
@@ -156,4 +186,64 @@ body {
 .pilule select option {
   background: var(--surface);
   color: var(--encre);
+}
+
+/* Titres des cadres : même écriture que le bandeau */
+main h2 {
+  font-family: var(--font-titre);
+  font-weight: 800;
+}
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"] {
+  accent-color: #a733f0;
+}
+
+/* Menu de gauche */
+.menu {
+  scrollbar-width: none;
+  background: linear-gradient(180deg, #050a33, #03021f 45%, #14063f 85%, #2a0a4f);
+  border-right: 1.5px solid #7d3cf5;
+  box-shadow: 0 0 22px rgb(130 50 255 / 0.4);
+}
+@media (width < 48rem) {
+  .menu {
+    border-right: 0;
+    border-bottom: 1.5px solid #7d3cf5;
+  }
+}
+
+/* Fond de l'aperçu, avec ses deux traits de lumière */
+.scene {
+  background:
+    radial-gradient(60% 90% at -28% 45%, transparent 94%, rgb(255 122 47 / 0.75) 97%, transparent 100%),
+    radial-gradient(60% 90% at 128% 45%, transparent 94%, rgb(255 122 47 / 0.75) 97%, transparent 100%),
+    radial-gradient(80% 90% at 50% 40%, #1b1147, #07031f);
+}
+
+@layer components {
+  /* Carré d'icône devant un réglage */
+  .tuile {
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-white;
+    border: 1px solid rgb(190 120 255 / 0.55);
+    background-image: linear-gradient(145deg, #7b2bea, #3d14a0);
+    box-shadow: 0 0 10px rgb(140 60 255 / 0.4);
+  }
+  .tuile-chaude {
+    border-color: #ffb27a;
+    background-image: linear-gradient(145deg, #ff8a2b, #c2329a 70%, #5b23c9);
+  }
+
+  /* Onglets du bandeau */
+  .onglet {
+    @apply inline-flex shrink-0 -skew-x-12 items-center gap-2.5 rounded-xl border-[1.5px] border-[#7d5be0] bg-[#120a45]/80 px-6 py-1.5 text-base font-semibold whitespace-nowrap text-white transition hover:brightness-125;
+  }
+  .onglet > * {
+    transform: skewX(12deg);
+  }
+  .onglet-actif {
+    border-color: #ffb46b;
+    background-image: linear-gradient(95deg, #ff9a1f, #f2567a 45%, #8f2cf6);
+    box-shadow: 0 0 20px rgb(240 90 180 / 0.5);
+  }
 }
