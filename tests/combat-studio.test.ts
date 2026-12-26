@@ -20,7 +20,7 @@ refuse({ demande, reference: "p1/mouvements/a.mp4" }, /image de départ ou un pe
 refuse({ demande, transformer: true, reference: "p1/mouvements/a.mp4" }, /vidéo à transformer/);
 // Valeurs par défaut, et hors des limites
 const d = ok({ demande, fps: 7, vitesse: 9, duree: "", categorie: "toString", effets: ["pluie", "pluie", "x"], intensite: 8 });
-assert.deepEqual([d.fps, d.vitesse, d.duree, d.categorie, d.effets, d.intensite, d.resolution], [30, 2, 5, "realiste", ["pluie"], 2, "1080p"]);
+assert.deepEqual([d.fps, d.vitesse, d.duree, d.categorie, d.effets, d.intensite, d.resolution], [30, 2, 5, "realiste", ["pluie"], 3, "1080p"]);
 assert.equal(ok({ demande, seed: "0" }).seed, 0);
 // Moteur automatique et enchaînement
 const m = (p: object) => C.planifierCombat(ok({ intensite: 1, ...p })).map((x) => x.moteur);
@@ -66,8 +66,29 @@ assert.equal(new Set(niveaux).size, 4);
 assert.ok(niveaux.every((x) => !/slow|static|real speed/i.test(x)));
 const rythmes = (m: C.MoteurCombat) => ([1, 2, 3, 4] as const).map((i) => C.rythmeCombat(m, i, "He runs"));
 for (const x of ["i2v", "t2v", "vace", "animate"] as const) assert.ok(rythmes(x).every((r, k, l) => !k || r > l[k - 1]), x);
-assert.equal(C.rythmeCombat("i2v", 4, "He jumps in slow motion"), 1);
+assert.deepEqual([2, 3, 4].map((i) => C.rythmeCombat("i2v", i as C.Intensite, "He jumps in slow motion")), [1, 1.5, 2]); // « Intense » choisi passe avant le texte
+// Chaque effet coché arrive au moteur, une seule fois ; ce qui est à éviter arrive à l'IA texte
+for (const e of Object.keys(C.EFFETS) as C.Effet[]) {
+  const x = ok({ demande, effets: [e] });
+  assert.ok(C.promptCombat(x, { camera: "auto" }, "He runs.").toLowerCase().includes(C.EFFETS[e].texte.toLowerCase()), e);
+  assert.equal(C.effetsOublies(x, C.EFFETS[e].texte), "", e);
+}
+assert.match(C.demandeCombat(ok({ demande, negatif: "hats" }), C.planifierCombat(ok({ demande }))), /Must not be seen: hats/);
+for (const c of Object.keys(C.CAMERAS) as C.Camera[]) assert.ok(C.promptCombat(ok({ demande }), { camera: c }, "He runs.").includes(C.CAMERAS[c].texte), c);
+for (const c of Object.keys(C.CATEGORIES) as C.Categorie[]) assert.ok(C.promptCombat(ok({ demande, categorie: c }), { camera: "auto" }, "He runs.").includes(C.CATEGORIES[c].style), c);
 assert.equal(rythmes("vace")[1], 1);
+// « NO SLOW MOTION » n'est pas un ralenti demandé (vidéo de l'utilisateur du 26/12/2026 : l'accélération était coupée)
+for (const x of ["REAL-TIME ACTION, FULL-SPEED MOVEMENTS, NO SLOW MOTION, NO PAUSES", "never in slow motion", "without any slow-motion", "Don't use slow motion", "sans ralenti", "pas au ralenti", "tsy misy ralenti", "Aza atao miadana"]) {
+  assert.equal(C.ralentiVoulu(x), false, x);
+  assert.equal(C.rythmeCombat("i2v", 4, x), 2, x);
+  assert.ok(!/slow|ralenti|miadana/i.test(C.sansRalentiRefuse(x)), x);
+}
+for (const x of ["He jumps in slow motion", "No cuts, slow motion at the end", "not fast but in slow motion", "au ralenti", "mitsambikina miadana izy"]) assert.equal(C.ralentiVoulu(x), true, x);
+assert.equal(C.sansRalentiRefuse("He runs, he falls."), "He runs, he falls.");
+assert.equal(C.sansRalentiRefuse("Fast fight, no slow motion, no pauses."), "Fast fight, no pauses.");
+// Intensité automatique : celle que la demande décrit ; un choix de l'utilisateur passe avant
+for (const [x, n] of [["extremely intense, fast-paced fight, NO SLOW MOTION", 4], ["ady Kung Fu mahery vaika", 4], ["combat très rapide", 4], ["Two men fight", 3], ["He walks to the door", 2], ["explosive kick in slow motion", 2]] as const) assert.equal(ok({ demande: x, intensite: "auto" }).intensite, n, x);
+assert.equal(ok({ demande: "extremely fast fight", intensite: "1" }).intensite, 1);
 assert.deepEqual(([1, 2, 3, 4] as const).map((i) => C.vitesseLtxCombat(1.5, i, "x")), [1.05, 1.3, 1.5, 1.8]);
 assert.equal(C.lireReglagesCombat({ demande, intensite: "4" }, "p").constructor, Object);
 assert.equal(ok({ demande, intensite: "4" }).intensite, 4);

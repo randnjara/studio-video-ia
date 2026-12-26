@@ -55,7 +55,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const [categorie, setCategorie] = useState<Categorie>("realiste");
   const [effets, setEffets] = useState<Effet[]>([]);
   const [camera, setCamera] = useState<Camera>("auto");
-  const [intensite, setIntensite] = useState("2");
+  const [intensite, setIntensite] = useState("auto");
   const [photo, setPhoto] = useState<File | null>(null);
   const [personnages, setPersonnages] = useState<string[]>([]);
   const [video, setVideo] = useState<File | null>(null);
@@ -226,11 +226,11 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Choix titre="Catégorie" valeur={categorie} changer={(v) => setCategorie(v as Categorie)} options={entrees(CATEGORIES)} />
         <Choix titre="Caméra" valeur={camera} changer={(v) => setCamera(v as Camera)} options={entrees(CAMERAS)} />
-        <Choix titre="Intensité" valeur={intensite} changer={setIntensite} options={Object.entries(INTENSITES).map(([id, x]) => [id, x.nom] as const)} />
+        <Choix titre="Intensité" valeur={intensite} changer={setIntensite} options={[["auto", "Automatique"] as const, ...Object.entries(INTENSITES).map(([id, x]) => [id, x.nom] as const)]} />
         <Choix titre="Vitesse" inactif={sequences.length > 0} valeur={vitesse} changer={setVitesse} options={VITESSES_CHOIX} />
       </div>
       <p className="-mt-1 text-xs text-sourdine">
-        Intensité : {INTENSITES[Number(intensite) as keyof typeof INTENSITES].aide.toLowerCase()}, à durée égale. Vitesse : « Normale » joue les gestes à leur vitesse réelle, un ralenti allonge la vidéo, « Accélérée » met plus d&apos;action dans la même durée.
+        Intensité : {INTENSITES[Number(intensite) as keyof typeof INTENSITES]?.aide.toLowerCase() ?? "choisie d'après votre texte (« very fast », « explosive »… donnent des gestes rapides et puissants)"}, à durée égale. Vitesse : « Normale » joue les gestes à leur vitesse réelle, un ralenti allonge la vidéo, « Accélérée » met plus d&apos;action dans la même durée.
       </p>
       <fieldset>
         <legend className="etiquette">Effets</legend>
@@ -322,6 +322,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
             <label className="col-span-2">
               <span className="etiquette">À éviter (Negative Prompt)</span>
               <textarea rows={2} className="champ resize-y text-sm" placeholder={NEGATIF_COMBAT} value={negatif} onChange={(e) => setNegatif(e.target.value)} />
+              <span className="text-xs text-sourdine">En calcul rapide, le moteur ne lit pas ce texte : le studio en tient compte en écrivant l&apos;action. « Mouvement fort » le lui envoie aussi (Wan T2V, I2V et VACE).</span>
             </label>
           </div>
         ) : null}
