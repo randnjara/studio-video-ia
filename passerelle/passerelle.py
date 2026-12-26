@@ -1541,6 +1541,26 @@ def action_etat():
     return {"modeles": modeles, "ram": action_modeles.memoire(), "disque": action_modeles.disque()}
 
 
+def _sans_liens(x):
+    """Sans les adresses signées : elles donnent accès aux fichiers."""
+    if isinstance(x, dict):
+        return {k: _sans_liens(v) for k, v in x.items() if not k.startswith("_")}
+    if isinstance(x, list):
+        return [_sans_liens(v) for v in x]
+    return "(fichier du studio)" if isinstance(x, str) and re.match(r"https?://", x) else x
+
+
+# Diagnostic : ce qu'un travail a réellement reçu (malgache déjà compris) et ce que le moteur a répondu
+@app.get("/diagnostic/{id_}", dependencies=[Depends(autorise)])
+def diagnostic(id_: str):
+    with closing(connexion()) as c:
+        t = c.execute("SELECT * FROM travaux WHERE id=?", (id_,)).fetchone()
+    if not t:
+        raise HTTPException(404, "Travail introuvable")
+    return {"id": id_, "serveur": t["serveur"], "statut": t["statut"], "recu": _sans_liens(json.loads(t["entree"])), "rendu": _sans_liens(json.loads(t["sortie"])) if t["sortie"] else None,
+            "calcul_s": round((t["fin_ms"] - t["debut_ms"]) / 1000, 1) if t["fin_ms"] and t["debut_ms"] else None}
+
+
 @app.post("/action/{ordre}", dependencies=[Depends(autorise)])
 async def action_ordre(ordre: str, requete: Request):
     import asyncio

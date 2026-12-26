@@ -403,7 +403,12 @@ def generer(entree):
             envoi = requests.put(entree["upload_url"], data=f, headers={"Content-Type": "video/mp4", "x-upsert": "true"}, timeout=300)
         if not envoi.ok:
             return {"error": f"Envoi de la vidéo refusé ({envoi.status_code}) : {envoi.text[:200]}"}
-        resultat = {"video_path": entree["video_path"], "secondes": round(time.time() - debut, 1), "taille": f"{largeur}x{hauteur}"}
+        with av.open(sortie) as lue:
+            faites = lue.streams.video[0].frames
+        resultat = {"video_path": entree["video_path"], "secondes": round(time.time() - debut, 1), "taille": f"{largeur}x{hauteur}",
+                    # Réglages réellement donnés au moteur, pour le diagnostic du studio
+                    "fiche": {"moteur": "LTX-2.3 distillé", "largeur": largeur, "hauteur": hauteur, "images": n, "ips_natif": IMAGES_PAR_SECONDE, "rythme": vitesse, "images_sortie": faites,
+                              "ips_sortie": round(IMAGES_PAR_SECONDE * vitesse, 2), "duree": round(faites / IMAGES_PAR_SECONDE / vitesse, 2), "negatif_lu": False, "essais": essai + 1}}
         if entree.get("last_frame_upload_url") and entree.get("last_frame_path"):
             image = derniere_image(sortie)
             if image is not None:

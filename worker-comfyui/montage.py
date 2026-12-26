@@ -201,7 +201,10 @@ def monter(clips, sortie, dossier, ips=30, format_=None, cote=1080, bruitage=Tru
         ffmpeg("-i", muette, *entrees, "-filter_complex", ";".join(filtres) + f";{noms}amix=inputs={len(filtres)}:normalize=0:duration=longest,alimiter=limit=0.95,apad[a]", "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", d, "-movflags", "+faststart", sortie)
     else:
         ffmpeg("-i", muette, "-c", "copy", "-movflags", "+faststart", sortie)
-    return {"images": total, "duree": round(total / ips, 2), "taille": f"{fl}x{fh}", "fps": ips, "coups": coups}
+    # Une place à virgule est une image calculée entre deux autres : elle rend le film plus fluide, jamais plus rapide
+    fiche = [{"images": n, "ips": round(fps, 2), "vitesse": c.get("vitesse") or 1, "images_montees": len(q), "images_interpolees": sum(1 for x in q if 0.02 < x % 1 < 0.98), "duree": round(len(q) / ips, 2)}
+             for c, (n, fps, _, _), q in zip(clips, infos, plans)]
+    return {"images": total, "duree": round(total / ips, 2), "taille": f"{fl}x{fh}", "fps": ips, "coups": coups, "sequences": fiche}
 
 
 if __name__ == "__main__":

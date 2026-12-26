@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   CADENCES_COMBAT, CAMERAS, CATEGORIES, type Camera, type Categorie, type ChoixMoteur, EFFETS, type Effet, MOTEURS_COMBAT, NEGATIF_COMBAT, PREFIXE_COMBAT,
-  RESOLUTIONS_COMBAT, VITESSES, dureeFinale, lireReglagesCombat, planifierCombat,
+  INTENSITES, RESOLUTIONS_COMBAT, VITESSES, dureeFinale, lireReglagesCombat, planifierCombat,
 } from "@/lib/combat-types";
 import { envoyerVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
@@ -226,9 +226,12 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Choix titre="Catégorie" valeur={categorie} changer={(v) => setCategorie(v as Categorie)} options={entrees(CATEGORIES)} />
         <Choix titre="Caméra" valeur={camera} changer={(v) => setCamera(v as Camera)} options={entrees(CAMERAS)} />
-        <Choix titre="Intensité" valeur={intensite} changer={setIntensite} options={[["1", "Légère"], ["2", "Énergique"], ["3", "Intense et rapide"]]} />
+        <Choix titre="Intensité" valeur={intensite} changer={setIntensite} options={Object.entries(INTENSITES).map(([id, x]) => [id, x.nom] as const)} />
         <Choix titre="Vitesse" inactif={sequences.length > 0} valeur={vitesse} changer={setVitesse} options={VITESSES_CHOIX} />
       </div>
+      <p className="-mt-1 text-xs text-sourdine">
+        Intensité : {INTENSITES[Number(intensite) as keyof typeof INTENSITES].aide.toLowerCase()}, à durée égale. Vitesse : « Normale » joue les gestes à leur vitesse réelle, un ralenti allonge la vidéo, « Accélérée » met plus d&apos;action dans la même durée.
+      </p>
       <fieldset>
         <legend className="etiquette">Effets</legend>
         <div className="flex flex-wrap gap-2">
