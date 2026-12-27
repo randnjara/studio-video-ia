@@ -120,7 +120,7 @@ function Groupe({ e, actif }: { e: Entree; actif: (href: string) => boolean }) {
       {ouvert && (
         <div className="flex flex-col py-1 pl-11">
           {e.sous!.map((s) => (
-            <Link
+            <Link prefetch={false}
               key={s.href}
               href={s.href}
               className={`flex items-center gap-3 rounded-lg px-2 py-1.5 text-[15px] transition md:py-0.5 md:text-sm ${actif(s.href) ? "font-semibold text-encre" : "text-encre/80 hover:text-encre"}`}
@@ -135,6 +135,8 @@ function Groupe({ e, actif }: { e: Entree; actif: (href: string) => boolean }) {
   );
 }
 
+// prefetch={false} : sinon chaque affichage demande aussi les pages du menu à Cloudflare, dont le calcul gratuit est
+// limité (erreurs 503 / 1102). La page est demandée au clic.
 export function Navigation({ equipe }: { equipe: boolean }) {
   const actif = useActif();
   const liste = sections(equipe);
@@ -142,7 +144,7 @@ export function Navigation({ equipe }: { equipe: boolean }) {
     <>
       {/* Ordinateur : sections et groupes */}
       <nav className="hidden flex-col gap-1 md:flex">
-        <Link href="/rapide#creation" className="degrade mx-1 mb-1 flex items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#e58bff] px-4 py-1.5 text-lg font-bold shadow-[0_0_20px_rgb(190_60_255/0.6)]">
+        <Link prefetch={false} href="/rapide#creation" className="degrade mx-1 mb-1 flex items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#e58bff] px-4 py-1.5 text-lg font-bold shadow-[0_0_20px_rgb(190_60_255/0.6)]">
           <Plus aria-hidden className="size-5" /> Nouvelle vidéo
         </Link>
         {liste.map((s, i) => (
@@ -152,7 +154,7 @@ export function Navigation({ equipe }: { equipe: boolean }) {
               e.sous ? (
                 <Groupe key={e.libelle} e={e} actif={actif} />
               ) : (
-                <Link key={e.href} href={e.href} className={`${LIGNE} ${actif(e.href) ? ACTIF : REPOS}`}>
+                <Link prefetch={false} key={e.href} href={e.href} className={`${LIGNE} ${actif(e.href) ? ACTIF : REPOS}`}>
                   <e.Icone aria-hidden className="size-5 shrink-0" />
                   {e.libelle}
                 </Link>
@@ -163,11 +165,11 @@ export function Navigation({ equipe }: { equipe: boolean }) {
       </nav>
       {/* Téléphone : une seule ligne qui défile */}
       <nav className="flex gap-1 overflow-x-auto md:hidden">
-        <Link href="/rapide#creation" className={`${LIGNE} degrade`}>
+        <Link prefetch={false} href="/rapide#creation" className={`${LIGNE} degrade`}>
           <Plus aria-hidden className="size-5" /> Nouveau
         </Link>
         {liste.flatMap((s) => s.entrees.flatMap((e) => (e.sous ? e.sous.map((x) => ({ ...x, Icone: e.Icone })) : [e]))).map((e) => (
-          <Link key={e.href + e.libelle} href={e.href} className={`${LIGNE} ${actif(e.href) ? ACTIF : REPOS}`}>
+          <Link prefetch={false} key={e.href + e.libelle} href={e.href} className={`${LIGNE} ${actif(e.href) ? ACTIF : REPOS}`}>
             <e.Icone aria-hidden className="size-5 shrink-0" />
             {e.libelle}
           </Link>
@@ -181,7 +183,7 @@ export function Navigation({ equipe }: { equipe: boolean }) {
 export function BarreHaut({ initiale, nom, role, children }: { initiale: string; nom: string; role: string; children?: React.ReactNode }) {
   return (
     <div data-theme="dark" className="absolute top-1.5 right-4 z-10 hidden items-center gap-1 text-encre md:flex">
-      <Link href="/compte" className="flex items-center gap-3 rounded-full bg-[#0b0536]/70 py-0.5 pr-0.5 pl-3 text-[15px] font-semibold hover:bg-surface-2" title={`Préférences · ${nom}`}>
+      <Link prefetch={false} href="/compte" className="flex items-center gap-3 rounded-full bg-[#0b0536]/70 py-0.5 pr-0.5 pl-3 text-[15px] font-semibold hover:bg-surface-2" title={`Préférences · ${nom}`}>
         {role}
         <span className="flex size-9 items-center justify-center rounded-full border border-[#d79bff] bg-linear-to-br from-[#c62be8] to-[#5d1fe0] text-base font-bold shadow-[0_0_14px_rgb(190_60_255/0.7)]">{initiale}</span>
       </Link>

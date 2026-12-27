@@ -774,7 +774,7 @@ export function RailOutils({ actif, choisir }: { actif: Outil; choisir?: (o: Out
             {contenu(titre, Icone)}
           </button>
         ) : (
-          <Link key={id} href={id === "video" ? "/rapide#creation" : `/rapide?outil=${id}#creation`} aria-label={titre} className={classe(id === actif)}>
+          <Link prefetch={false} key={id} href={id === "video" ? "/rapide#creation" : `/rapide?outil=${id}#creation`} aria-label={titre} className={classe(id === actif)}>
             {contenu(titre, Icone)}
           </Link>
         ),
