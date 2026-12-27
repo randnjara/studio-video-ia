@@ -21,8 +21,12 @@ export const estAnimation = (job: string | null | undefined): job is string => j
 export const COMBAT = "combat";
 export const estCombatStudio = (job: string | null | undefined): job is string => job === COMBAT;
 
+// Menu « Clip musical » : suivi dans takes.controle.clip (voir clip-musical.ts)
+export const CLIP = "clip-musical";
+export const estClipMusical = (job: string | null | undefined): job is string => job === CLIP;
+
 // Un vrai numéro de travail serveur (ni vide, ni marque d'envoi, ni vidéo en plusieurs travaux)
-export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job) && !estAnimation(job) && !estCombatStudio(job);
+export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job) && !estAnimation(job) && !estCombatStudio(job) && !estClipMusical(job);
 
 // Temps écoulé depuis la prise pour l'envoi ; « secours » pour l'ancienne marque sans heure
 export function depuisEnvoi(job: string, secours: number, maintenant = Date.now()) {

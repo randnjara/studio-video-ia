@@ -285,6 +285,9 @@ def generer(entree):
             photo, zoom = cadrer_paroles(photo)
         fichier_voix = telecharger(entree["audio_url"], os.path.join(dossier, "voix.wav"))
         voix, _ = librosa.load(fichier_voix, sr=16000, mono=True)
+        if entree.get("audio_debut") is not None:  # menu « Clip musical » : seulement le passage chanté dans ce plan
+            passage = int(float(entree["audio_debut"]) * 16000)
+            voix = voix[passage : passage + int(float(entree["duration"]) * 16000)]
         duree_voix = len(voix) / 16000
         duree = max(duree_voix, float(entree.get("duration") or entree.get("duree") or 0))
         nombre = nombre_images(duree)
@@ -413,6 +416,10 @@ def handler(job):
             signaler("demarrage", None, CARTE, forcer=True)
             return {"error": CARTE}
         entree = job["input"]
+        if entree.get("mode") in ("chanson-analyse", "chanson-monter"):
+            from chanson import traiter
+
+            return traiter(entree)
         if entree.get("mode", "lipsync") != "lipsync":
             return {"error": f"Métier inconnu : {entree.get('mode')}"}
         return generer(entree)

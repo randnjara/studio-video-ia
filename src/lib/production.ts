@@ -2,8 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIEN_TRAVAIL_S, aRenvoyer, pcInjoignable } from "@/lib/reprise";
 import { promptLtx } from "@/lib/prompt-ltx";
 import { arreterAnimation, avancementAnimation, avancerAnimation } from "@/lib/animation-voix";
+import { arreterClip, avancementClip, avancerClip } from "@/lib/clip-musical";
 import { arreterCombat, avancementCombat, avancerCombat } from "@/lib/combat-studio";
-import { ENVOI, OBJETS, depuisEnvoi, estAnimation, estCombatStudio, estEnvoi, estObjets, estTravail, marqueEnvoi } from "@/lib/envoi";
+import { ENVOI, OBJETS, depuisEnvoi, estAnimation, estClipMusical, estCombatStudio, estEnvoi, estObjets, estTravail, marqueEnvoi } from "@/lib/envoi";
 import { avecMouvement } from "@/lib/categories";
 import { journaliser } from "@/lib/journal";
 import { type EtatFile, attente, lireEtatFile } from "@/lib/file-attente";
@@ -1017,6 +1018,26 @@ async function suivreCombat(supabase: SupabaseClient, projectId: string, essai: 
   return 1;
 }
 
+// Menu « Clip musical » : un pas de plus (chanson, textes, images, plans, montage). Renvoie 1 quand la vidéo est rangée ou en échec.
+async function suivreClip(supabase: SupabaseClient, projectId: string, essai: EssaiEnCours, avancements?: Record<string, { pct: number | null; etape: string | null; enFile: boolean }>) {
+  const { data } = await supabase.from("takes").select("controle").eq("id", essai.id).maybeSingle();
+  if (!data) return 0;
+  const chemin = `${projectId}/essais/${essai.id}.mp4`;
+  try {
+    if ((await avancerClip(supabase, projectId, { takeId: essai.id, controle: data.controle, video: chemin })) === "attendre") {
+      if (avancements) avancements[essai.id] = avancementClip(data.controle);
+      return 0;
+    }
+  } catch (x) {
+    await arreterClip(data.controle);
+    await echecEssai(supabase, essai, x instanceof Error ? x.message : String(x));
+    return 1;
+  }
+  await supabase.from("takes").update({ status: "terminee", video_path: chemin, finished_at: new Date().toISOString() }).eq("id", essai.id).eq("status", "en_cours");
+  await supabase.from("scenes").update({ status: "a_valider" }).eq("id", essai.scene_id);
+  return 1;
+}
+
 // Envoie les essais en attente, demande à RunPod où en sont les autres et range les vidéos terminées.
 // « envoyer » est faux pendant l'affichage de la page (déjà beaucoup d'appels) : l'envoi se fait par l'actualisation.
 // En pause (ou serveur arrêté), rien ne part et les vidéos pas encore commencées reviennent dans la file.
@@ -1067,6 +1088,8 @@ export async function suivreEssais(
   for (const e of essais.filter((e) => estAnimation(e.runpod_job_id) && !bloque(e)).slice(0, 2)) finis += await suivreAnimation(supabase, projectId, e, avancements).catch(() => 0);
 
   for (const e of essais.filter((e) => estCombatStudio(e.runpod_job_id) && !bloque(e)).slice(0, 2)) finis += await suivreCombat(supabase, projectId, e, avancements).catch(() => 0);
+
+  for (const e of essais.filter((e) => estClipMusical(e.runpod_job_id) && !bloque(e)).slice(0, 2)) finis += await suivreClip(supabase, projectId, e, avancements).catch(() => 0);
 
   // Remet un essai dans notre file (sans numéro RunPod), s'il n'a pas changé entre-temps
   const remettreEnFile = (essai: EssaiEnCours) =>
@@ -1191,7 +1214,7 @@ export async function arreterEssais(supabase: SupabaseClient, projectId: string,
     )
     .eq("status", "en_cours");
 
-  await Promise.all(arretes.flatMap((e) => [arreterObjets(e.controle), arreterAnimation(e.controle), arreterCombat(e.controle)]));
+  await Promise.all(arretes.flatMap((e) => [arreterObjets(e.controle), arreterAnimation(e.controle), arreterCombat(e.controle), arreterClip(e.controle)]));
 
   // Les plans reviennent « à valider » s'ils ont déjà une vidéo réussie, sinon « brouillon »
   const encore = new Set(essais.filter((e) => restants.includes(e.id)).map((e) => e.scene_id));
