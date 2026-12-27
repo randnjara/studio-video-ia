@@ -50,7 +50,7 @@ function MenuVideo({ video }: { video: VideoRecente }) {
       </button>
       {ouvert && (
         <div className="absolute right-0 bottom-9 z-20 w-48 rounded-xl border border-ligne bg-surface p-1.5 shadow-xl">
-          <Link href={`/projets/${video.projetId}/clips`} className={ligne}>
+          <Link prefetch={false} href={`/projets/${video.projetId}/clips`} className={ligne}>
             <FolderOpen className="size-4" /> Ouvrir le projet
           </Link>
           <a href={lienTelechargement(video.url, video.titre)} download className={ligne}>
@@ -59,7 +59,7 @@ function MenuVideo({ video }: { video: VideoRecente }) {
           <button type="button" onClick={partager} className={ligne}>
             <Share2 className="size-4" /> {copie ? "Lien copié ✓" : "Partager"}
           </button>
-          <Link href={`/projets/${video.projetId}/montage`} className={ligne}>
+          <Link prefetch={false} href={`/projets/${video.projetId}/montage`} className={ligne}>
             <Scissors className="size-4" /> Monter
           </Link>
         </div>
@@ -115,7 +115,7 @@ export function VideosRecentes({ videos }: { videos: VideoRecente[] }) {
         <h2 className="flex items-center gap-2 text-xl font-bold">
           <Film className="size-6 text-accent" aria-hidden /> Projets récents
         </h2>
-        <Link href="/projets" className="flex items-center gap-1 font-medium text-encre/85 hover:text-accent">
+        <Link prefetch={false} href="/projets" className="flex items-center gap-1 font-medium text-encre/85 hover:text-accent">
           Voir tout <ChevronRight className="size-4" />
         </Link>
       </div>

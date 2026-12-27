@@ -21,7 +21,7 @@ export default async function StudioLayout({ children }: { children: React.React
     <div className="min-h-screen md:flex">
       {/* Menu toujours sur fond nuit, comme le logo, même en thème clair */}
       <aside data-theme="dark" className="menu sticky top-0 z-20 flex flex-col gap-2 px-4 py-2 text-encre md:h-screen md:w-64 md:shrink-0 md:overflow-x-hidden md:overflow-y-auto md:px-2.5 md:pt-1 md:pb-0">
-        <Link href="/rapide" className="flex items-center gap-3 md:flex-col md:gap-0" title="Accueil du studio">
+        <Link prefetch={false} href="/rapide" className="flex items-center gap-3 md:flex-col md:gap-0" title="Accueil du studio">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/logo-neon.png" alt="" aria-hidden className="h-12 w-auto md:h-[74px]" />
           <span className="text-center leading-none">
