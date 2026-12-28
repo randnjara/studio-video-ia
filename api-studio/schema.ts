@@ -77,6 +77,7 @@ export const TYPES: Record<string, { menu: string; champs: Champs }> = {
     champs: {
       image: image("Image de départ"),
       image_fin: image("La vidéo se termine sur cette image"),
+      photo_entiere: vrai("Rien n'est coupé : les bords manquants sont remplis par un décor flou (oui si absent). non : la photo remplit le cadre"),
       images_cles: liste({ image: image("", REQUIS), t: nombre(0, 3600, "Seconde", REQUIS) }, "Images par lesquelles la vidéo passe"),
       actions: liste({ debut: nombre(0, 3600, "", REQUIS), fin: nombre(0, 3600, "", REQUIS), texte: texte(5000, "", REQUIS) }, "Ce que la personne fait, et quand"),
       video_gestes: video("Ses mouvements sont recopiés"),

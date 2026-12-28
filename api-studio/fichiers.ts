@@ -41,6 +41,22 @@ export async function envoyerImage(projet: string, f: Fichier) {
   return ranger(chemin, image, "image/jpeg");
 }
 
+// La photo reste entière dans le format de la vidéo : les bords manquants sont remplis par elle-même, en miroir et floue
+// (comme src/lib/photo-entiere.ts dans le navigateur)
+const RAPPORTS: Record<string, number> = { "9:16": 9 / 16, "16:9": 16 / 9, "1:1": 1 };
+export async function envoyerImageEntiere(projet: string, f: Fichier, format: string) {
+  const voulu = RAPPORTS[format];
+  const { width = 1, height = 1, orientation = 1 } = await sharp(f.chemin).metadata();
+  const rapport = orientation > 4 ? height / width : width / height;
+  if (!voulu || Math.min(rapport / voulu, voulu / rapport) > 0.98) return envoyerImage(projet, f);
+  const [L, H] = voulu > 1 ? [COTE_MAX, Math.round(COTE_MAX / voulu)] : [Math.round(COTE_MAX * voulu), COTE_MAX];
+  const { data, info } = await sharp(f.chemin).rotate().flatten({ background: "#000" }).resize(L, H, { fit: "inside" }).png().toBuffer({ resolveWithObject: true });
+  const [left, top] = [Math.floor((L - info.width) / 2), Math.floor((H - info.height) / 2)];
+  const fond = await sharp(data).extend({ left, right: L - info.width - left, top, bottom: H - info.height - top, extendWith: "mirror" }).png().toBuffer();
+  const image = await sharp(await sharp(fond).blur(32).png().toBuffer()).composite([{ input: data, left, top }]).jpeg({ quality: 95 }).toBuffer();
+  return ranger(nouveau(projet, "photos", "jpg"), image, "image/jpeg");
+}
+
 // Plusieurs photos : une seule planche sur fond blanc, une case par photo (le moteur d'images lit 3 photos au plus)
 export async function envoyerPlanche(projet: string, fichiers: Fichier[]) {
   if (fichiers.length < 2) return envoyerImage(projet, fichiers[0]);

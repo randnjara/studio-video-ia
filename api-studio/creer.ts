@@ -24,7 +24,7 @@ import { lancerLipsync } from "../src/app/(studio)/lipsync/actions";
 import { creerVoixDuTexte, enregistrerVoixImportee } from "../src/app/(studio)/projets/[id]/plans/voix-off-actions";
 import { creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "../src/app/(studio)/rapide/actions";
 import { demanderImagesPub, validerImagesPub } from "../src/app/(studio)/rapide/produit-actions";
-import { type Fichier, envoyerImage, envoyerPhotoSerree, envoyerPlanche, envoyerPremiereImage, envoyerSon, envoyerVideo, formatDe, lireSon } from "./fichiers";
+import { type Fichier, envoyerImage, envoyerImageEntiere, envoyerPhotoSerree, envoyerPlanche, envoyerPremiereImage, envoyerSon, envoyerVideo, formatDe, lireSon } from "./fichiers";
 import { type Autre, type Lu, Refus } from "./schema";
 import { requireProfile } from "./session";
 
@@ -232,7 +232,13 @@ async function animation(v: Animation, dire: Dire): Promise<Phase> {
   const format = v.format ?? (v.video ? "origine" : v.suite ? await formatDuProjet(v.suite.projet!) : await formatDe(v.image));
   const nom = v.video ? v.video.nom : v.texte || (v.actions as { texte: string }[] | undefined)?.[0]?.texte || "Images clés";
   const projet = await creerProjet(`${PREFIXE_ANIMATION}${mots(nom)}`, format, dire);
-  ou(await lancerAnimation(projet, { ...(await reglagesAnimation(v, poserDans(projet), format)), ...(v.suite ? { suite: v.suite.projet } : {}) }));
+  const poser = poserDans(projet);
+  // Rien n'est coupé : la photo reste entière dans le format, comme dans le menu
+  if (v.photo_entiere !== false) {
+    const faits = new Map<string, Promise<string>>();
+    poser.photo = (f) => faits.get(f.id) ?? faits.set(f.id, envoyerImageEntiere(projet, f, format)).get(f.id)!;
+  }
+  ou(await lancerAnimation(projet, { ...(await reglagesAnimation(v, poser, format)), ...(v.suite ? { suite: v.suite.projet } : {}) }));
   return {};
 }
 
