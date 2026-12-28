@@ -175,8 +175,8 @@ def seedvr_pret():
     return all(os.path.isfile(os.path.join(SEEDVR_DOSSIER, f)) for f in (SEEDVR_DIT, "ema_vae_fp16.safetensors"))
 
 
-def finir(entree, sortie, hauteur=1080, avec_seedvr=True, avec_rife=True):
-    """Renvoie les mesures ; SeedVR2 est sauté tant que ses poids ne sont pas sur le PC."""
+def finir(entree, sortie, hauteur=1080, avec_seedvr=True, avec_rife=True, agrandir=False):
+    """agrandir : sans SeedVR2, simple agrandissement à la hauteur voulue (vidéos « rapides » de l'API). Renvoie les mesures ; SeedVR2 est sauté tant que ses poids ne sont pas sur le PC."""
     debut = time.time()
     avec_seedvr = avec_seedvr and seedvr_pret()
     info = sonde(entree)
@@ -206,6 +206,15 @@ def finir(entree, sortie, hauteur=1080, avec_seedvr=True, avec_rife=True):
         fluide = os.path.join(tmp, "fluide.mp4")
         rife(courant, fluide, fps, interpoler=avec_rife)  # déjà à 30 : seulement le cadre exact
         etape("son", 0)
+        f = sonde(fluide)
+        if agrandir and min(f["largeur"], f["hauteur"]) < hauteur:
+            grand = os.path.join(tmp, "grand.mp4")
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", fluide, "-an", "-vf", f"scale={'-2:' + str(hauteur) if f['largeur'] >= f['hauteur'] else str(hauteur) + ':-2'}:flags=lanczos",
+                 "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", grand],
+                check=True,
+            )
+            fluide = grand
         remettre_son(fluide, entree, sortie)
     fin = sonde(sortie)
     return {"secondes": round(time.time() - debut, 1), "taille": f"{fin['largeur']}x{fin['hauteur']}",

@@ -56,7 +56,7 @@ def handler(job):
                 traceback.print_exc()
         avancer("nettete", 0)
         try:
-            info = finition.finir(brut, fini, int(e.get("hauteur") or 1080), avec_seedvr, bool(e.get("rife", True)))
+            info = finition.finir(brut, fini, int(e.get("hauteur") or 1080), avec_seedvr, bool(e.get("rife", True)), bool(e.get("agrandir")))
         except Exception as x:
             traceback.print_exc()
             try:
