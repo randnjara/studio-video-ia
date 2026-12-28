@@ -8,7 +8,7 @@ import threading
 import time
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-JETON, PORT = "essai-" + "x" * 40, int(os.environ.get("PORT_ESSAI", "8797"))
+JETON, PORT = "essai-" + "x" * 40, int(os.environ.get("PORT_ESSAI", "8799"))
 URL = f"http://127.0.0.1:{PORT}"
 os.environ.update(GPU_LOCAL_TOKEN=JETON, PASSERELLE_PORT=str(PORT), PASSERELLE_SIMULATION="1", PASSERELLE_URL_INTERNE=URL, API_CALME_S="0", API_PAS_S="0.1",
                   PASSERELLE_DONNEES=tempfile.mkdtemp(prefix="api-essai-"), STUDIO_URL="aucun")
@@ -126,16 +126,33 @@ egal(requests.post(f"{A}/videos/{v2}/annuler", headers=H2).status_code, 404)
 egal(requests.post(f"{A}/videos/{v2}/annuler", headers=H).json()["statut"], "annulee")
 egal(bdd("SELECT statut FROM travaux WHERE id=?", t["id"])[0]["statut"], "CANCELLED")
 
+# « rapide » : la vidéo du moteur passe par la mise au format, et reste disponible si celle-ci échoue
+for sortie, contenu in (({"ok": True}, b"FORMAT"), ({"error": "raté"}, b"BRUT")):
+    v4 = requests.post(f"{A}/videos", headers=H, json=bonne | {"qualite": "rapide"}).json()["id"]
+    t = travail("IN_QUEUE")
+    requests.put(P.json.loads(t["entree"])["upload_url"], data=b"BRUT")
+    fin_travail(t, {})
+    t = travail("IN_QUEUE")
+    e = P.json.loads(t["entree"])
+    egal((t["serveur"], e["seedvr"], e["agrandir"], requests.get(e["fichier_url"]).content), ("local-finition", False, True, b"BRUT"))
+    egal(requests.get(e["fichier_url"][:-3] + "zzz").status_code, 403)
+    egal(lire(v4).json()["statut"], "en_cours")
+    if "ok" in sortie:
+        requests.put(e["upload_url"], data=b"FORMAT")
+    fin_travail(t, sortie)
+    attendre(lambda: lire(v4).json()["statut"] == "terminee")
+    egal(requests.get(f"{A}/videos/{v4}/fichier", headers=H).content, contenu)
+
 # Échec du moteur : la raison arrive au programme
 v3 = requests.post(f"{A}/videos", headers=H, json=bonne).json()["id"]
 fin_travail(travail("IN_QUEUE"), {"error": "photo illisible"})
 r = attendre(lambda: (x := lire(v3).json())["statut"] == "echec" and x)
 egal(r["erreur"], "photo illisible")
-egal(len(requests.get(f"{A}/videos", headers=H).json()["videos"]), 3)
+egal(len(requests.get(f"{A}/videos", headers=H).json()["videos"]), 5)
 
 # Clé coupée : plus rien ne passe, l'autre continue
 egal(requests.post(f"{URL}/cles-api/{c1['id']}/couper", headers=S).status_code, 200)
 egal(lire(v).status_code, 401)
 egal(requests.get(f"{A}/videos", headers=H2).json(), {"videos": []})
-print("api : ok")
+print("api : ok", flush=True)
 os._exit(0)

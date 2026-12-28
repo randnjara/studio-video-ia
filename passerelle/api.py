@@ -196,16 +196,26 @@ class Api:
             r = c.execute("SELECT COALESCE(SUM(statut IN ('IN_QUEUE','IN_PROGRESS','FINITION')), 0) AS occupes, MAX(fin_ms) AS fin FROM travaux").fetchone()
         return not r["occupes"] and time.time() * 1000 - (r["fin"] or 0) >= CALME_S * 1000
 
+    def mettre_au_format(self, d):
+        """« rapide » saute la netteté, jamais le format du studio : 1080p, 30 images/s."""
+        lien = f"{self.url_interne}/api/interne/video/{d['id']}?cle={d['secret']}"
+        travail = self.appel("/v2/local-finition/run", {"input": {"fichier_url": lien, "upload_url": lien, "hauteur": 1080, "seedvr": False, "rife": True, "agrandir": True}, "policy": POLICE})["id"]
+        self.ecrire("UPDATE demandes SET serveur='local-finition', travail=? WHERE id=?", travail, d["id"])
+
     def suivre(self, d):
         t = self.appel(f"/v2/{d['serveur']}/status/{d['travail']}")
         sortie = t.get("output") if isinstance(t.get("output"), dict) else {}
         if t["status"] == "COMPLETED":
-            if sortie.get("error"):
+            if sortie.get("error") and d["serveur"] != "local-finition":
                 self.fini(d, "echec", sortie["error"])
             elif not os.path.isfile(self.chemin(d["id"], "mp4")):
                 self.fini(d, "echec", "La vidéo calculée n'est pas arrivée")
+            elif json.loads(d["corps"])["qualite"] == "rapide" and d["serveur"] != "local-finition":
+                self.mettre_au_format(d)
             else:
                 self.fini(d, "terminee")
+        elif t["status"] in ("FAILED", "TIMED_OUT") and d["serveur"] == "local-finition":
+            self.fini(d, "terminee")  # la vidéo du moteur est là : gardée telle quelle
         elif t["status"] in ("FAILED", "TIMED_OUT", "CANCELLED"):
             self.fini(d, "annulee" if t["status"] == "CANCELLED" else "echec", t.get("error"))
         return t, sortie
@@ -354,6 +364,13 @@ def installer(app, autorise, api):
             raise HTTPException(status_code=403, detail="Refusé")
         await recevoir(requete, api.chemin(d["id"], "mp4"))
         return {"ok": True}
+
+    @app.get("/api/interne/video/{id_}")
+    def relire(id_: str, cle: str = ""):
+        d = _ID.match(id_) and api.un("SELECT * FROM demandes WHERE id=?", id_)
+        if not d or not hmac.compare_digest(cle.encode(), d["secret"].encode()):
+            raise HTTPException(status_code=403, detail="Refusé")
+        return FileResponse(api.chemin(d["id"], "mp4"), media_type="video/mp4")
 
     # Page « Accès API » du studio (jeton du studio)
     @app.get("/cles-api", dependencies=[Depends(autorise)])

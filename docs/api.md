@@ -17,6 +17,6 @@ Champs de `POST /videos` :
 - `image` : numéro d'une image déposée ; `audio` : numéro d'une voix déposée (lipsync) ;
 - `texte` : ce qui se passe (obligatoire pour `image-video`), en malgache, français ou anglais ;
 - `duree` : 1 à 5,5 s (`image-video` ; un lipsync dure autant que la voix) ;
-- `format` : `16:9`, `9:16`, `1:1` ; `qualite` : `haute` ou `rapide` ; `graine` : nombre entier.
+- `format` : `16:9`, `9:16`, `1:1` ; `qualite` : `haute` (netteté SeedVR2) ou `rapide` (sans netteté) ; toujours 1080p, 30 images/s ; `graine` : nombre entier.
 
 Les demandes passent après celles du studio, une à la fois. Rien n'est effacé tout seul (`api-fichiers`, à côté de `travaux.sqlite`).
