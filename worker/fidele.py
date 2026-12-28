@@ -232,8 +232,9 @@ def _lisser(places, l, h):
     return sortie
 
 
-def _poser(image, grand, coins, depl, force, echelle):
-    """La surface de la photo remise sur l'objet : (zone, couleurs, opacité)."""
+def _poser(image, grand, coins, depl, force, echelle, caches=None):
+    """La surface de la photo remise sur l'objet : (zone, couleurs, opacité). caches : la personne devant l'objet, dans la photo
+    (à la place de l'objet) et dans l'image ; rien n'est remis à ces endroits."""
     hr, lr = grand.shape[:2]
     H = cv2.getPerspectiveTransform(_coins(lr, hr).reshape(4, 2), (coins * echelle).astype(np.float32))
     H2, L2 = image.shape[:2]
@@ -249,7 +250,11 @@ def _poser(image, grand, coins, depl, force, echelle):
     plein = np.zeros((hr, lr), np.float32)
     mx, my = max(1, round(lr * MARGE)), max(1, round(hr * MARGE))
     plein[my:-my, mx:-mx] = 1
+    if caches:
+        plein *= 1 - cv2.resize(caches[0], (lr, hr), interpolation=cv2.INTER_LINEAR)
     dedans = cv2.warpPerspective(plein, T, taille, flags=cv2.INTER_LINEAR)
+    if caches:
+        dedans *= 1 - cv2.resize(caches[1], (L2, H2), interpolation=cv2.INTER_LINEAR)[y0:y1, x0:x1]
     if vite > 5:  # geste rapide : aussi flou que l'image de Wan
         objet = cv2.GaussianBlur(objet, (0, 0), min(4.0, vite * 0.12))
     fond = image[y0:y1, x0:x1].astype(np.float32)
@@ -312,13 +317,29 @@ def fideliser(images, photo, boites, taille=None):
         places = list(p.map(lambda k: _confirmer(seuls[k], places[k], images), range(len(seuls))))
     places = [_lisser(pl, o.l, o.h) for pl, (o, _) in zip(places, objets)]
 
+    # Écran ou affiche derrière quelqu'un : la personne n'est jamais recouverte (un produit tenu en main n'est pas concerné)
+    derriere, corps, eux = {}, None, []
+    try:
+        import devant
+
+        gens = devant.gens(petite) if any(any(pl) for pl in places) else []
+        for k, o in enumerate(seuls):
+            if g := devant.devant_objet(gens, (o.x, o.y, o.x + o.l, o.y + o.h)):
+                eux += g
+                derriere[k] = devant.silhouette(petite, g)[o.y : o.y + o.h, o.x : o.x + o.l]
+        if derriere:
+            corps = devant.silhouettes(images, eux)
+            print(f"Personne devant {len(derriere)} objet(s) imprimé(s) : laissée comme Wan l'a faite", flush=True)
+    except Exception as x:
+        print(f"Personne devant l'objet non cherchée : {x}", flush=True)
+
     suivi = time.time() - debut
 
     def finir(i):
         im = images[i] if taille == (l, h) else cv2.resize(images[i], taille, interpolation=cv2.INTER_LANCZOS4)
         im = im.copy()
-        for (o, grand), pl in zip(objets, places):
-            pose = _poser(im, grand, *pl[i], echelle) if pl[i] else None
+        for k, ((o, grand), pl) in enumerate(zip(objets, places)):
+            pose = _poser(im, grand, *pl[i], echelle, (derriere[k], corps[i]) if k in derriere else None) if pl[i] else None
             if pose:
                 (x0, y0, x1, y1), couleurs, a = pose
                 a = a[..., None]
