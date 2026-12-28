@@ -16,6 +16,7 @@ async function versLePc(chemin: string, corps?: object) {
       cache: "no-store", signal: AbortSignal.timeout(20_000),
     });
     const lu = (await r.json().catch(() => ({}))) as { detail?: string };
+    if (r.status === 404 && lu.detail === "Not Found") return Response.json({ erreur: "L'API sera active au prochain redémarrage de la passerelle du PC." }, { status: 503 });
     if (!r.ok) return Response.json({ erreur: r.status < 500 && typeof lu.detail === "string" ? lu.detail : `Le PC a répondu ${r.status}` }, { status: 502 });
     return Response.json({ ...lu, adresse: `${url}/api/v1` }, { headers: { "Cache-Control": "no-store" } });
   } catch {
