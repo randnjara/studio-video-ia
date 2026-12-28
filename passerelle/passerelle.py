@@ -1763,7 +1763,7 @@ def tours(c, t_ms):
 initialiser_base()
 
 # API des programmes du propriétaire du studio (api.py) : ajoutée à côté, le studio ne s'en sert pas
-API = api.Api(JETON, f"http://127.0.0.1:{PORT}", URL_INTERNE, connexion, DOSSIER_DONNEES, journal)
+API = api.Api(connexion, DOSSIER_DONNEES, FILMS, journal)
 api.installer(app, autorise, API)
 
 if __name__ == "__main__":

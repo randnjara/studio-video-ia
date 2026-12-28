@@ -24,16 +24,17 @@ def deposer(fichier):
     r.raise_for_status()
     return r.json()["id"]
 
-# Photo + voix = vidéo qui parle. Pour animer une photo : "type": "image-video", "texte": "...", "duree": 5
+# Une photo et une histoire : le studio choisit le reste. Autres types : lipsync, combat, animation-voix, clip-musical,
+# interview, film-long, montage, voix, changer-voix. Tous leurs champs : GET {API}/options
 r = requests.post(f"{API}/videos", headers=CLE, json={
-    "type": "lipsync", "image": deposer("photo.jpg"), "audio": deposer("voix.mp3"),
-    "format": "16:9", "qualite": "haute"})
-r.raise_for_status()
+    "type": "creation", "images": [deposer("photo.jpg")], "texte": "Ce qui se passe dans la vidéo"})
+if r.status_code != 202:
+    raise SystemExit(r.json()["detail"])  # ce qu'il faut corriger
 video = r.json()["id"]
 
 while True:
     etat = requests.get(f"{API}/videos/{video}", headers=CLE).json()
-    if etat["statut"] not in ("attente", "en_cours"):
+    if etat["statut"] not in ("attente", "preparation", "en_cours"):
         break
     time.sleep(20)
 
@@ -135,7 +136,7 @@ export function Cles() {
             <Copier texte={exemple(adresse)} />
           </div>
           <pre className="overflow-x-auto rounded-lg bg-surface-2 p-3 text-xs">{exemple(adresse)}</pre>
-          <p className="text-xs text-sourdine">Les vidéos du studio passent toujours avant celles des programmes. Le PC en calcule une à la fois.</p>
+          <p className="text-xs text-sourdine">Une demande suit le même chemin que dans les menus du studio, et y apparaît aussi. Elle attend que le studio n&apos;ait plus rien en cours ; le PC en fait une à la fois.</p>
         </div>
       ) : null}
     </div>
