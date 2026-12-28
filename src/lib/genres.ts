@@ -219,3 +219,12 @@ export function genreDesPlans(textes: string[]): Genre {
   const trouve = LISTE_GENRES.find((g) => GENRES[g].mouvement && tout.includes(GENRES[g].mouvement));
   return trouve ?? detecterGenre(tout);
 }
+
+// Mouvement de caméra choisi dans les formulaires de création : ajouté au texte, en anglais
+export const CAMERAS = [
+  { id: "auto", libelle: "Auto", texte: "" },
+  { id: "fixe", libelle: "Fixe", texte: "static camera, locked-off shot" },
+  { id: "avance", libelle: "Avance", texte: "slow camera push-in" },
+  { id: "suit", libelle: "Suit l'action", texte: "handheld tracking camera following the action" },
+  { id: "tourne", libelle: "Tourne autour", texte: "camera slowly orbits around the subject" },
+] as const;

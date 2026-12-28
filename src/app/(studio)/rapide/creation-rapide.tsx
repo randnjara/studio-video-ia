@@ -31,7 +31,7 @@ const GESTES_MAX = 1000;
 
 // Vidéo de gestes : jusqu'à 500 Mo (envoyée par morceaux), soit plusieurs minutes filmées au téléphone
 const MODELE_MAX_MO = 500;
-import { type ChoixGenre, GENRES, type Genre, detecterGenre } from "@/lib/genres";
+import { CAMERAS, type ChoixGenre, GENRES, type Genre, detecterGenre } from "@/lib/genres";
 import type { RepliqueRapide } from "@/lib/serie-rapide";
 import { GESTES_PRODUIT, type GesteProduit, LIEUX_MAX, actionLieux, actionProduit } from "@/lib/produit-en-main";
 import { demanderImagesPub, refaireImagePub, suivreImagesPub, validerImagesPub } from "./produit-actions";
@@ -40,13 +40,6 @@ import { creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRap
 
 // Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
 // la caméra complète la phrase en anglais (le modèle vidéo comprend surtout l'anglais).
-const CAMERAS = [
-  { id: "auto", libelle: "Auto", texte: "" },
-  { id: "fixe", libelle: "Fixe", texte: "static camera, locked-off shot" },
-  { id: "avance", libelle: "Avance", texte: "slow camera push-in" },
-  { id: "suit", libelle: "Suit l'action", texte: "handheld tracking camera following the action" },
-  { id: "tourne", libelle: "Tourne autour", texte: "camera slowly orbits around the subject" },
-] as const;
 const FORMATS = [
   { id: "16:9", libelle: "16:9" },
   { id: "9:16", libelle: "9:16" },
