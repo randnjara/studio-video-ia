@@ -8,6 +8,7 @@ import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, 
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 import { envoyerPhoto } from "@/lib/envoi-photo";
+import { photoEntiere } from "@/lib/photo-entiere";
 import { avecReprise } from "@/lib/renvoi-site";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerAnimation } from "./actions";
@@ -45,6 +46,9 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [duree, setDuree] = useState("5");
   const [resolution, setResolution] = useState<string>("1080p");
   const [format, setFormat] = useState("9:16");
+  // « Photo entière » : rien n'est coupé, les bords manquants sont remplis par un décor flou
+  const [cadrage, setCadrage] = useState("entiere");
+  const [urlCadree, setUrlCadree] = useState<string | null>(null);
   const [formatSource, setFormatSource] = useState("origine");
   const [fps, setFps] = useState("30");
   const [avance, setAvance] = useState(false);
@@ -56,6 +60,20 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [guidageBouche, setGuidageBouche] = useState("");
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+
+  // L'aperçu montre la photo comme elle sera filmée
+  useEffect(() => {
+    if (!photo || cadrage !== "entiere") return;
+    let [vif, url] = [true, ""];
+    photoEntiere(photo, format).then((f) => {
+      if (vif) setUrlCadree((url = URL.createObjectURL(f)));
+    }, () => {});
+    return () => {
+      vif = false;
+      if (url) URL.revokeObjectURL(url);
+      setUrlCadree(null);
+    };
+  }, [photo, format, cadrage]);
 
   // Une suite garde le format et la qualité de la vidéo continuée
   const [suivie, setSuivie] = useState<string | null>(null);
@@ -115,15 +133,16 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
         return chemin;
       };
       setEtape("Envoi des fichiers…");
+      const poser = async (f: File) => envoyerPhoto(projet.id, cadrage === "entiere" ? await photoEntiere(f, format) : f);
       const fichiers = animer
         ? {
-            ...(suite ? { suite: suite.id } : { photo: await envoyerPhoto(projet.id, photo!) }),
-            fin: fin ? await envoyerPhoto(projet.id, fin) : undefined,
+            ...(suite ? { suite: suite.id } : { photo: await poser(photo!) }),
+            fin: fin ? await poser(fin) : undefined,
             gestes: gestes ? await video(gestes, "Envoi de la vidéo de gestes") : undefined,
           }
         : { source: await video(source!, "Envoi de la vidéo") };
       const imagesCles: { photo: string; t: number }[] = [];
-      if (animer) for (const c of cles) imagesCles.push({ photo: await envoyerPhoto(projet.id, c.image!), t: nombre(c.t) });
+      if (animer) for (const c of cles) imagesCles.push({ photo: await poser(c.image!), t: nombre(c.t) });
       const cheminVoix = voix ? await envoyerVoix(projet.id, voix) : undefined;
       setEtape("Lancement…");
       const r = await avecReprise(() =>
@@ -245,7 +264,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
           videos={videos}
           vue={vue}
           voir={voir}
-          image={animer ? (suite ? (suite.suite?.image ?? null) : urlPhoto) : null}
+          image={animer ? (suite ? (suite.suite?.image ?? null) : (urlCadree ?? urlPhoto)) : null}
           source={animer ? null : source}
           voix={voix}
           temps={temps}
@@ -279,6 +298,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
             </div>
           </Reglage>
           <Choix Icone={Proportions} titre="Format" {...choixFormat} options={formats} />
+          {animer ? <Choix Icone={Images} titre="Cadrage" valeur={cadrage} changer={setCadrage} options={[["entiere", "Photo entière (rien de coupé)"], ["remplir", "Remplir (bords coupés)"]]} /> : null}
           <Choix Icone={Monitor} titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS.map((r) => [r, r])} />
           <Choix Icone={Film} titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), c === "auto" ? "Auto FPS" : `${c} FPS`])} />
 

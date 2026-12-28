@@ -26,7 +26,7 @@ Une demande est menée par le code même des menus du studio (`api-studio/`) : t
 |---|---|---|
 | `creation` | Création rapide, Film & Série, Publicité et les autres genres | `images`, `texte` ; `genre`, `lieux`, `produits`, `audio`, `video_gestes`, `suite`, `duree`, `videos` |
 | `lipsync` | Lip-sync | `image`, `audio` ou `paroles` ; `gestes` |
-| `animation-voix` | Animation & Voix | `image`, `video` ou `suite` ; `audio`, `texte`, `actions`, `images_cles` |
+| `animation-voix` | Animation & Voix | `image`, `video` ou `suite` ; `audio`, `texte`, `actions`, `images_cles`, `photo_entiere` (oui si absent : la photo n'est jamais coupée) |
 | `combat` | Action & Combat Studio | `texte` ou `sequences` ; `image` ou `personnages` ; `intensite` |
 | `clip-musical` | Clip musical | `audio`, `images` ; `texte`, `rythme`, `decors` |
 | `interview` | Atelier interview | `personnes`, `audio` ou `sujet` ou `script` |
