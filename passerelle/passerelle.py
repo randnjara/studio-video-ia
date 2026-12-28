@@ -58,6 +58,7 @@ def lire_env(chemin):
 lire_env(os.path.join(ICI, "passerelle.env"))
 
 import action_modeles  # noqa: E402
+import api  # noqa: E402
 import malgache  # noqa: E402
 
 JETON = os.environ.get("GPU_LOCAL_TOKEN", "")
@@ -1761,6 +1762,10 @@ def tours(c, t_ms):
 
 initialiser_base()
 
+# API des programmes du propriétaire du studio (api.py) : ajoutée à côté, le studio ne s'en sert pas
+API = api.Api(JETON, f"http://127.0.0.1:{PORT}", URL_INTERNE, connexion, DOSSIER_DONNEES, journal)
+api.installer(app, autorise, API)
+
 if __name__ == "__main__":
     import uvicorn
 
@@ -1773,5 +1778,6 @@ if __name__ == "__main__":
     reprendre_malgache()
     if STUDIO_URL.lower() != "aucun":
         threading.Thread(target=pilote_file, daemon=True).start()
+    threading.Thread(target=API.boucle, daemon=True).start()
     journal.info(f"Passerelle prête sur le port {PORT} (données : {DOSSIER_DONNEES})")
     uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
