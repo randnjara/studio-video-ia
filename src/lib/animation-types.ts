@@ -244,7 +244,7 @@ export const promptDuClip = (texte: string, parle: boolean, transition = false, 
     texte.trim().replace(/([^.!?])$/, "$1."),
     transition ? "One continuous natural movement leads smoothly from the first picture to the last picture, without any cut, fade or morphing." : "",
     parle ? "The person talks naturally to the camera; the face stays towards the camera, never covered by a hand or an object." : "",
-    fondFixe ? "The camera is locked on a tripod: no zoom, no pan, no shake. The background stays completely still." : "",
+    fondFixe ? "Static shot, fixed framing: no zoom, no pan, no shake. The background stays completely still." : "",
     "Same person, same face, same clothes, same objects and same place throughout. Natural hands with five fingers, smooth movement at natural human speed.",
   ]
     .filter(Boolean)

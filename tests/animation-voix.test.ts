@@ -88,5 +88,6 @@ for (const p of [{ coups: [] }, { coups: [{ de: [0.3, 0.2], t: 1 }] }, { coups: 
 assert.ok(!("fond" in (lireReglages(base, "p1") as object)));
 assert.equal((lireReglages({ ...base, fond: "fixe" }, "p1") as { fond?: string }).fond, "fixe");
 assert.ok(!("fond" in (lireReglages({ source: "p1/mouvements/v.mp4", voix: "p1/voix/v.mp3", duree: 5, fond: "fixe" }, "p1") as object)));
-assert.match(promptDuClip("She waves", true, false, true), /tripod/);
-assert.doesNotMatch(promptDuClip("She waves", true), /tripod/);
+assert.match(promptDuClip("She waves", true, false, true), /Static shot/);
+assert.doesNotMatch(promptDuClip("She waves", true, false, true), /tripod|camera is/); // Wan dessinait le trépied dans la scène
+assert.doesNotMatch(promptDuClip("She waves", true), /Static shot/);
