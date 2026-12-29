@@ -106,19 +106,67 @@ def suivre(images, coins, cache):
 # ------------------------------------------------------------ ce qui est devant l'écran
 
 
-def personnes_devant(image, coins):
-    """Les personnes de l'image dont une partie est sur l'écran et une autre dehors (un portrait affiché n'en sort pas)."""
+def _dehors(personne, coins):
+    """Cette personne sort de l'écran : elle est donc devant lui (un portrait affiché n'en sort pas)."""
     import devant
 
-    garde = []
-    for pts, conf in devant.gens(image):
-        vu = pts[conf > devant.SUR]
-        if len(vu) < 8:
-            continue
-        dans = np.array([cv2.pointPolygonTest(coins.astype(np.float32), (float(x), float(y)), False) >= 0 for x, y in vu])
-        if (~dans).mean() > 0.1:
-            garde.append((pts, conf))
-    return garde
+    pts, conf = personne
+    loin = lambda P: np.array([-cv2.pointPolygonTest(coins.astype(np.float32), (float(x), float(y)), True) for x, y in P])
+    # Un écran presque aussi grand que l'image ne laisse dépasser que les hanches ou les pieds : deux points du corps suffisent
+    corps = pts[:17][conf[:17] > 0.5]
+    return (loin(pts[conf > devant.SUR]) > 0).mean() > 0.1 or (len(corps) > 0 and (loin(corps) > 0.02 * np.sqrt(cv2.contourArea(coins.astype(np.float32)))).sum() >= 2)
+
+
+def _gens(image):
+    import devant
+
+    return [g for g in devant.gens(image) if (g[1] > devant.SUR).sum() >= 8]
+
+
+def personnes_devant(image, coins):
+    return [g for g in _gens(image) if _dehors(g, coins)]
+
+
+_parse = None
+
+
+def _tete(image, personne):
+    """(tête, zone) : le visage, les cheveux et le cou trouvés par ParseNet (déjà dans l'image pour les visages), 0 ou 1, et là où il a
+    regardé. Il reconnaît des cheveux noirs sur un écran noir, ce que la couleur seule ne permet pas. None sans visage."""
+    global _parse
+    import torch
+
+    import devant
+
+    v = devant._visage(*personne)
+    if v is None:
+        return None
+    if _parse is None:
+        from facexlib.parsing.parsenet import ParseNet
+
+        ou = "cuda" if torch.cuda.is_available() else "cpu"
+        _parse = ParseNet(in_size=512, out_size=512, parsing_ch=19)
+        _parse.load_state_dict(torch.load("/app/modeles/visages/parsing_parsenet.pth", map_location="cpu", weights_only=True))
+        _parse = _parse.eval().to(ou)
+    t, c = float(np.ptp(v, 0).max()), v.mean(0)
+    k = 256 / (1.5 * t)
+    M = np.float32([[k, 0, 256 - c[0] * k], [0, k, 243 - c[1] * k]])
+    x = cv2.warpAffine(image, M, (512, 512), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    # Deux regards, dont un en miroir et un peu plus serré : une erreur de l'un est rarement celle de l'autre
+    serre = np.float32([[-1.15, 0, 256 * 2.15], [0, 1.15, -256 * 0.15]])
+    y = cv2.warpAffine(x, serre, (512, 512), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    with torch.no_grad():
+        o = _parse(torch.from_numpy(np.stack([x, y]).transpose(0, 3, 1, 2).astype(np.float32) / 127.5 - 1).to(next(_parse.parameters()).device))[0]
+        o = o.softmax(1)[:, 1:18].sum(1).cpu().numpy()
+    miroir = cv2.warpAffine(o[1], serre, (512, 512), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_CONSTANT, borderValue=-1)
+    o = np.where(miroir < 0, o[0], (o[0] + miroir) / 2)
+    m = cv2.morphologyEx((o > 0.5).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    _, parts = cv2.connectedComponents(m)
+    m = (parts == np.bincount(parts[150:330, 180:330][parts[150:330, 180:330] > 0], minlength=2).argmax()) & (m > 0)
+    retour = lambda im: cv2.warpAffine(im, M, image.shape[1::-1], flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP) > 0.5
+    zone = np.zeros((512, 512), np.float32)
+    zone[12:-12, 12:-12] = 1
+    return retour(m.astype(np.float32)), retour(zone)
 
 
 def _restes(image, masque, coins, personnes, decor):
@@ -154,7 +202,9 @@ def _restes(image, masque, coins, personnes, decor):
         moyenne = np.median(sombre, 0)
         ecart = max(5.0, 2.5 * float(np.median(np.abs(sombre - moyenne).max(1))))
         pareil = np.abs(doux - moyenne).max(2) < min(ecart, 12.0)
-    pareil &= tete
+    # Le mince tour du contour, partout ailleurs : c'est l'ancien écran s'il en a la couleur
+    k = 2 * round(max(h, l) / 180) + 1
+    pareil &= tete | (zone & (cv2.erode((masque > 0.5).astype(np.uint8), np.ones((k, k), np.uint8)) == 0))
     pareil |= np.abs(doux - decor).max(2) < np.where(clair > 45, 16, 5)
     t, sat, _ = cv2.split(cv2.cvtColor(image, cv2.COLOR_RGB2HSV))
     pareil |= tete & (sat > 120) & (clair > 70) & (t > 24) & (t < 172)  # une icône vive n'est ni peau ni cheveux
@@ -173,16 +223,88 @@ def _amener(image, de, vers, hors=0.0):
     return cv2.warpPerspective(image, H, image.shape[1::-1], flags=cv2.INTER_LINEAR, borderValue=(hors,) * 3)
 
 
+def _corps_sur(net, personnes, vues, fixe, sombre):
+    """Le contour complété par ce qui est sûr : tête et cheveux reconnus, milieu du tronc et des bras. Au-dessus des épaules, dans la
+    zone regardée, il n'y a que la tête et les mains."""
+    import devant
+
+    net = net.copy()
+    for (pts, conf), vue in zip(personnes, vues):
+        vu, v = conf > devant.SUR, devant._visage(pts, conf)
+        if vue is None or v is None:
+            continue
+        t, P = float(np.ptp(v, 0).max()), [tuple(int(x) for x in p) for p in pts]
+        bras = np.zeros_like(net)
+        for a, b in devant.OS[1:5]:
+            if vu[a] and vu[b]:
+                cv2.line(bras, P[a], P[b], 1, max(3, int(0.9 * t)))
+                cv2.line(net, P[a], P[b], 1, max(1, int(0.2 * t)))
+        for m in (91, 112):
+            q = pts[m: m + 21][vu[m: m + 21]]
+            if len(q) >= 5:
+                c = cv2.convexHull(q.astype(np.float32)).round().astype(np.int32)
+                cv2.fillConvexPoly(bras, c, 1)
+                cv2.polylines(bras, [c], True, 1, max(3, int(0.5 * t)))
+        if vu[[5, 6, 11, 12]].all():
+            cv2.fillConvexPoly(net, cv2.convexHull(pts[[5, 6, 11, 12]].astype(np.float32)).round().astype(np.int32), 1)
+        tete, zone = vue
+        haut = zone.copy()
+        haut[int(max(0, min(pts[5][1], pts[6][1]) - 0.15 * t)) if vu[[5, 6]].all() else int(v[:, 1].max()):] = False
+        net[haut & (bras == 0) & ~tete] = 0
+        coeur = devant.tetes(net, [(pts, conf)]) > 0
+        k = max(3, int(0.06 * t)) | 1
+        reste = cv2.morphologyEx((tete & ~(fixe & ~coeur)).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        _, parts = cv2.connectedComponents(reste)
+        ici = np.unique(parts[coeur & (reste > 0)])
+        net[tete] = 0
+        garde = np.isin(parts, ici[ici > 0]).astype(np.uint8)
+        # Un creux sombre au bord des cheveux est encore des cheveux
+        k = max(3, int(0.45 * t)) | 1
+        ferme = cv2.morphologyEx(garde, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+        net[(garde > 0) | (ferme & sombre & zone)] = 1
+    return net
+
+
+def _alentour(masque, personnes):
+    """La personne et un large tour d'elle (cheveux, doigts, manches), 0 à 1 : là où rien n'oblige à toucher l'image."""
+    import devant
+
+    large = (masque > 0.05).astype(np.uint8)
+    for pts, conf in personnes:
+        vu, v = conf > devant.SUR, devant._visage(pts, conf)
+        t = float(np.ptp(v, 0).max()) if v is not None else float(np.ptp(pts[vu], 0).max()) / 7
+        P = [tuple(int(x) for x in p) for p in pts]
+        if v is not None:
+            cv2.circle(large, tuple(int(x) for x in v.mean(0)), int(1.6 * t), 1, -1)
+        for a, b in devant.OS:
+            if vu[a] and vu[b]:
+                cv2.line(large, P[a], P[b], 1, max(3, int(1.2 * t)))
+        for m in (91, 112):
+            q = pts[m: m + 21][vu[m: m + 21]]
+            if len(q) >= 5:
+                c = cv2.convexHull(q.astype(np.float32)).round().astype(np.int32)
+                cv2.fillConvexPoly(large, c, 1)
+                cv2.polylines(large, [c], True, 1, max(3, int(0.7 * t)))
+    k = max(9, masque.shape[1] // 50) | 1
+    large = cv2.dilate(large, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    return cv2.GaussianBlur(large.astype(np.float32), (0, 0), k / 5)
+
+
 def devant_ecran(images, coins, premiere, cache0, coins0):
-    """Un masque 0 à 1 par image : ce qui est devant l'écran. coins : la place de l'écran dans chaque image, coins0 : dans la première."""
+    """Pour chaque image, deux masques 0 à 1 : ce qui est devant l'écran, et le même avec un large tour (voir _alentour).
+    coins : la place de l'écran dans chaque image, coins0 : dans la première."""
     import devant
     import fidele
 
     n = len(images)
-    lus = {i: personnes_devant(images[i], coins[i]) for i in sorted({*range(0, n, devant.PAS), n - 1})}
+    lus = {i: _gens(images[i]) for i in sorted({*range(0, n, devant.PAS), n - 1})}
+    # Devant l'écran une fois, devant tout le temps : une personne ne disparaît pas quand elle tient entière dans l'écran
+    sortis = [g for i in lus for g in lus[i] if _dehors(g, coins[i])]
+    grand = lambda g: np.ptp(g[0][g[1] > devant.SUR], 0).max()
+    lus = {i: [g for g in lus[i] if any(np.linalg.norm(np.median(g[0] - s[0], 0)) < 0.4 * grand(s) and 0.5 < grand(g) / grand(s) < 2 for s in sortis)] for i in lus}
     points = devant._suivre(lus, n)
     if not any(points):
-        return [np.zeros(images[0].shape[:2], np.float32)] * n
+        return ([np.zeros(images[0].shape[:2], np.float32)] * n,) * 2
 
     with ThreadPoolExecutor(6) as p:
         brut = list(p.map(lambda i: devant.silhouette(images[i], points[i], cote=560, marge=3) if points[i] else np.zeros(images[i].shape[:2], np.float32), range(n)))
@@ -195,6 +317,8 @@ def devant_ecran(images, coins, premiere, cache0, coins0):
             decor = np.nan_to_num(np.nanmedian(pile, 0), nan=-999)
         del pile
 
+        vues = [[_tete(images[i], g) for g in points[i]] for i in range(n)]
+
         def un(i):
             if not points[i]:
                 return brut[i]
@@ -204,6 +328,8 @@ def devant_ecran(images, coins, premiere, cache0, coins0):
             lettres = fidele._ecriture(_amener(premiere.astype(np.float32), coins0, coins[i]), images[i], max(images[i].shape[:2]) / 1080)
             reste = np.maximum(reste, (lettres * (1 - _amener(cache0, coins0, coins[i], 1.0)) * (1 - devant.tetes(images[i], points[i])) > 0.5).astype(np.float32))
             plein = (m > 0.5).astype(np.uint8)
+            fixe = np.abs(images[i] - _amener(decor, coins0, coins[i], -999.0)).max(2) < 20  # le même que sans la personne
+            fixe &= images[i].max(2) > 60
             net = (plein & (reste < 0.5)).astype(np.uint8)
             net = cv2.morphologyEx(net, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
             # Un creux au milieu des cheveux n'est pas l'écran : seul ce qui est vraiment dehors s'en va
@@ -216,6 +342,7 @@ def devant_ecran(images, coins, premiere, cache0, coins0):
                     cv2.circle(tete, tuple(int(x) for x in c), int(2.6 * t), 1, -1)
                     ferme = cv2.morphologyEx(net, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
                     net |= ferme & tete & plein & (cv2.blur(images[i], (3, 3)).max(2) < 60).astype(np.uint8)
+            net = _corps_sur(net, points[i], vues[i], fixe, cv2.blur(images[i], (3, 3)).max(2) < 60)
             contours, _ = cv2.findContours(net, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
             bouche = np.zeros_like(net)
             cv2.drawContours(bouche, contours, -1, 1, -1)
@@ -225,8 +352,10 @@ def devant_ecran(images, coins, premiere, cache0, coins0):
             return cv2.GaussianBlur(net.astype(np.float32), (0, 0), 1.0)
 
         m = list(p.map(un, range(n)))
+        large = list(p.map(lambda i: _alentour(brut[i], points[i]) if points[i] else brut[i], range(n)))
     # Bord calme : la médiane de trois images voisines
-    return [np.median(m[max(0, i - 1): i + 2], axis=0).astype(np.float32) if 0 < i < n - 1 else m[i] for i in range(n)]
+    return ([np.median(m[max(0, i - 1): i + 2], axis=0).astype(np.float32) if 0 < i < n - 1 else m[i] for i in range(n)],
+            [np.max(large[max(0, i - 2): i + 3], axis=0) for i in range(n)])
 
 
 # ------------------------------------------------------------ les pièces qui glissent
@@ -498,7 +627,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                           "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:a", "copy", "-movflags", "+faststart", sortie], stdin=subprocess.PIPE)
 
     def composer(args):
-        image, toile, q, vu, m = args
+        image, toile, q, vu, m, large = args
         if not vu:
             return image
         H = cv2.getPerspectiveTransform(rect, q.astype(np.float32))
@@ -510,9 +639,16 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
         taille = (int(x1 - x0), int(y1 - y0))
         neuf = cv2.warpPerspective(toile, T, taille, flags=cv2.INTER_AREA if e > 1 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
         a = cv2.warpPerspective(opaque, T, taille, flags=cv2.INTER_LINEAR)
+        garde = m[y0:y1, x0:x1]
+        if not jeu:
+            # Près de la personne, seules les places où une pièce a bougé sont refaites : ses cheveux et ses mains restent intacts
+            bouge = (np.abs(toile.astype(np.int16) - jeu_pieces.debut).max(2) > 6).astype(np.uint8)
+            bouge = cv2.dilate(bouge, np.ones((4 * e + 1,) * 2, np.uint8)).astype(np.float32)
+            bouge = cv2.warpPerspective(cv2.GaussianBlur(bouge, (0, 0), 1.2 * e), T, taille, flags=cv2.INTER_LINEAR)
+            garde = np.maximum(garde, large[y0:y1, x0:x1] * (1 - bouge))
         bord = np.zeros((taille[1], taille[0]), np.uint8)
         cv2.fillConvexPoly(bord, ((q - (x0, y0)) * 16).round().astype(np.int32), 255, cv2.LINE_AA, 4)
-        a = (a * (bord / 255.0) * (1 - m[y0:y1, x0:x1]))[..., None]
+        a = (a * (bord / 255.0) * (1 - garde))[..., None]
         out = image.copy()
         out[y0:y1, x0:x1] = (image[y0:y1, x0:x1] * (1 - a) + neuf * a).clip(0, 255).round().astype(np.uint8)
         return out
@@ -530,8 +666,8 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                     bande.append(derniere)
                 if bande[0] is None:
                     raise RuntimeError("La vidéo du jeu ne peut pas être lue, ou elle commence après sa fin.")
-                m = devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
-                for im in fils.map(composer, zip(lot, bande, places[i: i + len(lot)], vus[i: i + len(lot)], m)):
+                m, large = devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
+                for im in fils.map(composer, zip(lot, bande, places[i: i + len(lot)], vus[i: i + len(lot)], m, large)):
                     p.stdin.write(np.ascontiguousarray(im).tobytes())
                 i += len(lot)
                 avancer(10 + 88 * i / total)
