@@ -989,6 +989,10 @@ def handler(job):
         commencer(job)
         if entree.get("mode") == "prise":  # contrôle, découpe et montage de la prise d'objet : aucun modèle à charger
             return travail_de_prise(entree)
+        if entree.get("mode") == "ecran":  # « Jeu sur l'écran » d'une vidéo finie : aucun modèle à charger non plus
+            import ecran
+
+            return ecran.travail(entree)
         metier = entree.get("mode", "video")
         if entree.get("mouvement") == "fort" and MODE_LOCAL and f"{metier}-fort" in METIERS:
             metier = f"{metier}-fort"

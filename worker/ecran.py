@@ -1,0 +1,568 @@
+"""« Jeu sur l'écran » du menu « Animation & Voix » : l'écran (ou le plateau) d'une vidéo finie montre un vrai jeu.
+
+Wan ne connaît la règle d'aucun jeu : ses pièces changent et disparaissent. Ici rien n'est inventé. Soit la vidéo du vrai jeu
+(échecs, fanorona, cartes, dés…) est posée sur l'écran, soit les pièces choisies par la personne glissent sur l'image du début.
+Quatre coins donnent la place dans la première image ; elle suit la caméra, et ce qui est devant (visage, cheveux, main) reste
+devant. Le reste de l'image et le son ne changent pas. Calcul au processeur, sans modèle à charger."""
+
+import os
+import subprocess
+import tempfile
+import warnings
+from concurrent.futures import ThreadPoolExecutor
+
+import cv2
+import numpy as np
+
+LOT = 120  # images gardées en mémoire à la fois
+GLISSE_S = 0.55  # durée du déplacement d'une pièce
+
+
+def _ffmpeg():
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    return get_ffmpeg_exe()
+
+
+def _taille_cadence(chemin):
+    v = cv2.VideoCapture(chemin)
+    l, h, f = int(v.get(cv2.CAP_PROP_FRAME_WIDTH)), int(v.get(cv2.CAP_PROP_FRAME_HEIGHT)), v.get(cv2.CAP_PROP_FPS)
+    v.release()
+    if not l or not h or not f:
+        raise RuntimeError("La vidéo ne peut pas être lue.")
+    return l, h, f
+
+
+def images_de(chemin, l, h, *filtres, avant=()):
+    """Images RGB d'une vidéo, une par une."""
+    p = subprocess.Popen([_ffmpeg(), "-v", "error", *avant, "-i", chemin, "-map", "0:v:0", *(("-vf", ",".join(filtres)) if filtres else ()), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    try:
+        while len(b := p.stdout.read(l * h * 3)) == l * h * 3:
+            yield np.frombuffer(b, np.uint8).reshape(h, l, 3)
+    finally:
+        p.stdout.close()
+        p.kill()
+        p.wait()
+
+
+# ------------------------------------------------------------ la place de l'écran, image par image
+
+
+def suivre(images, coins, cache):
+    """Les quatre coins dans chaque image (n, 4, 2), et si l'écran y est (n). coins : dans la première image ; cache : ce qui
+    bouge devant (personne), à ne pas suivre."""
+    ref, points, avant, lus, vus, zone = None, None, None, [], [], None
+    for image in images:
+        g = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        if ref is None:
+            ref = g
+            c = coins.mean(0)
+            autour = np.zeros(g.shape, np.uint8)
+            cv2.fillConvexPoly(autour, (c + (coins - c) * 1.3).round().astype(np.int32), 255)
+            autour[cache > 0.3] = 0
+            bord = autour.copy()
+            cv2.fillConvexPoly(bord, (c + (coins - c) * 0.97).round().astype(np.int32), 0)  # le contenu de l'écran peut changer
+            points = cv2.goodFeaturesToTrack(g, 300, 0.01, 7, mask=bord)
+            if points is None or len(points) < 40:
+                points = cv2.goodFeaturesToTrack(g, 400, 0.01, 7, mask=autour)
+            zone, avant = bord > 0, points
+            lus.append(coins)
+            vus.append(True)
+            continue
+        q, vu = lus[-1], False
+        if points is not None and len(points) >= 8:
+            suite, ok, _ = cv2.calcOpticalFlowPyrLK(ref, g, points, avant.copy(), winSize=(25, 25), maxLevel=3, flags=cv2.OPTFLOW_USE_INITIAL_FLOW)
+            retour, ok2, _ = cv2.calcOpticalFlowPyrLK(g, ref, suite, points.copy(), winSize=(25, 25), maxLevel=3, flags=cv2.OPTFLOW_USE_INITIAL_FLOW)
+            bons = (ok.ravel() == 1) & (ok2.ravel() == 1) & (np.linalg.norm((points - retour).reshape(-1, 2), axis=1) < 1.0)
+            if bons.sum() >= 8:
+                a, b = points[bons], suite[bons]
+                A, dans = cv2.estimateAffinePartial2D(a, b, ransacReprojThreshold=1.5)
+                H = None if A is None else np.vstack([A, [0, 0, 1]])
+                if H is not None and dans.sum() >= 40:
+                    P, d2 = cv2.findHomography(a, b, cv2.RANSAC, 1.5)
+                    if P is not None and d2.sum() > 1.15 * dans.sum():  # seulement si la perspective change vraiment
+                        H = P
+                if H is not None and dans.sum() >= 8:
+                    e = cv2.perspectiveTransform(coins.reshape(-1, 1, 2).astype(np.float64), H).reshape(4, 2)
+                    w = cv2.warpPerspective(g, H, (g.shape[1], g.shape[0]), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+                    x, y = ref[zone].astype(np.float32), w[zone].astype(np.float32)
+                    if zone.sum() < 200 or np.corrcoef(x, y)[0, 1] > 0.5:
+                        q, vu, avant = e, True, cv2.perspectiveTransform(points.astype(np.float64), H).astype(np.float32)
+        lus.append(q)
+        vus.append(vu)
+    q = np.array(lus, np.float64)
+    n = len(q)
+    # Sans tremblement ; une caméra fixe donne une place exactement fixe
+    k = np.exp(-np.arange(-6, 7) ** 2 / 18.0)
+    lisse = np.array([np.average(q[max(0, i - 6): i + 7], axis=0, weights=k[max(0, 6 - i): 6 + min(7, n - i)]) for i in range(n)])
+    d = lisse - coins
+    part = np.clip((np.linalg.norm(d, axis=2).max(1) - 0.4) / 0.8, 0, 1)
+    vus = np.array(vus)
+    # Un trou de quelques images (main qui passe) n'est pas une autre scène
+    vus = np.array([vus[max(0, i - 8): i + 9].any() for i in range(n)])
+    return coins + d * (part * part * (3 - 2 * part))[:, None, None], vus
+
+
+# ------------------------------------------------------------ ce qui est devant l'écran
+
+
+def personnes_devant(image, coins):
+    """Les personnes de l'image dont une partie est sur l'écran et une autre dehors (un portrait affiché n'en sort pas)."""
+    import devant
+
+    garde = []
+    for pts, conf in devant.gens(image):
+        vu = pts[conf > devant.SUR]
+        if len(vu) < 8:
+            continue
+        dans = np.array([cv2.pointPolygonTest(coins.astype(np.float32), (float(x), float(y)), False) >= 0 for x, y in vu])
+        if (~dans).mean() > 0.1:
+            garde.append((pts, conf))
+    return garde
+
+
+def _restes(image, masque, coins, personnes, decor):
+    """0 ou 1 : l'ancien écran resté dans le contour, autour de la tête. Des cheveux noirs sur un écran sombre trompent le contour ;
+    mais l'écran a des couleurs plates, qui touchent le reste de l'écran, et ses icônes ne bougent pas."""
+    import devant
+
+    h, l = masque.shape
+    ecran = np.zeros((h, l), np.uint8)
+    cv2.fillConvexPoly(ecran, coins.round().astype(np.int32), 1)
+    pres, coeur = np.zeros((h, l), np.uint8), np.zeros((h, l), np.uint8)
+    for g in personnes:
+        v = devant._visage(*g)
+        if v is None:
+            continue
+        t, c = float(np.ptp(v, 0).max()), v.mean(0)
+        cv2.circle(pres, tuple(int(x) for x in c), int(2.6 * t), 1, -1)
+        haut = c + (c - v[v[:, 1].argmax()]) * 0.9
+        coque = cv2.convexHull(np.vstack([v, haut[None]]).astype(np.float32)).round().astype(np.int32)
+        cv2.fillConvexPoly(coeur, coque, 1)
+        cv2.polylines(coeur, [coque], True, 1, max(3, int(0.08 * t)))
+    zone = (ecran > 0) & (coeur == 0)
+    pres = pres > 0
+    libre = zone & (masque < 0.05)
+    tete = pres & zone
+    if libre.sum() < 200:
+        return np.zeros((h, l), np.float32)
+    doux = cv2.GaussianBlur(image, (0, 0), 0.8).astype(np.float32)
+    clair = doux.max(2)
+    sombre = doux[libre & pres & (clair < 60)]
+    pareil = np.zeros((h, l), bool)
+    if len(sombre) > 200:
+        moyenne = np.median(sombre, 0)
+        ecart = max(5.0, 2.5 * float(np.median(np.abs(sombre - moyenne).max(1))))
+        pareil = np.abs(doux - moyenne).max(2) < min(ecart, 12.0)
+    pareil &= tete
+    pareil |= np.abs(doux - decor).max(2) < np.where(clair > 45, 16, 5)
+    t, sat, _ = cv2.split(cv2.cvtColor(image, cv2.COLOR_RGB2HSV))
+    pareil |= tete & (sat > 120) & (clair > 70) & (t > 24) & (t < 172)  # une icône vive n'est ni peau ni cheveux
+    ouvert = cv2.morphologyEx(((pareil & zone) | libre).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    ouvert = cv2.morphologyEx(ouvert, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) & zone
+    _, parts = cv2.connectedComponents(ouvert)
+    dehors = np.unique(parts[libre & (ouvert > 0)])
+    return (np.isin(parts, dehors[dehors > 0]) & zone).astype(np.float32)
+
+
+def _amener(image, de, vers, hors=0.0):
+    """L'image telle qu'on la verrait si l'écran passait de « de » à « vers » (la caméra bouge). La même si elle ne bouge pas."""
+    if np.abs(de - vers).max() < 0.05:
+        return image
+    H = cv2.getPerspectiveTransform(de.astype(np.float32), vers.astype(np.float32))
+    return cv2.warpPerspective(image, H, image.shape[1::-1], flags=cv2.INTER_LINEAR, borderValue=(hors,) * 3)
+
+
+def devant_ecran(images, coins, premiere, cache0, coins0):
+    """Un masque 0 à 1 par image : ce qui est devant l'écran. coins : la place de l'écran dans chaque image, coins0 : dans la première."""
+    import devant
+    import fidele
+
+    n = len(images)
+    lus = {i: personnes_devant(images[i], coins[i]) for i in sorted({*range(0, n, devant.PAS), n - 1})}
+    points = devant._suivre(lus, n)
+    if not any(points):
+        return [np.zeros(images[0].shape[:2], np.float32)] * n
+
+    with ThreadPoolExecutor(6) as p:
+        brut = list(p.map(lambda i: devant.silhouette(images[i], points[i], cote=560, marge=3) if points[i] else np.zeros(images[i].shape[:2], np.float32), range(n)))
+        # Ce que l'écran montre quand la personne n'est pas devant : quelques images suffisent
+        choix = np.linspace(0, n - 1, min(n, 15)).astype(int)
+        pile = np.stack([_amener(images[i].astype(np.float32), coins[i], coins0, -999.0) for i in choix])
+        pile[np.stack([_amener(brut[i], coins[i], coins0, 1.0) for i in choix]) > 0.05] = np.nan
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # toujours caché : pas de valeur
+            decor = np.nan_to_num(np.nanmedian(pile, 0), nan=-999)
+        del pile
+
+        def un(i):
+            if not points[i]:
+                return brut[i]
+            m = brut[i]
+            reste = _restes(images[i], m, coins[i], points[i], _amener(decor, coins0, coins[i], -999.0))
+            # Les lettres de l'ancien écran, juste à côté de la personne, ne sont pas elle
+            lettres = fidele._ecriture(_amener(premiere.astype(np.float32), coins0, coins[i]), images[i], max(images[i].shape[:2]) / 1080)
+            reste = np.maximum(reste, (lettres * (1 - _amener(cache0, coins0, coins[i], 1.0)) * (1 - devant.tetes(images[i], points[i])) > 0.5).astype(np.float32))
+            plein = (m > 0.5).astype(np.uint8)
+            net = (plein & (reste < 0.5)).astype(np.uint8)
+            net = cv2.morphologyEx(net, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+            # Un creux au milieu des cheveux n'est pas l'écran : seul ce qui est vraiment dehors s'en va
+            for g in points[i]:
+                v = devant._visage(*g)
+                if v is not None:
+                    t, c = float(np.ptp(v, 0).max()), v.mean(0)
+                    k = max(3, int(0.5 * t)) | 1
+                    tete = np.zeros_like(net)
+                    cv2.circle(tete, tuple(int(x) for x in c), int(2.6 * t), 1, -1)
+                    ferme = cv2.morphologyEx(net, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+                    net |= ferme & tete & plein & (cv2.blur(images[i], (3, 3)).max(2) < 60).astype(np.uint8)
+            contours, _ = cv2.findContours(net, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            bouche = np.zeros_like(net)
+            cv2.drawContours(bouche, contours, -1, 1, -1)
+            net |= bouche & plein  # un trou fermé, au milieu de la personne
+            nb, parts, taille, _ = cv2.connectedComponentsWithStats(net)
+            net = np.isin(parts, [k for k in range(1, nb) if taille[k, 4] > 0.15 * taille[1:, 4].max()])
+            return cv2.GaussianBlur(net.astype(np.float32), (0, 0), 1.0)
+
+        m = list(p.map(un, range(n)))
+    # Bord calme : la médiane de trois images voisines
+    return [np.median(m[max(0, i - 1): i + 2], axis=0).astype(np.float32) if 0 < i < n - 1 else m[i] for i in range(n)]
+
+
+# ------------------------------------------------------------ les pièces qui glissent
+
+
+def _anneau(n):
+    a = np.ones((n, n), np.uint8)
+    b = max(2, round(n * 0.1))
+    a[b:-b, b:-b] = 0
+    return a
+
+
+def _case(toile, x, y, n):
+    """Le carré n x n centré sur (x, y), ramené dans la toile, et son coin."""
+    h, l = toile.shape[:2]
+    x0, y0 = int(np.clip(round(x - n / 2), 0, l - n)), int(np.clip(round(y - n / 2), 0, h - n))
+    return toile[y0: y0 + n, x0: x0 + n], x0, y0
+
+
+def centrer(toile, p, n, sur=0.8):
+    """Le milieu de la case autour d'un clic approximatif : là où le tour du carré est le plus uni, sans bout de pièce."""
+    flou = cv2.GaussianBlur(toile, (0, 0), max(0.8, n / 60)).astype(np.float32)
+    b, pas, tour = max(2, round(n * 0.09)), max(1, n // 32), _anneau(n)
+    tour[:b // 2] = tour[-(b // 2):] = 0  # la ligne entre deux cases ne compte pas
+    tour[:, :b // 2] = tour[:, -(b // 2):] = 0
+    essais = []
+    for dy in range(-(n // 4), n // 4 + 1, pas):
+        for dx in range(-(n // 4), n // 4 + 1, pas):
+            c, x0, y0 = _case(flou, p[0] + dx, p[1] + dy, n)
+            essais.append((float(c[tour > 0].std(0).mean()) + 4 * np.hypot(dx, dy) / n, x0 + n / 2, y0 + n / 2))
+    v, x, y = min(essais)
+    ici = float(_case(flou, *p, n)[0][tour > 0].std(0).mean())
+    return np.float64([x, y]) if v < sur * ici else None
+
+
+def case_vide(toile, x, y, n):
+    """Ce qu'on verrait ici sans la pièce : une autre case vide du plateau, de même contour. Sur un croisement
+    de lignes (second résultat : vrai), les lignes sont continuées."""
+    ici, x0, y0 = _case(toile, x, y, n)
+    if (croix := _croisement(ici)) is not None:
+        return croix, True
+    anneau = _anneau(n)
+    e = max(1, n // 24)  # recherche en petit, puis place exacte
+    p = lambda im: cv2.resize(im, None, fx=1 / e, fy=1 / e, interpolation=cv2.INTER_AREA) if e > 1 else im
+    petite, modele = p(toile), p(ici)
+    d = cv2.matchTemplate(petite.astype(np.float32), modele.astype(np.float32), cv2.TM_SQDIFF, mask=np.repeat(_anneau(modele.shape[0])[..., None], 3, 2).astype(np.float32))
+    d = np.sqrt(np.maximum(d, 0) / (3 * _anneau(modele.shape[0]).sum()))
+    r = max(1, modele.shape[0] // 2)
+    cv2.rectangle(d, (x0 // e - r, y0 // e - r), (x0 // e + r, y0 // e + r), 1e6, -1)
+    choix = []
+    for _ in range(40):
+        v, _, (a, b), _ = cv2.minMaxLoc(d)
+        if v > 40:
+            break
+        c = petite[b: b + modele.shape[0], a: a + modele.shape[1]].astype(np.float32)
+        choix.append((float(cv2.cvtColor(c.astype(np.uint8), cv2.COLOR_RGB2GRAY).std()), a, b, v))
+        cv2.rectangle(d, (a - r, b - r), (a + r, b + r), 1e6, -1)
+    if choix:
+        # Même tour de case d'abord ; parmi elles, celle où il n'y a rien
+        _, a, b, _ = min(c for c in choix if c[3] <= min(x[3] for x in choix) + 8)
+        mieux = None
+        for yy in range(max(0, b * e - e - 1), min(toile.shape[0] - n, b * e + e + 1) + 1):
+            for xx in range(max(0, a * e - e - 1), min(toile.shape[1] - n, a * e + e + 1) + 1):
+                c = toile[yy: yy + n, xx: xx + n]
+                v = np.abs(c.astype(np.int16) - ici)[anneau > 0].mean()
+                if mieux is None or v < mieux[0]:
+                    mieux = (v, c)
+        if mieux and mieux[0] < 30:
+            return mieux[1].copy(), False
+    m = np.zeros((n, n), np.uint8)
+    cv2.circle(m, (n // 2, n // 2), round(n * 0.42), 1, -1)
+    return cv2.inpaint(ici.copy(), m, 5, cv2.INPAINT_TELEA), False
+
+
+def _croisement(ici):
+    """Pièce posée sur un croisement de lignes (fanorona, marelle…) : le fond, et les lignes qui sortent de la pièce menées jusqu'au
+    milieu. None : ce n'est pas un croisement."""
+    n = ici.shape[0]
+    f = cv2.GaussianBlur(ici, (0, 0), max(0.6, n / 160)).astype(np.float32)
+    tour = f[_anneau(n) > 0]
+    fond = np.median(tour, 0)
+    if (np.abs(tour - fond).max(1) < 30).mean() < 0.55:  # bord de case, dessin : pas un fond uni
+        return None
+    c, traits = (n - 1) / 2, []
+    large = np.arange(-0.14 * n, 0.14 * n + 0.5, 0.5)
+    for k in range(8):
+        d = np.float64([np.cos(k * np.pi / 4), np.sin(k * np.pi / 4)])
+        cote, bout = np.float64([-d[1], d[0]]), (0.485 * n) / max(abs(d))
+        vus = []
+        for loin in np.linspace(0.9, 1.0, 5) * bout:
+            p = c + d * loin + large[:, None] * cote
+            v = cv2.remap(f, p[:, 0].astype(np.float32)[None], p[:, 1].astype(np.float32)[None], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[0]
+            e = np.abs(v - fond).max(1)
+            plein = e > max(35.0, 0.5 * e.max())
+            if not plein.any() or np.ptp(large[plein]) > 0.13 * n:  # rien, ou trop large pour une ligne
+                continue
+            vus.append((large[plein].mean(), max(1.0, np.ptp(large[plein]) + 0.5), v[e.argmax()]))
+        if len(vus) >= 4:
+            traits.append((d, bout, *(np.median(np.array([x[j] for x in vus]), 0) for j in range(3))))
+    if sum(min(abs(d)) < 0.1 for d, *_ in traits) < 2:  # au moins deux lignes droites ; les coins d'une case n'en sont pas
+        return None
+    # Le croisement : le point le plus proche de toutes les lignes
+    A, b = np.zeros((2, 2)), np.zeros(2)
+    for d, bout, ecart, _, _ in traits:
+        cote = np.float64([-d[1], d[0]])
+        P = np.outer(cote, cote)
+        A, b = A + P, b + P @ (c + d * bout + cote * ecart)
+    centre = np.linalg.solve(A, b) if np.linalg.cond(A) < 50 else np.float64([c, c])
+    if np.abs(centre - c).max() > 0.2 * n:
+        return None
+    vide = np.repeat(np.repeat(fond[None, None], n, 0), n, 1).astype(np.float32)
+    vide += cv2.resize(np.random.default_rng(1).normal(0, 1, (n, n, 1)).astype(np.float32), (n, n))[..., None] * float(np.median(np.abs(tour - fond)))
+    for d, bout, ecart, epais, couleur in traits:
+        m = np.zeros((n, n), np.uint8)
+        fin = c + d * bout * 1.1 + np.float64([-d[1], d[0]]) * ecart
+        cv2.line(m, tuple(int(round(v * 16)) for v in centre), tuple(int(round(v * 16)) for v in fin), 255, max(1, int(round(epais - 0.8))), cv2.LINE_AA, 4)
+        a = (m / 255.0)[..., None]
+        vide = vide * (1 - a) + couleur * a
+    return vide.clip(0, 255).round().astype(np.uint8)
+
+
+def decouper_piece(ici, vide, e):
+    """Opacité de la pièce : ce qui diffère de la case vide, trous remplis, au milieu de la case. None : il n'y en a pas."""
+    n = ici.shape[0]
+    d = (np.abs(cv2.GaussianBlur(ici, (0, 0), 0.6 * e).astype(np.int16) - cv2.GaussianBlur(vide, (0, 0), 0.6 * e)).sum(2) > 70).astype(np.uint8)
+    b = max(2, round(n * 0.05))
+    d[:b] = d[-b:] = 0
+    d[:, :b] = d[:, -b:] = 0
+    d = cv2.morphologyEx(d, cv2.MORPH_CLOSE, np.ones((2 * round(1.5 * e) + 1,) * 2, np.uint8))
+    contours, _ = cv2.findContours(d, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    m, gros = np.zeros((n, n), np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, n // 9),) * 2)
+    for c in contours:
+        un = np.zeros((n, n), np.uint8)
+        cv2.drawContours(un, [c], -1, 1, -1)
+        if cv2.morphologyEx(un, cv2.MORPH_OPEN, gros).any():  # une ligne du plateau est fine, une pièce ne l'est pas
+            m |= un
+    if m.sum() < 0.05 * n * n:
+        return None
+    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 0.5 * e)
+
+
+def _caler(toile, depart, arrivee, n):
+    """La place d'arrivée remise au milieu de sa case, ou au croisement de lignes (fanorona) comme la pièce au départ."""
+    if (c := centrer(toile, arrivee, n, 0.4)) is not None:
+        return c
+    g = cv2.cvtColor(toile, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    g = cv2.GaussianBlur(cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)), (0, 0), max(1.0, n / 40))
+    r, s = round(n * 0.6), round(n * 0.3)
+    prendre = lambda p, k: cv2.copyMakeBorder(g, k, k, k, k, cv2.BORDER_CONSTANT)[round(p[1]): round(p[1]) + 2 * k, round(p[0]): round(p[0]) + 2 * k]
+    m = np.ones((2 * r, 2 * r), np.float32)
+    cv2.circle(m, (r, r), round(n * 0.42), 0, -1)
+    zone, modele = prendre(arrivee, r + s), prendre(depart, r)
+    if zone.shape != (2 * (r + s),) * 2 or modele.shape != m.shape:
+        return arrivee
+    c = np.nan_to_num(cv2.matchTemplate(zone, modele, cv2.TM_CCORR_NORMED, mask=m), nan=0, posinf=0, neginf=0)
+    _, v, _, (x, y) = cv2.minMaxLoc(c)
+    return arrivee + np.float64([x - s, y - s]) if v > 0.6 and v > 1.15 * np.median(c) else arrivee
+
+
+class Pieces:
+    """Les coups choisis, joués l'un après l'autre sur l'image du début redressée."""
+
+    def __init__(self, toile, coups, n, e):
+        self.etapes, fond, libre = [], toile.copy(), 0.0
+        for de, vers, t in sorted(coups, key=lambda c: c[2]):
+            de = np.float64(de) if (c := centrer(fond, de, n)) is None else c
+            ici, x0, y0 = _case(fond, *de, n)
+            vide, lignes = case_vide(fond, *de, n)
+            a = decouper_piece(ici, vide, e)
+            if a is not None and lignes:  # posée sur un croisement : son milieu est le croisement
+                x, y, u, v = cv2.boundingRect((a > 0.5).astype(np.uint8))
+                de = np.float64([x0 + x + u / 2, y0 + y + v / 2])
+                ici, x0, y0 = _case(fond, *de, n)
+                vide = case_vide(fond, *de, n)[0]
+                a = decouper_piece(ici, vide, e)
+            if a is None:
+                raise ValueError(f"Aucune pièce n'a été trouvée à l'endroit choisi (déplacement à {t:.1f} s). Cliquez au milieu de la pièce et réglez la taille d'une case.")
+            piece = ici.copy()
+            vers = _caler(fond, np.float64(de), np.float64(vers), n)
+            sans = fond.copy()
+            sans[y0: y0 + n, x0: x0 + n] = self._fondre(ici, vide, a)
+            x1, y1 = x0 + vers[0] - de[0], y0 + vers[1] - de[1]
+            # Une pièce déjà là est prise : elle s'en va quand l'autre arrive
+            libere = sans.copy()
+            la, xa, ya = _case(sans, x1 + n / 2, y1 + n / 2, n)
+            vide = case_vide(sans, x1 + n / 2, y1 + n / 2, n)[0]
+            prise = decouper_piece(la, vide, e)
+            if prise is not None:
+                libere[ya: ya + n, xa: xa + n] = self._fondre(la, vide, prise)
+            debut = max(float(t), libre)
+            libre = debut + GLISSE_S
+            fond = self._poser(libere, piece, a, x1, y1)
+            self.etapes.append((debut, sans, libere, fond, piece, a, (x0, y0), (x1, y1)))
+        self.debut = toile
+
+    @staticmethod
+    def _fondre(ici, vide, a):
+        k = max(3, ici.shape[0] // 12) | 1
+        m = cv2.GaussianBlur(cv2.dilate(a, np.ones((k, k), np.uint8)), (0, 0), k / 4)[..., None]
+        return (ici * (1 - m) + vide * m).round().astype(np.uint8)
+
+    @staticmethod
+    def _poser(fond, piece, a, x, y):
+        h, l = fond.shape[:2]
+        M = np.float64([[1, 0, x], [0, 1, y]])
+        p = cv2.warpAffine(piece, M, (l, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        m = cv2.warpAffine(a, M, (l, h), flags=cv2.INTER_LINEAR)
+        out, (ys, xs) = fond.copy(), np.where(m > 0)
+        k = m[ys, xs][:, None]
+        out[ys, xs] = (fond[ys, xs] * (1 - k) + p[ys, xs] * k).round()
+        return out
+
+    def image(self, t):
+        fond = self.debut
+        for debut, sans, libere, apres, piece, a, (x0, y0), (x1, y1) in self.etapes:
+            if t < debut:
+                return fond
+            k = min(1.0, (t - debut) / GLISSE_S)
+            if k < 1:
+                s = k * k * (3 - 2 * k)
+                return self._poser(libere if k > 0.75 else sans, piece, a, x0 + (x1 - x0) * s, y0 + (y1 - y0) * s)
+            fond = apres
+        return fond
+
+
+# ------------------------------------------------------------ le travail
+
+
+def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None):
+    """coins : [[x, y]] x 4 (haut gauche, haut droite, bas droite, bas gauche) de 0 à 1 dans la première image. jeu : la vidéo du vrai
+    jeu ; sinon coups : [(de, vers, t)] de 0 à 1 et case : côté d'une case, en part de la largeur."""
+    l, h, fps = _taille_cadence(entree_video)
+    q0 = np.float64(coins) * (l, h)
+    if not cv2.isContourConvex(q0.astype(np.float32).reshape(-1, 1, 2)) or cv2.contourArea(q0.astype(np.float32)) < 0.002 * l * h:
+        raise ValueError("Les quatre coins de l'écran ne forment pas un écran. Replacez-les.")
+    premiere = next(images_de(entree_video, l, h)).copy()
+    import devant
+
+    gens0 = personnes_devant(premiere, q0)
+    cache0 = devant.silhouette(premiere, gens0) if gens0 else np.zeros((h, l), np.float32)
+    places, vus = suivre(images_de(entree_video, l, h), q0, cache0)
+    total = len(places)
+    avancer(10)
+
+    cote = lambda a, b: np.linalg.norm(q0[a] - q0[b])
+    e = 1 if jeu else 2  # les pièces sont redressées en double : l'image du plateau ne perd rien
+    cl, ch = (max(16, 2 * round((x + y) * e / 4)) for x, y in ((cote(0, 1), cote(3, 2)), (cote(0, 3), cote(1, 2))))
+    rect = np.float32([[0, 0], [cl, 0], [cl, ch], [0, ch]])
+    droit = cv2.getPerspectiveTransform(q0.astype(np.float32), rect)
+    opaque = np.ones((ch, cl), np.float32)
+    if jeu:
+        cadre = (f"scale={cl}:{ch}:force_original_aspect_ratio=increase:flags=area,crop={cl}:{ch}" if remplir
+                 else f"scale={cl}:{ch}:force_original_aspect_ratio=decrease:flags=area,pad={cl}:{ch}:(ow-iw)/2:(oh-ih)/2")
+        flux = images_de(jeu, cl, ch, f"fps={fps}", cadre, "setsar=1", avant=("-ss", f"{max(0.0, depart):.3f}"))
+        toiles = lambda: flux
+    else:
+        toile = cv2.warpPerspective(premiere, droit, (cl, ch), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        pt = lambda p: cv2.perspectiveTransform((np.float64(p) * (l, h)).reshape(1, 1, 2), droit.astype(np.float64)).ravel()
+        n = int(round(case * l * e))
+        if not 12 <= n <= min(cl, ch):
+            raise ValueError("La taille d'une case ne va pas avec l'écran choisi.")
+        jeu_pieces = Pieces(toile, [(pt(a), pt(b), t) for a, b, t in coups], n, e)
+        # La personne de la première image n'est pas un bout du plateau
+        opaque = 1 - cv2.warpPerspective(cache0, droit, (cl, ch))
+        toiles = lambda: (jeu_pieces.image(i / fps) for i in range(total))
+
+    p = subprocess.Popen([_ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{l}x{h}", "-r", f"{fps}", "-i", "-", "-i", entree_video, "-map", "0:v", "-map", "1:a?",
+                          "-c:v", "libx264", "-crf", "15", "-preset", "medium", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                          "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:a", "copy", "-movflags", "+faststart", sortie], stdin=subprocess.PIPE)
+
+    def composer(args):
+        image, toile, q, vu, m = args
+        if not vu:
+            return image
+        H = cv2.getPerspectiveTransform(rect, q.astype(np.float32))
+        x0, y0 = np.maximum(np.floor(q.min(0)).astype(int) - 2, 0)
+        x1, y1 = np.minimum(np.ceil(q.max(0)).astype(int) + 2, (l, h))
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            return image
+        T = np.float64([[1, 0, -x0], [0, 1, -y0], [0, 0, 1]]) @ H
+        taille = (int(x1 - x0), int(y1 - y0))
+        neuf = cv2.warpPerspective(toile, T, taille, flags=cv2.INTER_AREA if e > 1 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+        a = cv2.warpPerspective(opaque, T, taille, flags=cv2.INTER_LINEAR)
+        bord = np.zeros((taille[1], taille[0]), np.uint8)
+        cv2.fillConvexPoly(bord, ((q - (x0, y0)) * 16).round().astype(np.int32), 255, cv2.LINE_AA, 4)
+        a = (a * (bord / 255.0) * (1 - m[y0:y1, x0:x1]))[..., None]
+        out = image.copy()
+        out[y0:y1, x0:x1] = (image[y0:y1, x0:x1] * (1 - a) + neuf * a).clip(0, 255).round().astype(np.uint8)
+        return out
+
+    source, contenu, derniere, i = images_de(entree_video, l, h), iter(toiles()), None, 0
+    try:
+        with ThreadPoolExecutor(6) as fils:
+            while True:
+                lot = [im for _, im in zip(range(min(LOT, total - i)), source)]
+                if not lot:
+                    break
+                bande = []
+                for _ in lot:  # jeu plus court que la vidéo : sa dernière image reste
+                    derniere = next(contenu, derniere)
+                    bande.append(derniere)
+                if bande[0] is None:
+                    raise RuntimeError("La vidéo du jeu ne peut pas être lue, ou elle commence après sa fin.")
+                m = devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
+                for im in fils.map(composer, zip(lot, bande, places[i: i + len(lot)], vus[i: i + len(lot)], m)):
+                    p.stdin.write(np.ascontiguousarray(im).tobytes())
+                i += len(lot)
+                avancer(10 + 88 * i / total)
+    finally:
+        p.stdin.close()
+        code = p.wait()
+    if code:
+        raise RuntimeError("La vidéo n'a pas pu être écrite.")
+    return {"images": total, "taille": f"{l}x{h}", "fps": round(fps, 3), "vu": round(float(vus.mean()), 2)}
+
+
+def travail(entree):
+    """Mode « ecran » du serveur vidéo : aucun modèle à charger."""
+    import requests
+
+    from prises import prendre
+    from progression import signaler
+
+    with tempfile.TemporaryDirectory() as d:
+        video, jeu, sortie = (os.path.join(d, n) for n in ("video.mp4", "jeu", "sortie.mp4"))
+        signaler("calcul", 0, "jeu sur l'écran", forcer=True)
+        prendre(entree["video_url"], video)
+        if entree.get("jeu_url"):
+            prendre(entree["jeu_url"], jeu)
+        try:
+            r = montrer(video, sortie, entree["coins"], jeu if entree.get("jeu_url") else None, float(entree.get("depart") or 0), bool(entree.get("remplir")),
+                        [(c["de"], c["vers"], float(c["t"])) for c in entree.get("coups") or []], float(entree.get("case") or 0), lambda pct: signaler("calcul", pct, "jeu sur l'écran"))
+        except ValueError as x:  # réglage à revoir : le refaire donnerait la même réponse
+            return {"error": str(x)}
+        with open(sortie, "rb") as f:
+            envoi = requests.put(entree["upload_url"], data=f, headers={"Content-Type": "video/mp4", "x-upsert": "true"}, timeout=600)
+    if not envoi.ok:
+        return {"error": f"Envoi de la vidéo refusé ({envoi.status_code}) : {envoi.text[:200]}"}
+    return {"video_path": entree["video_path"], **r}

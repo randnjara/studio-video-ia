@@ -1,12 +1,13 @@
 "use client";
 
-import { Download, FastForward, Images, LayoutGrid, List, PencilLine, Play, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Download, FastForward, Gamepad2, Images, LayoutGrid, List, PencilLine, Play, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
 import { Assemblage } from "../lipsync/assemblage";
 import { horloge } from "./onde";
+import { JeuEcran } from "./jeu-ecran";
 import { Retouches, type SequenceFaite } from "./retouches";
 import { annulerAnimation, reessayerAnimation, supprimerAnimation } from "./actions";
 
@@ -17,6 +18,7 @@ const ETAPES: Record<string, string> = {
   "animation-clip": "Création des mouvements",
   "animation-zone": "Correction de la zone peinte",
   "animation-bouche": "La bouche suit la voix",
+  "animation-ecran": "Le jeu est posé sur l'écran",
 };
 
 export type ResultatAnimation = {
@@ -32,6 +34,8 @@ export type ResultatAnimation = {
   suite: { format: string; resolution: string; fps: string; image: string | null } | null;
   importee: boolean;
   sequences: SequenceFaite[];
+  // Un jeu est montré sur l'écran ; « avant » : la vidéo sans lui
+  jeu: { avant: string | null } | null;
   erreur: string | null;
 };
 
@@ -45,6 +49,8 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
   const [actualise, actualiser] = useTransition();
   const montrees = resultats.filter((r) => sansAccent(r.titre).includes(sansAccent(cherche.trim())));
   const [ouverte, setOuverte] = useState<string | null>(null);
+  const [jeuDe, setJeuDe] = useState<string | null>(null);
+  const avecJeu = resultats.find((r) => r.id === jeuDe && r.url && r.etat !== "en_cours");
   // Vidéos cochées pour être assemblées, dans l'ordre où elles ont été cochées
   const [cochees, setCochees] = useState<string[]>([]);
   const cocher = (id: string) => setCochees((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
@@ -113,6 +119,7 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
       </div>
       <Assemblage choisies={aAssembler.map((r) => ({ id: r.version, titre: r.titre, url: r.url! }))} nom="animation-voix-montage" />
       {choisie ? <Retouches key={choisie.id + choisie.url} id={choisie.id} titre={choisie.titre} importee={choisie.importee} sequences={choisie.sequences} fermer={() => setOuverte(null)} /> : null}
+      {avecJeu ? <JeuEcran key={`jeu-${avecJeu.id}-${avecJeu.version}`} id={avecJeu.id} titre={avecJeu.titre} url={avecJeu.jeu?.avant ?? avecJeu.url!} pose={Boolean(avecJeu.jeu)} fermer={() => setJeuDe(null)} /> : null}
       {montrees.length ? null : <p className="text-sm text-sourdine">Aucune vidéo ne porte ce nom.</p>}
       <div className={`grid gap-3 ${enListe ? "" : "md:grid-cols-2 2xl:grid-cols-3"}`}>
         {montrees.map((r) => {
@@ -143,8 +150,13 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {r.url && r.sequences.length && !tourne ? (
-                      <button type="button" className="bouton-discret flex-1 px-2! py-1! text-sm" aria-expanded={ouverte === r.id} onClick={() => setOuverte(ouverte === r.id ? null : r.id)}>
+                      <button type="button" className="bouton-discret flex-1 px-2! py-1! text-sm" aria-expanded={ouverte === r.id} onClick={() => { setJeuDe(null); setOuverte(ouverte === r.id ? null : r.id); }}>
                         <PencilLine className="size-4" aria-hidden /> Retoucher
+                      </button>
+                    ) : null}
+                    {r.url && !tourne ? (
+                      <button type="button" className="bouton-discret px-2! py-1! text-sm" aria-expanded={jeuDe === r.id} title="Montrer un vrai jeu sur l'écran ou le plateau de cette vidéo" onClick={() => { setOuverte(null); setJeuDe(jeuDe === r.id ? null : r.id); }}>
+                        <Gamepad2 className="size-4" aria-hidden /> Jeu
                       </button>
                     ) : null}
                     {r.url ? (

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { decouper, demandeTextes, lireClips, lireImprimes, lireReglages, partagerPhrases, promptDuClip, textesDeSecours } from "../src/lib/animation-types.ts";
+import { decouper, demandeTextes, lireClips, lireEcran, lireImprimes, lireReglages, partagerPhrases, promptDuClip, textesDeSecours } from "../src/lib/animation-types.ts";
 
 const base = { photo: "p1/photos/a.jpg", prompt: "Elle lève la main.", duree: 5 };
 const ok = (p: object) => {
@@ -70,3 +70,16 @@ const gs = { ...ok({ ...base, duree: 8 }), suite: "p0" };
 assert.deepEqual(decouper(gs).map((q) => q.depart), [undefined, undefined]);
 assert.match(demandeTextes(gs, decouper(gs)), /last picture of the previous video/);
 assert.doesNotMatch(demandeTextes(d, decouper(d)), /previous video/);
+
+// Jeu sur l'écran : coins dans l'ordre, fichier du projet, déplacements complets et remis dans l'ordre du temps
+const coins = [[0.2, 0.1], [0.8, 0.1], [0.8, 0.5], [0.2, 0.5]];
+const jeu = { genre: "video", coins, jeu: "p1/mouvements/j.mp4", depart: 2 };
+assert.deepEqual(lireEcran(jeu, "p1"), { ...jeu, remplir: false });
+for (const faux of [
+  null, { ...jeu, genre: "autre" }, { ...jeu, jeu: "p2/mouvements/j.mp4" }, { ...jeu, jeu: "p1/mouvements/../j.mp4" }, { ...jeu, coins: coins.slice(1) },
+  { ...jeu, coins: [coins[1], coins[0], coins[2], coins[3]] }, { ...jeu, coins: [...coins].reverse() }, { ...jeu, coins: [[0.2, 0.1], [1.2, 0.1], [0.8, 0.5], [0.2, 0.5]] }, { ...jeu, coins: coins.map(() => [0.5, 0.5]) },
+]) assert.equal(typeof lireEcran(faux, "p1"), "string", JSON.stringify(faux));
+const coup = (t: unknown) => ({ de: [0.3, 0.2], vers: [0.4, 0.3], t });
+const pieces = lireEcran({ genre: "pieces", coins, case: 0.05, coups: [coup(3), coup(1)] }, "p1");
+assert.deepEqual(typeof pieces === "object" && pieces.genre === "pieces" && pieces.coups.map((c) => c.t), [1, 3]);
+for (const p of [{ coups: [] }, { coups: [{ de: [0.3, 0.2], t: 1 }] }, { coups: [coup(Number.NaN)] }, { case: "" }]) assert.equal(typeof lireEcran({ genre: "pieces", coins, case: 0.05, coups: [coup(1)], ...p }, "p1"), "string", JSON.stringify(p));

@@ -2,8 +2,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
-import { type Reglages, lireReglages } from "@/lib/animation-types";
-import { corrigerZone, etatAnimation, nouvelEtat, photoDeReference, refaireSequence, reprendre } from "@/lib/animation-voix";
+import { type Reglages, lireEcran, lireReglages } from "@/lib/animation-types";
+import { changerEcran, corrigerZone, etatAnimation, nouvelEtat, photoDeReference, reessayer, refaireSequence } from "@/lib/animation-voix";
 import { ANIMATION } from "@/lib/envoi";
 import { modeLocal } from "@/lib/gpu-local";
 import { journaliser } from "@/lib/journal";
@@ -74,11 +74,11 @@ export async function lancerAnimation(projectId: string, p: Partial<Record<keyof
 
 // Dernier essai de la vidéo dont le statut convient, avec son état
 async function dernierEssai(supabase: SupabaseClient, projectId: string, statut?: string) {
-  let requete = supabase.from("takes").select("status, scene_id, controle, scenes!takes_scene_id_fkey!inner(project_id)").eq("scenes.project_id", projectId);
+  let requete = supabase.from("takes").select("status, scene_id, video_path, controle, scenes!takes_scene_id_fkey!inner(project_id)").eq("scenes.project_id", projectId);
   if (statut) requete = requete.eq("status", statut);
   const { data } = await requete.order("created_at", { ascending: false }).limit(1).maybeSingle();
   const etat = etatAnimation(data?.controle);
-  return data && etat ? { statut: data.status as string, sceneId: data.scene_id as string, etat } : null;
+  return data && etat ? { statut: data.status as string, sceneId: data.scene_id as string, video: data.video_path as string | null, etat } : null;
 }
 
 // « Réessayer » : mêmes réglages ; ce qui est déjà fait est gardé, seul ce qui manque est refait
@@ -87,7 +87,7 @@ export async function reessayerAnimation(projectId: string) {
   const dernier = await dernierEssai(supabase, projectId);
   if (!dernier) return { erreur: "Cette vidéo ne peut pas être relancée." };
   if (dernier.statut === "en_cours") return { erreur: "Cette vidéo est déjà en cours." };
-  const erreur = await demander(supabase, profile.id, projectId, dernier.sceneId, reprendre(dernier.etat));
+  const erreur = await demander(supabase, profile.id, projectId, dernier.sceneId, reessayer(dernier.etat));
   if (erreur) return { erreur };
   revalidatePath("/animation-voix");
   return { ok: true as const };
@@ -121,6 +121,23 @@ export async function retoucherAnimation(projectId: string, r: Retouche) {
   const erreur = await demander(supabase, profile.id, projectId, fini.sceneId, suite);
   if (erreur) return { erreur };
   await journaliser(supabase, profile.id, "generation", "projet", projectId, { animation: true, retouche: r.type });
+  revalidatePath("/animation-voix");
+  return { ok: true as const };
+}
+
+// « Jeu sur l'écran » d'une vidéo finie. null : le jeu est retiré
+export async function mettreJeu(projectId: string, p: unknown) {
+  const { supabase, profile } = await requireProfile();
+  if ((await dernierEssai(supabase, projectId))?.statut === "en_cours") return { erreur: "Une création est déjà en cours pour cette vidéo." };
+  const fini = await dernierEssai(supabase, projectId, "terminee");
+  if (!fini?.video) return { erreur: "La vidéo doit être finie avant de recevoir un jeu." };
+  const ecran = p === null ? null : lireEcran(p, projectId);
+  if (typeof ecran === "string") return { erreur: ecran };
+  const suite = changerEcran(fini.etat, fini.video, ecran);
+  if (typeof suite === "string") return { erreur: suite };
+  const erreur = await demander(supabase, profile.id, projectId, fini.sceneId, suite);
+  if (erreur) return { erreur };
+  await journaliser(supabase, profile.id, "generation", "projet", projectId, { animation: true, jeu: ecran?.genre ?? "retire" });
   revalidatePath("/animation-voix");
   return { ok: true as const };
 }

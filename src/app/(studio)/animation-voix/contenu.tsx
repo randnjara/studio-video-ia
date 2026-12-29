@@ -33,7 +33,7 @@ export async function ContenuAnimation() {
     if (!derniere.has(pid)) derniere.set(pid, t);
     if (t.status === "terminee" && t.video_path && !finie.has(pid)) finie.set(pid, t);
   }
-  const chemins = [...finie.values()].flatMap((t) => [t.video_path!, ...(etatAnimation(t.controle)?.clips.flatMap((c) => [c.video ?? [], c.image ?? []].flat()) ?? [])]);
+  const chemins = [...finie.values()].flatMap((t) => [t.video_path!, ...[etatAnimation(t.controle)?.sansEcran ?? []].flat(), ...(etatAnimation(t.controle)?.clips.flatMap((c) => [c.video ?? [], c.image ?? []].flat()) ?? [])]);
   const { data: liens } = chemins.length ? await supabase.storage.from("medias").createSignedUrls(chemins, 3 * 60 * 60) : { data: [] };
   const lien = new Map((liens ?? []).map((l) => [l.path, l.signedUrl]));
   const maintenant = new Date().getTime();
@@ -59,6 +59,7 @@ export async function ContenuAnimation() {
         const url = c.video ? lien.get(c.video) : undefined;
         return url ? [{ clip: k, debut: c.debut, duree: c.duree, url }] : [];
       }),
+      jeu: e?.sansEcran ? { avant: lien.get(e.sansEcran) ?? null } : null,
       erreur: t?.error ?? null,
     };
   });

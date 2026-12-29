@@ -63,10 +63,10 @@ def _suivre(lus, n):
     return sortie
 
 
-def silhouette(image, personnes):
-    """Masque 0 à 1 des personnes, à la taille de l'image."""
+def silhouette(image, personnes, cote=COTE, marge=7):
+    """Masque 0 à 1 des personnes, à la taille de l'image. marge : ce qui dépasse du contour trouvé."""
     H, L = image.shape[:2]
-    e = COTE / max(H, L)
+    e = cote / max(H, L)
     petite = cv2.resize(image, (round(L * e), round(H * e)), interpolation=cv2.INTER_AREA)
     h, l = petite.shape[:2]
     sur, zone = np.zeros((h, l), np.uint8), np.zeros((h, l), np.uint8)
@@ -119,7 +119,7 @@ def silhouette(image, personnes):
     # Seulement ce qui tient à la personne : un bouton ou une icône de l'écran, à côté d'elle, n'en fait pas partie
     _, parties = cv2.connectedComponents(m)
     m = np.where(np.isin(parties, np.unique(parties[(sur > 0) & (m > 0)])) & (m > 0), 1, 0).astype(np.uint8)
-    m = cv2.dilate(m, np.ones((7, 7), np.uint8))  # un peu trop large : au pire, quelques lettres restent comme Wan les a faites
+    m = cv2.dilate(m, np.ones((marge, marge), np.uint8))  # un peu trop large : au pire, quelques lettres restent comme Wan les a faites
     return cv2.resize(cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.2), (L, H), interpolation=cv2.INTER_LINEAR)
 
 

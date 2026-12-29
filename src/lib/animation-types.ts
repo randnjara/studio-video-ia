@@ -87,6 +87,37 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
   };
 }
 
+// « Jeu sur l'écran » d'une vidéo finie : la vidéo d'un vrai jeu, ou des pièces déplacées sur l'image. Places de 0 à 1 dans la
+// première image de la vidéo ; coins dans l'ordre haut gauche, haut droite, bas droite, bas gauche.
+export type Point = [number, number];
+export type Ecran = { genre: "video"; coins: Point[]; jeu: string; depart: number; remplir: boolean } | { genre: "pieces"; coins: Point[]; case: number; coups: { de: Point; vers: Point; t: number }[] };
+
+export function lireEcran(p: unknown, projetId: string): Ecran | string {
+  const o = (p ?? {}) as Record<string, unknown>;
+  const point = (v: unknown): Point | null => (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && x >= 0 && x <= 1) ? [v[0], v[1]] : null);
+  const coins = (Array.isArray(o.coins) ? o.coins : []).map(point);
+  if (coins.length !== 4 || coins.some((c) => !c)) return "Placez les quatre coins de l'écran.";
+  const q = coins as Point[];
+  // Tour toujours dans le même sens, sans croisement
+  const sens = q.map((a, i) => {
+    const [b, c] = [q[(i + 1) % 4], q[(i + 2) % 4]];
+    return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+  });
+  const aire = q.reduce((s, a, i) => s + a[0] * q[(i + 1) % 4][1] - q[(i + 1) % 4][0] * a[1], 0) / 2;
+  if (sens.some((x) => x <= 0) || aire < 0.002) return "Les quatre coins ne forment pas un écran. Replacez-les.";
+  if (o.genre === "video") {
+    if (typeof o.jeu !== "string" || !o.jeu.startsWith(`${projetId}/mouvements/`) || o.jeu.includes("..")) return "Ajoutez la vidéo du jeu.";
+    return { genre: "video", coins: q, jeu: o.jeu, depart: borne(o.depart, 0, 36_000) ?? 0, remplir: o.remplir === true };
+  }
+  if (o.genre !== "pieces") return "Choisissez ce que montre l'écran.";
+  const coups = (Array.isArray(o.coups) ? (o.coups as Record<string, unknown>[]) : []).slice(0, 500).map((c) => ({ de: point(c?.de), vers: point(c?.vers), t: borne(c?.t, 0, 3600) }));
+  if (!coups.length) return "Choisissez au moins un déplacement.";
+  if (coups.some((c) => !c.de || !c.vers || c.t === undefined)) return "Un déplacement n'est pas complet.";
+  const cote = borne(o.case, 0.01, 0.5);
+  if (!cote) return "Choisissez la taille d'une case.";
+  return { genre: "pieces", coins: q, case: cote, coups: (coups as { de: Point; vers: Point; t: number }[]).sort((a, b) => a.t - b.t) };
+}
+
 // Partage de la vidéo en séquences. Chaque image clé est une coupe exacte (Wan part de l'une et arrive sur l'autre : c'est
 // la transition) ; un mouvement de la timeline ouvre une séquence quand il y a la place, pour commencer au bon moment.
 // Une séquence dure 5,5 s au plus (la durée que Wan 2.2 tient bien) : au-delà, elle est coupée en parts égales.
