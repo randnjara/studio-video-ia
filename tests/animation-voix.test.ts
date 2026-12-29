@@ -83,3 +83,10 @@ const coup = (t: unknown) => ({ de: [0.3, 0.2], vers: [0.4, 0.3], t });
 const pieces = lireEcran({ genre: "pieces", coins, case: 0.05, coups: [coup(3), coup(1)] }, "p1");
 assert.deepEqual(typeof pieces === "object" && pieces.genre === "pieces" && pieces.coups.map((c) => c.t), [1, 3]);
 for (const p of [{ coups: [] }, { coups: [{ de: [0.3, 0.2], t: 1 }] }, { coups: [coup(Number.NaN)] }, { case: "" }]) assert.equal(typeof lireEcran({ genre: "pieces", coins, case: 0.05, coups: [coup(1)], ...p }, "p1"), "string", JSON.stringify(p));
+
+// Arrière-plan fixe : seulement si on le demande, et pour une image animée ; la caméra est alors dite fixe à Wan
+assert.ok(!("fond" in (lireReglages(base, "p1") as object)));
+assert.equal((lireReglages({ ...base, fond: "fixe" }, "p1") as { fond?: string }).fond, "fixe");
+assert.ok(!("fond" in (lireReglages({ source: "p1/mouvements/v.mp4", voix: "p1/voix/v.mp3", duree: 5, fond: "fixe" }, "p1") as object)));
+assert.match(promptDuClip("She waves", true, false, true), /tripod/);
+assert.doesNotMatch(promptDuClip("She waves", true), /tripod/);

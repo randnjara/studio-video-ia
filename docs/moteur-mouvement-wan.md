@@ -62,3 +62,22 @@ Deux mesures du « visage resté collé » ont été essayées au processeur sur
 ## Essai du 29/12/2026 : décalage 5 contre 3, un seul clip
 
 Même photo (femme devant un écran d'échecs), même graine, même consigne, 720p, 4 étapes. Amplitude de la tête 0,08 contre 0,08 et des mains 0,27 / 0,17 contre 0,28 / 0,18 (en largeurs de visage) : aucune différence utile. Les pièces d'échecs sont fausses dans les deux. Le décalage reste à 3 ; un seul clip ne dit rien des autres scènes. Le visage n'est plus coupé (cause 1 corrigée). Lettres en double près de la personne, vues sur ce clip : corrigées dans `devant.py` et `fidele.py`.
+
+## Fond fixe (29/12/2026)
+
+Menu « Animation & Voix », choix « Arrière-plan : fixe, identique à la photo ». Code : `worker/fond.py`, appelé par `deposer_video` ; sans ce choix, rien ne change.
+
+Wan redessine toute l'image. Pour chaque image du clip : décor suivi par flux optique et ramené au cadrage de la photo, lumière d'ensemble recalée, personne détourée (DWPose et GrabCut, déjà installés), puis tout ce qui n'est ni la personne, ni ce qu'elle tient, ni la place quittée redevient le pixel de la photo. Une image finale avec un autre décor : chaque décor reste exact, le changement se fait d'un coup. Aucun modèle ajouté, calcul au processeur, 15 à 70 s par clip de 5 s selon la taille et la charge.
+
+Écart moyen avec la photo, loin de la personne (0 à 255), avant et après, sur des clips du studio :
+
+| Clip | Avant | Après |
+|---|---|---|
+| Présentatrice devant un écran plein de texte | 9,62 | 0,11 |
+| Homme debout | 7,09 | 0,00 |
+| Homme qui parle | 5,16 | 0,00 |
+| Mains jointes puis ouvertes | 19,76 | 0,00 |
+| Boîte prise, montrée, reposée | 2,87 | 0,00 |
+| Femme dans un parc (feuillage) | 48,1 | 2,58 |
+
+Refus dits à la personne : aucune personne trouvée, caméra trop déplacée (femme qui avance vers la caméra), décor de départ différent de la photo. Limites : une seule famille de sujets, les personnes (véhicules, animaux : il faut un modèle de segmentation, SAM 2.1 small, 0,18 Go, Apache 2.0) ; petites lettres collées à l'épaule encore imparfaites ; un écran dont le contenu doit bouger se fige.

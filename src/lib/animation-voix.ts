@@ -14,7 +14,7 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean };
+export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 export type Etat = {
   v: number;
@@ -27,7 +27,7 @@ export type Etat = {
   photoUrl?: string;
   clips: Clip[];
   corrections: Correction[];
-  precedent?: { video: string; t: number; image: string }; // fin de la vidéo continuée (reglages.suite)
+  precedent?: { video: string; t: number; image: string; fond?: string }; // fin de la vidéo continuée (reglages.suite)
   objets?: Record<string, Cadre[]>; // objets imprimés de chaque photo de référence
   bouche: Travail;
   // Jeu montré sur l'écran, posé en dernier. sansEcran : la même vidéo avant lui, pour en changer sans rien recréer
@@ -96,11 +96,18 @@ export function finDe(essais: { status: string; controle: unknown }[]): { preced
   const c = e?.clips.at(-1);
   if (!e || !c?.video || !c.image) throw new Error("La vidéo à continuer n'est pas finie. Relancez-la, puis réessayez celle-ci.");
   // Le clip dépasse un peu la fin de la vidéo : on repart de l'image qui suit la dernière montrée
-  return { precedent: { video: c.video, t: Math.min(c.duree, Math.max(0, e.reglages.duree - c.debut)), image: c.image }, objets: e.objets?.[photoDeReference(e)] };
+  return { precedent: { video: c.video, t: Math.min(c.duree, Math.max(0, e.reglages.duree - c.debut)), image: c.image, fond: fondDe(e, e.clips.length) }, objets: e.objets?.[photoDeReference(e)] };
 }
 
 // Photo qui donne les couleurs et les textes à la fin d'une vidéo : sa dernière image clé, sinon sa photo
 export const photoDeReference = (e: Etat) => e.clips.findLast((x) => x.depart)?.depart ?? e.reglages.photo!;
+
+// Décor montré quand commence la séquence k : l'image clé d'où elle part, ou celle où la précédente est arrivée
+export const fondDe = (e: Pick<Etat, "clips" | "precedent" | "reglages">, k: number): string => {
+  if (e.clips[k]?.depart) return e.clips[k].depart!;
+  const c = e.clips[k - 1];
+  return c ? (c.fin ?? fondDe(e, k - 1)) : (e.precedent?.fond ?? e.reglages.photo!);
+};
 
 async function demanderTexte<T>(systeme: string, demande: string, imageUrl: string | undefined, lire: (texte?: string) => T | null): Promise<T | "attendre" | null> {
   const url = process.env.GPU_LOCAL_URL?.trim().replace(/\/+$/, "");
@@ -189,7 +196,11 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       return false;
     }
     [s.pct, s.detail, s.enFile] = [null, undefined, false];
-    if (r.etat === "terminee") return (t.ok = true);
+    if (r.etat === "terminee") {
+      const fond = (r.sortie.fiche as { fond?: Clip["fond"] } | undefined)?.fond;
+      if (fond) (t as Clip).fond = { fait: fond.fait === true, ...(fond.raison ? { raison: String(fond.raison).slice(0, 200) } : {}) };
+      return (t.ok = true);
+    }
     // Une demande impossible (aucun visage, masque vide…) donnerait la même réponse
     if ((t.ratees ?? 0) >= 1 || /visage|masque|pièce|quatre coins|taille d'une case/i.test(r.erreur)) throw new Error(r.erreur || "Le calcul a échoué.");
     t.ratees = 1;
@@ -243,7 +254,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         c.image ??= `${base}-sequence${k}.jpg`;
         const cle = cleDe(k);
         const fini = await faire(c, g.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video, async () => ({
-          prompt: promptDuClip(c.texte!, g.synchro, Boolean(c.fin)),
+          prompt: promptDuClip(c.texte!, g.synchro, Boolean(c.fin), g.fond === "fixe"),
           negative_prompt: g.negatif || NEGATIF_ANIMATION,
           image_url: await lien(avantDe(k)!),
           ...(k === 0 && s.precedent && !c.depart ? { depart_video_url: await lien(s.precedent.video), depart_t: s.precedent.t } : {}),
@@ -253,6 +264,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
           format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
           ...(s.objets?.[cle]?.length ? { objets: s.objets[cle], objets_photo_url: await lien(cle), objets_cote: Number.parseInt(g.resolution, 10) } : {}),
+          ...(g.fond === "fixe" ? { fond_url: await lien(fondDe(s, k)), ...(c.fin ? { fond_fin_url: await lien(c.fin) } : {}) } : {}),
           ...(g.mouvement === "fort" ? { mouvement: "fort" } : {}),
           ...(g.etapes ? { etapes: g.etapes } : {}),
           ...(g.guidage ? { guidage: g.guidage } : {}),

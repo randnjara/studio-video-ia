@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader2, type LucideIcon, Mic, Monitor, PencilLine, Proportions, Settings, Sparkles, Timer, X } from "lucide-react";
+import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader2, Lock, type LucideIcon, Mic, Monitor, PencilLine, Proportions, Settings, Sparkles, Timer, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Reglage } from "@/components/reglage";
@@ -58,6 +58,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [fps, setFps] = useState("30");
   const [avance, setAvance] = useState(false);
   const [mouvement, setMouvement] = useState("rapide");
+  const [fond, setFond] = useState("libre");
   const [seed, setSeed] = useState("");
   const [etapes, setEtapes] = useState("");
   const [guidage, setGuidage] = useState("");
@@ -164,7 +165,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
       const r = await avecReprise(() =>
         lancerAnimation(projet.id, {
           ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
-          seed, mouvement, etapes, guidage, etapesBouche, guidageBouche,
+          seed, mouvement, fond, etapes, guidage, etapesBouche, guidageBouche,
         }),
       );
       if ("erreur" in r) throw new Error(r.erreur);
@@ -316,6 +317,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
           </Reglage>
           <Choix Icone={Proportions} titre="Format" {...choixFormat} options={formats} />
           {animer ? <Choix Icone={Images} titre="Cadrage" valeur={cadrage} changer={setCadrage} options={[["entiere", "Photo entière (rien de coupé)"], ["remplir", "Remplir (bords coupés)"]]} /> : null}
+          {animer ? <Choix Icone={Lock} titre="Arrière-plan" valeur={fond} changer={setFond} options={[["libre", "Vivant (il peut bouger)"], ["fixe", "Fixe, identique à la photo"]]} /> : null}
           <Choix Icone={Monitor} titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS.map((r) => [r, r])} />
           <Choix Icone={Film} titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), c === "auto" ? "Auto FPS" : `${c} FPS`])} />
 

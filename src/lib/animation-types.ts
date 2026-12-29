@@ -29,6 +29,7 @@ export type Reglages = {
   fps: (typeof CADENCES)[number];
   seed: number;
   mouvement: "rapide" | "fort";
+  fond?: "fixe"; // le décor de la photo remis à l'identique, la caméra ne bouge pas (worker/fond.py)
   etapes?: number;
   guidage?: number;
   etapesBouche?: number;
@@ -80,6 +81,7 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
     fps: parmi(CADENCES, p.fps === "auto" ? "auto" : Number(p.fps), 30),
     seed: entier(borne(p.seed, 0, 2_147_483_647)) ?? Math.floor(Math.random() * 2_000_000_000),
     mouvement: p.mouvement === "fort" ? "fort" : "rapide",
+    ...(p.fond === "fixe" && !source ? { fond: "fixe" as const } : {}),
     etapes: entier(borne(p.etapes, 2, 50)),
     guidage: borne(p.guidage, 1, 10),
     etapesBouche: entier(borne(p.etapesBouche, 5, 50)),
@@ -237,11 +239,12 @@ export function partagerPhrases(prompt: string, n: number): string[] {
   });
 }
 
-export const promptDuClip = (texte: string, parle: boolean, transition = false) =>
+export const promptDuClip = (texte: string, parle: boolean, transition = false, fondFixe = false) =>
   [
     texte.trim().replace(/([^.!?])$/, "$1."),
     transition ? "One continuous natural movement leads smoothly from the first picture to the last picture, without any cut, fade or morphing." : "",
     parle ? "The person talks naturally to the camera; the face stays towards the camera, never covered by a hand or an object." : "",
+    fondFixe ? "The camera is locked on a tripod: no zoom, no pan, no shake. The background stays completely still." : "",
     "Same person, same face, same clothes, same objects and same place throughout. Natural hands with five fingers, smooth movement at natural human speed.",
   ]
     .filter(Boolean)

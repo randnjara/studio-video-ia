@@ -646,6 +646,20 @@ def deposer_video(entree, images, secondes, fiche=None):
     debut = time.time()
     signaler("calcul", 100, f"finitions de {len(images)} images (couleurs, fluidité, netteté)", forcer=True)
     video, derniere = finitions(images, entree.get("finitions") or {})
+    # « Fond fixe » : le décor de la photo à l'identique, seule la personne vient de Wan (voir fond.py)
+    if entree.get("fond_url"):
+        try:
+            import fond
+
+            signaler("calcul", 100, "arrière-plan de la photo remis", forcer=True)
+            cadre = lambda u: np.asarray(ImageOps.fit(telecharger_image(u), video[0].size, Image.LANCZOS))
+            images_np, verrou = fond.verrouiller([np.asarray(im.convert("RGB")) for im in video], cadre(entree["fond_url"]), cadre(entree["fond_fin_url"]) if entree.get("fond_fin_url") else None)
+            video = [Image.fromarray(im) for im in images_np]
+            derniere = video[-1]  # le clip suivant repart du vrai décor
+        except Exception as x:  # le clip reste comme Wan l'a fait
+            verrou = {"fait": False, "raison": f"{type(x).__name__} : {x}"[:200]}
+        print(f"Fond fixe : {verrou}", flush=True)
+        fiche = {**(fiche or {}), "fond": verrou}
     if entree.get("objets") and entree.get("objets_photo_url"):
         try:
             import fidele
