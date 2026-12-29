@@ -58,3 +58,7 @@ Deux mesures du « visage resté collé » ont été essayées au processeur sur
 4. Choix d'un sujet (SAM 2.1 small), devant et derrière (Depth Anything V2 Small) : téléchargements à faire accepter.
 5. Caméra (Fun Control Camera) : seulement avec de la place sur le disque.
 6. Contrôle qualité : nouvelle tentative avec les clips du point 1, bons et mauvais.
+
+## Essai du 29/12/2026 : décalage 5 contre 3, un seul clip
+
+Même photo (femme devant un écran d'échecs), même graine, même consigne, 720p, 4 étapes. Amplitude de la tête 0,08 contre 0,08 et des mains 0,27 / 0,17 contre 0,28 / 0,18 (en largeurs de visage) : aucune différence utile. Les pièces d'échecs sont fausses dans les deux. Le décalage reste à 3 ; un seul clip ne dit rien des autres scènes. Le visage n'est plus coupé (cause 1 corrigée). Lettres en double près de la personne, vues sur ce clip : corrigées dans `devant.py` et `fidele.py`.
