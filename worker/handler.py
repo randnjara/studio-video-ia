@@ -249,6 +249,57 @@ def args_texte(pipe, prompt, negatif, guidage):
     return args
 
 
+# Les deux experts de Wan 2.2 déjà prêts (LoRA rapide fusionné, fp8) : 29 Go à lire au lieu de 108, et rien à recalculer.
+# Les originaux restent utilisés s'ils manquent, et pour le premier expert du mouvement « fort » (sans LoRA).
+WAN_LEGER = os.environ.get("WAN_LEGER", "/hf/leger/wan2.2-i2v-a14b-lightning-fp8")
+
+
+def enregistrer_pret(t, dossier):
+    """Écrit un transformer tel que « transformer_fp8 » le laisse, le relit et ne le garde que s'il est identique."""
+    import shutil
+
+    from safetensors.torch import load_file, save_file
+
+    debut = time.time()
+    essai = dossier + ".en-cours"
+    shutil.rmtree(essai, ignore_errors=True)
+    os.makedirs(essai)
+    t.save_config(essai)
+    poids, paquets, taille = t.state_dict(), [{}], 0
+    for nom, p in poids.items():  # paquets de 4 Go : la mémoire vive reste libre
+        o = p.numel() * p.element_size()
+        if taille and taille + o > 4e9:
+            paquets.append({})
+            taille = 0
+        paquets[-1][nom] = p.contiguous()
+        taille += o
+    vus = 0
+    for i, paquet in enumerate(paquets):
+        fichier = f"{essai}/modele-{i:02d}.safetensors"
+        save_file(paquet, fichier)
+        for nom, p in load_file(fichier).items():
+            if p.dtype != poids[nom].dtype or not torch.equal(p.view(torch.uint8), poids[nom].contiguous().cpu().view(torch.uint8)):
+                raise RuntimeError(f"copie différente : {nom}")
+            vus += 1
+    if vus != len(poids):
+        raise RuntimeError(f"copie incomplète : {vus} sur {len(poids)}")
+    os.rename(essai, dossier)
+    print(f"Copie légère {dossier} : {vus} tenseurs identiques, en {time.time() - debut:.0f} s")
+
+
+def expert_wan(source, sous_dossier, loras):
+    pret = f"{WAN_LEGER}/{sous_dossier}"
+    if loras and os.path.isdir(pret):
+        return transformer_pret(WanTransformer3DModel, pret)
+    t = transformer_fp8(WanTransformer3DModel, source, sous_dossier, loras, WanImageToVideoPipeline)
+    if loras and os.path.exists(f"{WAN_LEGER}.a-faire"):  # demandé à la main, une seule fois
+        try:
+            enregistrer_pret(t, pret)
+        except Exception as e:
+            print(f"Copie légère non gardée : {e}")
+    return t
+
+
 def charger_wan_local(fort=False):
     """Wan 2.2 sur une carte de 48 Go : les deux experts en fp8 (≈ 14 Go chacun) restent sur la carte ensemble.
     « fort » : le premier expert sans LoRA rapide (mouvement fort)."""
@@ -257,8 +308,8 @@ def charger_wan_local(fort=False):
     fichiers = fichiers_depot(LORA_REPO)
     haut, bas = fichier_lora(fichiers, "high"), fichier_lora(fichiers, "low")
     print(f"Wan 2.2 (mode PC local) depuis {source}, LoRA : {haut} / {bas}")
-    t1 = transformer_fp8(WanTransformer3DModel, source, "transformer", [] if fort else [(LORA_REPO, haut)], WanImageToVideoPipeline)
-    t2 = transformer_fp8(WanTransformer3DModel, source, "transformer_2", [(LORA_REPO, bas)], WanImageToVideoPipeline)
+    t1 = expert_wan(source, "transformer", [] if fort else [(LORA_REPO, haut)])
+    t2 = expert_wan(source, "transformer_2", [(LORA_REPO, bas)])
     pipe = WanImageToVideoPipeline.from_pretrained(source, transformer=t1, transformer_2=t2, torch_dtype=torch.bfloat16)
     pipe.fort = fort
     t5_a_part(pipe)
