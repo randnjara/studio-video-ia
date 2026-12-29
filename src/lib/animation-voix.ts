@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, NEGATIF_ANIMATION, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireImprimes, promptDuClip, textesDeSecours } from "@/lib/animation-types";
+import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Ecran, NEGATIF_ANIMATION, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireImprimes, promptDuClip, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -18,7 +18,7 @@ export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 export type Etat = {
   v: number;
-  etape: "texte" | "clips" | "corrections" | "bouche" | "pret";
+  etape: "texte" | "clips" | "corrections" | "bouche" | "ecran" | "pret";
   debut: number;
   occupe?: number;
   reglages: Reglages;
@@ -30,6 +30,9 @@ export type Etat = {
   precedent?: { video: string; t: number; image: string }; // fin de la vidéo continuée (reglages.suite)
   objets?: Record<string, Cadre[]>; // objets imprimés de chaque photo de référence
   bouche: Travail;
+  // Jeu montré sur l'écran, posé en dernier. sansEcran : la même vidéo avant lui, pour en changer sans rien recréer
+  ecran?: Travail & Ecran;
+  sansEcran?: string;
   // Pour la barre d'avancement
   pct?: number | null;
   detail?: string;
@@ -51,8 +54,18 @@ export const nouvelEtat = (reglages: Reglages): Etat => ({
 // Même vidéo, reprise : ce qui est fait est gardé, le reste repart. La bouche est toujours refaite.
 export function reprendre(e: Etat): Etat {
   const net = <T extends Travail>(t: T): T => ({ ...t, job: undefined, ratees: undefined, garde: Boolean(t.ok) });
-  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {} };
+  return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {}, ...(e.ecran ? { ecran: refait(e.ecran) } : {}) };
 }
+const refait = (x: NonNullable<Etat["ecran"]>) => ({ ...x, job: undefined, ratees: undefined, ok: undefined });
+
+// Une vidéo finie dont seul l'écran change (null : elle revient sans jeu) ; image, gestes et bouche restent exactement les mêmes
+export function changerEcran(e: Etat, video: string, ecran: Ecran | null): Etat | string {
+  if (!ecran && !e.sansEcran) return "Cette vidéo n'a pas de jeu à retirer.";
+  return { v: 0, etape: "ecran", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map((c) => ({ ...c, garde: true })), corrections: [], bouche: { ok: true }, sansEcran: e.sansEcran ?? video, ...(ecran ? { ecran } : {}) };
+}
+
+// « Réessayer » : si seul le jeu manquait, la bouche n'est pas refaite
+export const reessayer = (e: Etat): Etat => (e.etape === "ecran" && e.sansEcran ? { ...e, v: 0, occupe: undefined, debut: Date.now(), ...(e.ecran ? { ecran: refait(e.ecran) } : {}) } : reprendre(e));
 
 // Une séquence à refaire : elle repart de la même image et arrive sur la même, pour que la suivante s'enchaîne sans saut
 export function refaireSequence(e: Etat, k: number, demande: string, seed: number): Etat | string {
@@ -178,7 +191,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     [s.pct, s.detail, s.enFile] = [null, undefined, false];
     if (r.etat === "terminee") return (t.ok = true);
     // Une demande impossible (aucun visage, masque vide…) donnerait la même réponse
-    if ((t.ratees ?? 0) >= 1 || /visage|masque/i.test(r.erreur)) throw new Error(r.erreur || "Le calcul a échoué.");
+    if ((t.ratees ?? 0) >= 1 || /visage|masque|pièce|quatre coins|taille d'une case/i.test(r.erreur)) throw new Error(r.erreur || "Le calcul a échoué.");
     t.ratees = 1;
     t.job = undefined;
     return false;
@@ -287,6 +300,30 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         video_path: p.video, upload_url: await depot(p.video),
       }));
       if (fini) s.etape = "pret";
+      if (fini && s.ecran) s.etape = "ecran";
+    }
+
+    if (s.etape === "ecran") {
+      if (!s.sansEcran) {
+        const copie = `${base}-sans-ecran.mp4`;
+        const { error } = await supabase.storage.from(BUCKET).copy(p.video, copie);
+        if (error && !/exist|duplicate/i.test(error.message)) throw new Error("La vidéo n'a pas pu être préparée pour le jeu.");
+        s.sansEcran = copie;
+      }
+      const x = s.ecran;
+      if (!x) {
+        const { error } = await supabase.storage.from(BUCKET).copy(s.sansEcran, p.video);
+        if (error && !/exist|duplicate/i.test(error.message)) throw new Error("La vidéo sans le jeu est introuvable.");
+        s.sansEcran = undefined;
+        s.etape = "pret";
+      } else {
+        const fini = await faire(x, SERVEURS_LOCAUX.video, async () => ({
+          mode: "ecran", video_url: await lien(s.sansEcran!), coins: x.coins,
+          ...(x.genre === "video" ? { jeu_url: await lien(x.jeu), depart: x.depart, remplir: x.remplir } : { coups: x.coups, case: x.case }),
+          video_path: p.video, upload_url: await depot(p.video), sans_finition: true,
+        }));
+        if (fini) s.etape = "pret";
+      }
     }
     return (await ecrire(s)) && s.etape === "pret" ? "pret" : "attendre";
   } catch (x) {
@@ -305,13 +342,14 @@ export function avancementAnimation(controle: unknown): { pct: number | null; et
   if (e?.reglages.suite && !e.precedent) return { pct: null, etape: "animation-attend", enFile: false };
   if (!e || e.etape === "texte") return { pct: null, etape: "animation-texte", enFile: false };
   const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
-  const total = clips.length * 4 + zones.length * 3 + 1;
-  const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3;
+  const seul = Boolean(e.bouche.ok && e.etape === "ecran" && !clips.length); // seul l'écran change
+  const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0);
+  const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3 + (e.etape === "ecran" && !seul ? 1 : 0);
   const dedans = e.detail === "calcul" || e.detail === "bouche" ? (e.pct ?? 0) / 100 : 0;
   const part = e.etape === "clips" ? 4 : e.etape === "corrections" ? 3 : 1;
   return {
     pct: Math.min(99, Math.round((100 * (faits + dedans * part)) / total)),
-    etape: e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : "animation-bouche",
+    etape: e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : e.etape === "ecran" ? "animation-ecran" : "animation-bouche",
     enFile: Boolean(e.enFile),
   };
 }
@@ -324,6 +362,7 @@ export async function arreterAnimation(controle: unknown) {
     ...e.clips.map((c) => [c, e.reglages.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video] as const),
     ...e.corrections.map((c) => [c, SERVEURS_LOCAUX.vace] as const),
     [e.bouche, SERVEURS_LOCAUX.latentsync] as const,
+    ...(e.ecran ? [[e.ecran, SERVEURS_LOCAUX.video] as const] : []),
   ];
   await Promise.all(enCours.flatMap(([t, serveur]) => (t.job && !t.ok ? [annulerJob("photo", t.job, serveur)] : [])));
 }
