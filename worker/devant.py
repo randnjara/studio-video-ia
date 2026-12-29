@@ -116,12 +116,29 @@ def silhouette(image, personnes):
     except cv2.error:
         m = zone
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    # Seulement ce qui tient à la personne : un bouton ou une icône de l'écran, à côté d'elle, n'en fait pas partie
+    _, parties = cv2.connectedComponents(m)
+    m = np.where(np.isin(parties, np.unique(parties[(sur > 0) & (m > 0)])) & (m > 0), 1, 0).astype(np.uint8)
     m = cv2.dilate(m, np.ones((7, 7), np.uint8))  # un peu trop large : au pire, quelques lettres restent comme Wan les a faites
     return cv2.resize(cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.2), (L, H), interpolation=cv2.INTER_LINEAR)
 
 
+def tetes(image, personnes):
+    """Masque 0 ou 1 des têtes, un peu larges (lunettes comprises) : rien de la photo n'y est jamais remis."""
+    m = np.zeros(image.shape[:2], np.uint8)
+    for g in personnes:
+        v = _visage(*g)
+        if v is not None:
+            t, c = float(np.ptp(v, 0).max()), v.mean(0)
+            haut = c + (c - v[v[:, 1].argmax()]) * 0.75
+            coque = cv2.convexHull(np.vstack([v, haut[None]]).astype(np.float32)).round().astype(np.int32)
+            cv2.fillConvexPoly(m, coque, 1)
+            cv2.polylines(m, [coque], True, 1, max(3, int(0.4 * t)))
+    return m.astype(np.float32)
+
+
 def silhouettes(images, devant):
-    """Un masque par image d'un clip, sans tremblement. devant : les personnes de la photo ; les visages bien plus petits (portraits
+    """(masques, têtes) de chaque image d'un clip, sans tremblement. devant : les personnes de la photo ; les visages bien plus petits (portraits
     affichés) ne comptent pas."""
     petit = 0.5 * min(np.ptp(_visage(*g), 0).max() for g in devant)
     grand = lambda g: (v := _visage(*g)) is None or np.ptp(v, 0).max() > petit
@@ -131,4 +148,4 @@ def silhouettes(images, devant):
     with ThreadPoolExecutor(6) as p:
         m = list(p.map(lambda i: silhouette(images[i], points[i]), range(n)))
     # Une image mal découpée ne laisse pas passer le visage : le plus grand des trois voisins
-    return [np.max(m[max(0, i - 1) : i + 2], axis=0) for i in range(n)]
+    return [np.max(m[max(0, i - 1) : i + 2], axis=0) for i in range(n)], [tetes(images[i], points[i]) for i in range(n)]

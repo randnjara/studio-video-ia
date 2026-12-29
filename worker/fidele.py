@@ -232,9 +232,21 @@ def _lisser(places, l, h):
     return sortie
 
 
+def _ecriture(objet, fond, e):
+    """0 à 1 : là où l'écriture de la photo se lit encore dans l'image (contour de la personne trop large d'un côté). Des cheveux ou
+    une main passés devant ne ressemblent plus à la photo : ils restent."""
+    a, b = (cv2.GaussianBlur(cv2.cvtColor(x.clip(0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32), (0, 0), 1.2 * e) for x in (objet, fond))
+    m = lambda x: cv2.GaussianBlur(x, (0, 0), 6 * e)
+    ma, mb = m(a), m(b)
+    va, vb = m(a * a) - ma * ma, m(b * b) - mb * mb
+    accord = (m(a * b) - ma * mb) / np.sqrt(np.maximum(va * vb, 1e-3))
+    vu = ((accord > 0.6) & (va > 60) & (vb > 60)).astype(np.float32)
+    return cv2.GaussianBlur(cv2.dilate(vu, np.ones((5, 5), np.uint8)), (0, 0), 1.5)
+
+
 def _poser(image, grand, coins, depl, force, echelle, caches=None):
     """La surface de la photo remise sur l'objet : (zone, couleurs, opacité). caches : la personne devant l'objet, dans la photo
-    (à la place de l'objet) et dans l'image ; rien n'est remis à ces endroits."""
+    (à la place de l'objet) et dans l'image, puis leurs têtes ; rien n'est remis à ces endroits, sauf l'écriture encore visible."""
     hr, lr = grand.shape[:2]
     H = cv2.getPerspectiveTransform(_coins(lr, hr).reshape(4, 2), (coins * echelle).astype(np.float32))
     H2, L2 = image.shape[:2]
@@ -250,11 +262,13 @@ def _poser(image, grand, coins, depl, force, echelle, caches=None):
     plein = np.zeros((hr, lr), np.float32)
     mx, my = max(1, round(lr * MARGE)), max(1, round(hr * MARGE))
     plein[my:-my, mx:-mx] = 1
-    if caches:
-        plein *= 1 - cv2.resize(caches[0], (lr, hr), interpolation=cv2.INTER_LINEAR)
     dedans = cv2.warpPerspective(plein, T, taille, flags=cv2.INTER_LINEAR)
     if caches:
-        dedans *= 1 - cv2.resize(caches[1], (L2, H2), interpolation=cv2.INTER_LINEAR)[y0:y1, x0:x1]
+        sur_objet = lambda m: cv2.warpPerspective(cv2.resize(m, (lr, hr), interpolation=cv2.INTER_LINEAR), T, taille, flags=cv2.INTER_LINEAR)
+        sur_image = lambda m: cv2.resize(m, (L2, H2), interpolation=cv2.INTER_LINEAR)[y0:y1, x0:x1]
+        personne = 1 - (1 - sur_objet(caches[0])) * (1 - sur_image(caches[1]))
+        tete = np.maximum(sur_objet(caches[2]), sur_image(caches[3]))
+        dedans *= 1 - personne * (1 - _ecriture(objet, image[y0:y1, x0:x1], max(L2, H2) / 1080) * (1 - tete))
     if vite > 5:  # geste rapide : aussi flou que l'image de Wan
         objet = cv2.GaussianBlur(objet, (0, 0), min(4.0, vite * 0.12))
     fond = image[y0:y1, x0:x1].astype(np.float32)
@@ -326,9 +340,9 @@ def fideliser(images, photo, boites, taille=None):
         for k, o in enumerate(seuls):
             if g := devant.devant_objet(gens, (o.x, o.y, o.x + o.l, o.y + o.h)):
                 eux += g
-                derriere[k] = devant.silhouette(petite, g)[o.y : o.y + o.h, o.x : o.x + o.l]
+                derriere[k] = [m[o.y : o.y + o.h, o.x : o.x + o.l] for m in (devant.silhouette(petite, g), devant.tetes(petite, g))]
         if derriere:
-            corps = devant.silhouettes(images, eux)
+            corps, tetes = devant.silhouettes(images, eux)
             print(f"Personne devant {len(derriere)} objet(s) imprimé(s) : laissée comme Wan l'a faite", flush=True)
     except Exception as x:
         print(f"Personne devant l'objet non cherchée : {x}", flush=True)
@@ -339,7 +353,7 @@ def fideliser(images, photo, boites, taille=None):
         im = images[i] if taille == (l, h) else cv2.resize(images[i], taille, interpolation=cv2.INTER_LANCZOS4)
         im = im.copy()
         for k, ((o, grand), pl) in enumerate(zip(objets, places)):
-            pose = _poser(im, grand, *pl[i], echelle, (derriere[k], corps[i]) if k in derriere else None) if pl[i] else None
+            pose = _poser(im, grand, *pl[i], echelle, (derriere[k][0], corps[i], derriere[k][1], tetes[i]) if k in derriere else None) if pl[i] else None
             if pose:
                 (x0, y0, x1, y1), couleurs, a = pose
                 a = a[..., None]
