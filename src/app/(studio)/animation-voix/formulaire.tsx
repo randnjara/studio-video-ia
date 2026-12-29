@@ -13,6 +13,7 @@ import { avecReprise } from "@/lib/renvoi-site";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerAnimation } from "./actions";
 import { Apercu, type VideoFaite } from "./apercu";
+import { DecoupeVoix, type Morceau } from "./decoupe-voix";
 import { Depot } from "./depot";
 import type { ResultatAnimation } from "./resultats";
 import { type Cle, ImagesCles, Timeline, nombre, useMouvements } from "./timeline";
@@ -31,6 +32,10 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [source, setSource] = useState<File | null>(null);
   const [voix, setVoix] = useState<File | null>(null);
   const [dureeVoix, setDureeVoix] = useState<number | null>(null);
+  // Longue voix découpée : « voix » est alors le morceau choisi dans « voixEntiere »
+  const [voixEntiere, setVoixEntiere] = useState<File | null>(null);
+  const [morceau, setMorceau] = useState<Morceau | null>(null);
+  const [morceauxFaits, setMorceauxFaits] = useState<Morceau[]>([]);
   const [prompt, setPrompt] = useState("");
   const [cles, setCles] = useState<Cle[]>([]);
   const mouvements = useMouvements();
@@ -114,9 +119,20 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
 
   function choisirVoix(f: File | null) {
     setVoix(f);
+    setVoixEntiere(f);
+    setMorceau(null);
+    setMorceauxFaits([]);
     setDureeVoix(null);
     setErreur(null);
     if (f) lireDureeVoix(f).then(setDureeVoix, (e: Error) => setErreur(e.message));
+  }
+
+  function choisirMorceau(m: Morceau | null, f: File) {
+    setMorceau(m);
+    setVoix(f);
+    setTemps(0);
+    if (m) setDureeVoix(Math.round((m.fin - m.debut) * 1000) / 1000);
+    else lireDureeVoix(f).then(setDureeVoix, (e: Error) => setErreur(e.message));
   }
 
   async function creer() {
@@ -152,6 +168,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
         }),
       );
       if ("erreur" in r) throw new Error(r.erreur);
+      if (morceau) setMorceauxFaits((l) => [...l, morceau]);
       router.refresh();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
@@ -341,6 +358,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
       {animer ? (
         <Timeline mouvements={mouvements} cles={cles} duree={longueur} coupes={sequences.map((q) => q.debut)} temps={temps} aller={aller} voix={voix} vignette={suite ? (suite.suite?.image ?? null) : urlPhoto} verrouVoix={verrouVoix} changerVerrouVoix={setVerrouVoix} />
       ) : null}
+      {voixEntiere ? <DecoupeVoix key={`${voixEntiere.name}-${voixEntiere.size}-${voixEntiere.lastModified}`} fichier={voixEntiere} choisi={morceau} choisir={choisirMorceau} faits={morceauxFaits} inactif={verrouVoix || Boolean(etape)} /> : null}
     </div>
   );
 }
