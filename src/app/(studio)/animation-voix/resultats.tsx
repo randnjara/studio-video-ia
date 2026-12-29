@@ -36,6 +36,8 @@ export type ResultatAnimation = {
   sequences: SequenceFaite[];
   // Un jeu est montré sur l'écran ; « avant » : la vidéo sans lui
   jeu: { avant: string | null } | null;
+  // Séquences où l'arrière-plan fixe n'a pas pu être posé, et pourquoi
+  fondLibre: string[];
   erreur: string | null;
 };
 
@@ -198,6 +200,7 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
                   )}
                 </div>
               )}
+              {r.fondLibre.length ? <p className="text-xs text-alerte">Arrière-plan fixe non posé, il reste comme Wan l&apos;a fait. {r.fondLibre.join(" ; ")}.</p> : null}
             </article>
           );
         })}

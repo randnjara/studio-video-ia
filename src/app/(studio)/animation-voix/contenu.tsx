@@ -60,6 +60,7 @@ export async function ContenuAnimation() {
         return url ? [{ clip: k, debut: c.debut, duree: c.duree, url }] : [];
       }),
       jeu: e?.sansEcran ? { avant: lien.get(e.sansEcran) ?? null } : null,
+      fondLibre: (e?.clips ?? []).flatMap((c, k) => (c.fond && !c.fond.fait ? [`${e!.clips.length > 1 ? `Séquence ${k + 1} : ` : ""}${c.fond.raison ?? "raison inconnue"}`] : [])),
       erreur: t?.error ?? null,
     };
   });
