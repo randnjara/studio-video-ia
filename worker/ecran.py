@@ -48,9 +48,24 @@ def images_de(chemin, l, h, *filtres, avant=()):
 # ------------------------------------------------------------ la place de l'écran, image par image
 
 
-def suivre(images, coins, cache):
+def _pareils(ref, w, zone, n=8):
+    """Part des carreaux de la zone restés les mêmes : un doigt ou une page qui défile n'en change que quelques-uns."""
+    x, y, l, h = cv2.boundingRect(zone.astype(np.uint8))
+    memes = []
+    for xs in np.array_split(np.arange(x, x + l), n):
+        for ys in np.array_split(np.arange(y, y + h), n):
+            c = np.s_[ys[0]: ys[-1] + 1, xs[0]: xs[-1] + 1]
+            z = zone[c]
+            a, b = ref[c][z].astype(np.float32), w[c][z].astype(np.float32)
+            if len(a) > 30 and a.std() > 6:  # un carreau uni ne dit rien
+                memes.append(b.std() > 1 and np.corrcoef(a, b)[0, 1] > 0.8)
+    return float(np.mean(memes)) if memes else 0.0
+
+
+def suivre(images, coins, cache, dedans=False):
     """Les quatre coins dans chaque image (n, 4, 2), et si l'écran y est (n). coins : dans la première image ; cache : ce qui
-    bouge devant (personne), à ne pas suivre."""
+    bouge devant (personne), à ne pas suivre. dedans : suit l'écran et son bord, sans tenir compte de cache (un
+    téléphone tenu en main est souvent pris dans la silhouette de la personne)."""
     ref, points, avant, lus, vus, zone = None, None, None, [], [], None
     for image in images:
         g = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
@@ -65,6 +80,10 @@ def suivre(images, coins, cache):
             points = cv2.goodFeaturesToTrack(g, 300, 0.01, 7, mask=bord)
             if points is None or len(points) < 40:
                 points = cv2.goodFeaturesToTrack(g, 400, 0.01, 7, mask=autour)
+            if dedans:
+                bord = np.zeros(g.shape, np.uint8)
+                cv2.fillConvexPoly(bord, (c + (coins - c) * 1.12).round().astype(np.int32), 255)
+                points = cv2.goodFeaturesToTrack(g, 400, 0.01, 4, mask=bord)
             zone, avant = bord > 0, points
             lus.append(coins)
             vus.append(True)
@@ -86,7 +105,7 @@ def suivre(images, coins, cache):
                     e = cv2.perspectiveTransform(coins.reshape(-1, 1, 2).astype(np.float64), H).reshape(4, 2)
                     w = cv2.warpPerspective(g, H, (g.shape[1], g.shape[0]), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
                     x, y = ref[zone].astype(np.float32), w[zone].astype(np.float32)
-                    if zone.sum() < 200 or np.corrcoef(x, y)[0, 1] > 0.5:
+                    if zone.sum() < 200 or np.corrcoef(x, y)[0, 1] > 0.5 or (dedans and _pareils(ref, w, zone) > 0.25):
                         q, vu, avant = e, True, cv2.perspectiveTransform(points.astype(np.float64), H).astype(np.float32)
         lus.append(q)
         vus.append(vu)
@@ -288,6 +307,72 @@ def _alentour(masque, personnes):
     k = max(9, masque.shape[1] // 50) | 1
     large = cv2.dilate(large, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     return cv2.GaussianBlur(large.astype(np.float32), (0, 0), k / 5)
+
+
+def _polygone(coins, taille, large=1.0):
+    m, c = np.zeros(taille, np.uint8), coins.mean(0)
+    cv2.fillConvexPoly(m, (c + (coins - c) * large).round().astype(np.int32), 1)
+    return m > 0
+
+
+def tenu_en_main(personnes, cache, coins):
+    """La silhouette a pris l'écran lui-même : un téléphone dans la main. Un visage devant un grand écran n'est pas ce cas."""
+    import devant
+
+    if not personnes or cache[_polygone(coins, cache.shape)].mean() < 0.4:
+        return False
+    visages = [v for g in personnes if (v := devant._visage(*g)) is not None]
+    return not any(cv2.pointPolygonTest(coins.astype(np.float32), (float(x), float(y)), False) >= 0 for v in visages for x, y in v)
+
+
+def _teinte(image, cache, coins):
+    """La couleur (Cr, Cb) des mains de cette personne et son étendue, lues juste autour du téléphone. None sans peau visible."""
+    ycc = cv2.cvtColor(image, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+    ici = _polygone(coins, cache.shape, 2.0) & ~_polygone(coins, cache.shape, 1.2) & (cache > 0.5)
+    y, cr, cb = (ycc[..., k][ici] for k in range(3))
+    peau = (y > 40) & (cr > 136) & (cr < 185) & (cb > 78) & (cb < 128) & (cr - cb > 14)
+    if peau.sum() < 200:
+        return None
+    p = np.stack([cr[peau], cb[peau]], 1)
+    m = np.median(p, 0)
+    return m, float(np.clip(3 * np.median(np.linalg.norm(p - m, axis=1)), 9, 15))
+
+
+def doigts(images, coins, teinte, premiere, coins0):
+    """Pour chaque image, ce qui passe devant un écran tenu en main : la peau, si elle vient du dehors de l'écran. 0 à 1."""
+    m, ecart = teinte
+
+    def un(i):
+        image, q = images[i], coins[i]
+        l = min(np.linalg.norm(q[0] - q[1]), np.linalg.norm(q[0] - q[3]))
+        k = max(3, round(l / 30)) | 1
+        ycc = cv2.cvtColor(cv2.GaussianBlur(image, (0, 0), 1.0), cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        zone, dedans = _polygone(q, image.shape[:2], 1.25), _polygone(q, image.shape[:2])
+        loin = np.hypot(ycc[..., 1] - m[0], ycc[..., 2] - m[1])
+        peau = zone & (loin < ecart) & (ycc[..., 0] > 40)
+        # Ombre, flou du geste, reflet de l'écran : moins sûr, donc seulement là où l'écran a changé et contre la peau sûre
+        neuf = np.abs(cv2.GaussianBlur(image, (0, 0), 1.0).astype(np.float32) - _amener(premiere.astype(np.float32), coins0, q)).max(2) > 28
+        peut = peau | (zone & neuf & (loin < 2.4 * ecart) & (ycc[..., 1] > ycc[..., 2] + 6) & (ycc[..., 0] > 30))
+        _, bouts = cv2.connectedComponents(peut.astype(np.uint8))
+        surs = np.bincount(bouts[peau], minlength=bouts.max() + 1)
+        surs[0] = 0
+        peau = (surs[bouts] > 30).astype(np.uint8)
+        peau = cv2.morphologyEx(peau, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        peau = cv2.morphologyEx(peau, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        _, parts, taille, _ = cv2.connectedComponentsWithStats(peau)
+        # Un avatar ou un bouton de la même couleur reste dans l'écran : la main, elle, vient du dehors
+        dehors = np.bincount(parts[zone & ~dedans], minlength=len(taille))
+        main = np.isin(parts, [n for n in range(1, len(taille)) if dehors[n] > 0.1 * l and taille[n, 4] > 0.02 * l * l]).astype(np.uint8)
+        contours, _ = cv2.findContours(main, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        petits = [c for c in contours if cv2.contourArea(c) < 0.5 * l * l]
+        cv2.drawContours(main, petits, -1, 1, -1)  # l'ongle, un reflet
+        main = cv2.dilate(main, np.ones((3, 3), np.uint8))
+        return cv2.GaussianBlur(main.astype(np.float32), (0, 0), 1.0)
+
+    with ThreadPoolExecutor(6) as p:
+        s = list(p.map(un, range(len(images))))
+    s = [np.median(s[i - 1: i + 2], axis=0).astype(np.float32) if 0 < i < len(s) - 1 else s[i] for i in range(len(s))]
+    return s, s
 
 
 def devant_ecran(images, coins, premiere, cache0, coins0):
@@ -597,7 +682,16 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     gens0 = personnes_devant(premiere, q0)
     cache0 = devant.silhouette(premiere, gens0) if gens0 else np.zeros((h, l), np.float32)
     places, vus = suivre(images_de(entree_video, l, h), q0, cache0)
+    # Un vrai jeu posé sur un téléphone tenu en main ; les pièces glissées gardent leur calcul
+    mains = _teinte(premiere, cache0, q0) if jeu and tenu_en_main(gens0, cache0, q0) else None
+    if vus.mean() < 0.9:
+        # Petit écran tenu en main : autour, il n'y a que des doigts et un décor qui ne le suivent pas
+        places2, vus2 = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
+        if vus2.mean() > vus.mean() + 0.05:
+            places, vus = places2, vus2
     total = len(places)
+    if vus.mean() < 0.15:
+        raise ValueError("L'écran n'a pas pu être suivi dans cette vidéo. Replacez les quatre coins sur les bords de l'écran.")
     avancer(10)
 
     cote = lambda a, b: np.linalg.norm(q0[a] - q0[b])
@@ -666,7 +760,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                     bande.append(derniere)
                 if bande[0] is None:
                     raise RuntimeError("La vidéo du jeu ne peut pas être lue, ou elle commence après sa fin.")
-                m, large = devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
+                m, large = doigts(lot, places[i: i + len(lot)], mains, premiere, q0) if mains else devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
                 for im in fils.map(composer, zip(lot, bande, places[i: i + len(lot)], vus[i: i + len(lot)], m, large)):
                     p.stdin.write(np.ascontiguousarray(im).tobytes())
                 i += len(lot)
