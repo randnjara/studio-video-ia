@@ -13,7 +13,7 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, CONSIGNE_CADRE, celuiQuiParle, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
 import { LEXIQUE_MALGACHE, decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -185,6 +185,7 @@ async function controler(p: LignePartie, personnages: Personnage[], chemin: stri
   return ecartImage(r, p.presents.length);
 }
 
+const objetsPris = new Map<string, string[]>();
 async function imageDeDepart(film: Film, voulue: LignePartie, format: string): Promise<string> {
   const p = sansBlessures(voulue);
   const refs = await refsDe(film.project_id);
@@ -199,7 +200,9 @@ async function imageDeDepart(film: Film, voulue: LignePartie, format: string): P
   const pose = p.presents.length
     ? (await texteLocal("You prepare film stills. Answer with one plain English sentence, no other text.", consignePose(p), process.env).catch(() => null))?.replace(/\s+/g, " ").trim().slice(0, 350)
     : null;
-  const objets = lireObjets(await texteLocal("You prepare film stills. Answer with ONLY one JSON object.", consigneObjets(p, LEXIQUE_MALGACHE, Boolean(photoLieu)), process.env, photoLieu ? await lien(photoLieu) : undefined).catch(() => null));
+  const vus = await texteLocal("You prepare film stills. Answer with ONLY one JSON object.", consigneObjets(p, LEXIQUE_MALGACHE, Boolean(photoLieu)), process.env, photoLieu ? await lien(photoLieu) : undefined).catch(() => null);
+  const objets = lireObjets(vus);
+  objetsPris.set(p.id, lireObjets(vus, "taken"));
   if (objets.length) noter(`Objets de « ${p.titre} » : ${objets.join(" ; ")}`);
   let meilleure = "";
   let ecart = Infinity;
@@ -300,7 +303,13 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
   const continuer = p.suite && !p.image_path && (await aUneDerniereImage(precedente?.projet_id));
   if (!continuer && !p.image_path) {
     await etape(film, `${ou} : image de départ`);
-    await majPartie(p, { image_path: await imageDeDepart(film, p, projet.aspect_ratio) });
+    const image = await imageDeDepart(film, p, projet.aspect_ratio);
+    const pris = objetsPris.get(p.id) ?? [];
+    if (pris.length) {
+      noter(`Objets pris dans « ${p.titre} » : ${pris.join(" ; ")}`);
+      await faireImage(consigneSansObjets(pris), [image], projet.aspect_ratio, cheminSansObjets(image));
+    }
+    await majPartie(p, { image_path: image });
   }
   await etape(film, `${ou} : écriture des vidéos`);
   if (!p.projet_id) {
@@ -319,6 +328,8 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     photo = `${id}/photos/depart-${Date.now()}.jpg`;
     const { error } = await supabase.storage.from(BUCKET).copy(p.image_path!, photo);
     if (error) throw new Error(`Image de départ : ${error.message}`);
+    // Absente quand rien n'est pris dans la scène
+    await supabase.storage.from(BUCKET).copy(cheminSansObjets(p.image_path!), cheminSansObjets(photo));
   }
   const gens = film.fiches.personnages ?? [];
   const voixDe = await voixDesPersonnages(film, projet.scenario_text ?? p.texte);

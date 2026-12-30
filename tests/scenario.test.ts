@@ -1,4 +1,4 @@
-import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, cheminSansObjets, consigneSansObjets, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -73,6 +73,10 @@ vrai(Math.abs(cadre.part - 0.5717) < 0.001 && Math.abs(cadre.x - 0.2141) < 0.001
 const bord = recadrage('{"feet": true, "head_x": 95, "head_top": 40, "feet_bottom": 98}')!;
 vrai(bord.x + bord.part <= 1 && bord.y + bord.part <= 1, "cadre dans l'image");
 vrai(recadrage('{"feet": false, "head_x": 50, "head_top": 6, "feet_bottom": 0}') === null && recadrage('{"feet": true, "head_x": 50}') === null && recadrage(null) === null, "plan déjà serré ou réponse illisible : image gardée");
+// Image gardée en mémoire par LTX, sans les objets pris
+const lus = '{"objects": ["a round basket on a wooden table"], "taken": ["a round basket"]}';
+vrai(lireObjets(lus, "taken").join() === "a round basket" && lireObjets(lus).length === 1 && lireObjets('{"objects": ["x y z"]}', "taken").length === 0, "objets pris");
+vrai(cheminSansObjets("a/photos/depart-12.jpg") === "a/photos/depart-12-sans.jpg" && consigneSansObjets(["a round basket"]).startsWith("Edit image 1: remove a round basket,"), "image sans objets");
 // Objets de la scène
 const objets = lireObjets('{"objects": ["a round basket on a wooden table.", "a red cup"]}');
 vrai(objets.join("|") === "a round basket on a wooden table|a red cup" && lireObjets('{"objects": []}').length === 0 && lireObjets(null).length === 0 && consigneObjets({ texte: "abc" }).startsWith("abc"), "objets lus");

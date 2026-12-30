@@ -121,7 +121,9 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Each line: {\"speaker\": who says it, a short name kept the same in every clip (their name if the text gives one, else \"the old man\", \"the girl\", \"man 2\"…), \"gender\": \"man\" or \"woman\", \"position\": \"left\", \"right\" or \"alone\" (where that person stands in the image; \"alone\" when nobody else is visible), \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
     "- At most two different people speak in one clip: when more people talk, give the next ones their own clips.",
     ...(mise.parleSeul
-      ? ["- A clip with lines is a closer shot of the ONE person who speaks, alone in the picture: one speaker per clip, and no walking, taking, giving or other event of the story in it. Every event of the story happens in the clips WITHOUT lines, which show everybody and go on exactly from the previous clip without lines."]
+      ? ["- A clip with lines is a closer shot of the ONE person who speaks, alone in the picture: one speaker per clip, and no walking, taking, giving or other event of the story in it. Every event of the story happens in the clips WITHOUT lines, which show everybody and go on exactly from the previous clip without lines.",
+         // L'action finie, LTX en inventait une autre jusqu'à la fin : celui qui a donné l'objet partait vers la caméra (30/12/2026)
+         "- The last sentence of a clip without lines tells what each person does until its end, at the place where they are now: who holds the object, who looks at whom. Nobody walks away or begins another gesture unless the story says so."]
       : []),
     `- At most ${mots} words of lines per clip (${secondes} s). Longer speech goes on to the next clips, cut between sentences.`,
     "- When someone speaks, the action says it: \"the woman speaks to the man, ...\" while the rest of the movement goes on.",

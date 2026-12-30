@@ -260,9 +260,9 @@ export const PAR_PLANCHE = 3;
 // Objets dont la scène a besoin (pris, donnés, ouverts…), visibles dès la première image. Film d'essai du 30/12/2026 : ni la table
 // ni le panier à prendre n'étaient sur une image pourtant juste pour les trois personnes.
 export const consigneObjets = (p: Pick<Partie, "texte">, lexique = "", lieuVu = false) =>
-  `${lexique ? `${lexique}\n\n` : ""}${p.texte.slice(0, 1500)}${lieuVu ? "\n\nThe picture shows the place of this scene: an object that is already in it is named as it looks there (kind, material, colours) and where it is there." : ""}\n\nWhich objects do the people of this scene take, give, open, carry, use or sit on, that already exist at the very FIRST second? At most 3, only those the text names, each with where it is at that first second, in at most 12 English words ("a round basket on a wooden table"). Never people, clothes, buildings or the ground. Answer with ONLY this JSON: {"objects": ["…"]}. Nothing: {"objects": []}.`;
-export function lireObjets(r: string | null): string[] {
-  const liste = r?.match(/"objects"\s*:\s*\[([^\]]*)\]/)?.[1] ?? "";
+  `${lexique ? `${lexique}\n\n` : ""}${p.texte.slice(0, 1500)}${lieuVu ? "\n\nThe picture shows the place of this scene: an object that is already in it is named as it looks there (kind, material, colours) and where it is there." : ""}\n\nWhich objects do the people of this scene take, give, open, carry, use or sit on, that already exist at the very FIRST second? At most 3, only those the text names, each with where it is at that first second, in at most 12 English words ("a round basket on a wooden table"). Never people, clothes, buildings or the ground. Then "taken": among them, only what is picked up, given or carried away during the scene, named alone, without what it rests on ("a round basket"); never furniture people sit on or doors. Answer with ONLY this JSON: {"objects": ["…"], "taken": ["…"]}. Nothing: {"objects": [], "taken": []}.`;
+export function lireObjets(r: string | null, cle: "objects" | "taken" = "objects"): string[] {
+  const liste = r?.match(new RegExp(`"${cle}"\\s*:\\s*\\[([^\\]]*)\\]`))?.[1] ?? "";
   return [...liste.matchAll(/"([^"]{3,120})"/g)].map((m) => m[1].replace(/[.\s]+$/, "").trim()).filter(Boolean).slice(0, 3);
 }
 export function consigneImage(
@@ -317,6 +317,13 @@ export function consigneImage(
 export const PLAN_PARLE = "plan-parle";
 export const celuiQuiParle = (intention?: string | null) => (intention?.startsWith(`${PLAN_PARLE}:`) ? intention.slice(PLAN_PARLE.length + 1) : null);
 
+// LTX garde la première image en mémoire pendant les vidéos enchaînées, pour les visages et les tenues. Un objet pris depuis y est
+// encore à sa place d'avant, et il revenait en double (film d'essai du 30/12/2026 : deux paniers ; un seul avec l'image sans objet).
+// Cette image sans objet est rangée à côté de l'autre.
+export const cheminSansObjets = (image: string) => image.replace(/\.jpg$/, "-sans.jpg");
+export const consigneSansObjets = (pris: string[]) =>
+  `Edit image 1: remove ${pris.join(" and ")}, with everything in or on ${pris.length > 1 ? "them" : "it"}. What ${pris.length > 1 ? "they rest" : "it rests"} on stays at the same place and is completely empty there; what was behind is rebuilt.\nEverything else is unchanged: the same people at the same place, with the same faces, hairstyles, clothes, shoes and poses, the same furniture, place, light and colours. No text, no watermark.`;
+
 // Ce que la personne tient à la fin du plan large (demandé à l'IA qui voit l'image) : il doit rester dans ses mains
 export const consigneTient = (x: Personnage) =>
   `Look at this film still. Find this ${x.genre === "femme" ? "woman" : "man"}: ${x.description}\nWhat object does this person hold or carry in their hands, right now? Only an object really touched by THIS person's hands; clothes, and an object on a table or in someone else's hands, do not count. Answer with ONLY this JSON: {"holds": "the object in 4 to 12 words: material, shape, colours", "hands": 1 or 2}. When the hands are empty or the person is not visible: {"holds": "", "hands": 0}.`;
@@ -336,6 +343,7 @@ export function consignePlanParle(x: Personnage, format: string, tient: string |
     tient ? `${il} holds ${tient}, at the height of the waist: the same object as in image 2. This object is seen only once in the picture.` : `${son} hands are empty, the arms relaxed along the body.`,
     "The background of image 1 is replaced by the place of image 2: same architecture, ground, plants, furniture, colours and light, slightly out of focus. The people of image 2 are not in this picture: nobody behind, nobody beside.",
     `The person is near the middle of the frame, the head fully inside the frame with space above it. The face is turned three-quarter to the camera, fully visible, looking at someone just beside the camera, mouth closed, about to speak. No hand or object covers the face.`,
+    "Nothing is added: no jewellery that is not in image 1, no furniture or object that is not in image 2, no dark or blurred shape in front of the camera or at the edges.",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers. Keep the face exactly as in image 1: do not beautify, rejuvenate or change it.",
   ].join("\n");
 }
