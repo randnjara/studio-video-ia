@@ -224,7 +224,9 @@ export async function creerSerie(
   // LTX : la photo est décrite avant, pour que l'IA nomme les bonnes personnes dans l'action (rien n'est ajouté derrière)
   const lienPhoto = ltx ? (await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60)).data?.signedUrl : undefined;
   const vue = lienPhoto ? await decrireApparence(lienPhoto, process.env, !photoLieu && !plusieursLieux).catch(() => null) : null;
-  const details = lienPhoto && !photoProduit ? await decrireDetails(lienPhoto, process.env, Boolean(p.parleSeul)).catch(() => null) : null;
+  // Pas à trois personnes ou plus : « the woman on the right has white shoes » redit après un déplacement faisait entrer une
+  // inconnue à droite (film d'essai du 30/12/2026, même graine avec et sans la phrase)
+  const details = lienPhoto && !photoProduit && !p.parleSeul ? await decrireDetails(lienPhoto).catch(() => null) : null;
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
     // Le minutage demandé par METHODE_PRO (« 0-2s: … ») fait sauter LTX d'une pose à l'autre
     // « almost no waiting, fast combinations » remplissait chaque vidéo de coups : pas pour LTX

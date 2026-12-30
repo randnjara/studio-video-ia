@@ -81,7 +81,7 @@ const ECRITURE_LTX_CALME = ECRITURE_LTX.split("\n")
   .join("\n");
 
 // Le malgache est mal compris par l'IA texte : les mots d'action courants, traduits d'avance
-const LEXIQUE_MALGACHE =
+export const LEXIQUE_MALGACHE =
   "Malagasy words, translate exactly: havia / ankavia = left, havanana / ankavanana = right, lehilahy = man, vehivavy = woman, fasika = sand, vato = stone, zaza = child, mpiady = fighter, miady = fight, mandaka / daka = kick, misakana = block, mamely = hit, strike, totohondry = punch (closed fist), tehamaina = slap, takolaka = cheek, saoka = chin, orona = nose, vava = mouth, maso = eye, handrina = forehead, tenda = throat, hatoka = nape, tehezana = ribs, fe = thigh, kiho = elbow, mamaly = strike back, answer, mihemotra = step back, mandroso = step forward, mitsambikina = jump, mihazakazaka = run, mandeha = go, move (a person walks, a vehicle drives), mijoro = stand, mipetraka = sit, mianjera / lavo = fall, mitsangana = stand up, misintona = pull, manosika = push, mihodina = turn around, mitazona = hold, misambotra = grab, miala = dodge, move away, manenjika = chase, mandihy = dance, mihira = sing, miteny / miresaka = speak, mitomany = cry, mihomehy = laugh, mitsiky = smile, tezitra = angry, malahelo = sad, tanana = hand, arm, tongotra = leg, foot, ongotra = leg, foot, loha = head, tarehy = face, tratra = chest, kibo = belly, lamosina = back, soroka = shoulder, lohalika = knee, rano = water, rà = blood, rivotra = wind, vato = stone, miparitaka = splash, spread, haingana = fast, miadana = slowly, mafy / mahery = hard, strong, avy eo = then, sady = while, ary = and, fa = but, samy = both, mifanatrika = face each other, mamboatra / manamboatra = repair, make, hoho = nail, maka = take, pick up, mametraka = put down, put in, manainga = lift, manome = give, mandray = receive, take, mitondra = carry (a vehicle: drive), manokatra = open, manidy = close, mandraraka = pour, misotro = drink, mihinana = eat, mahandro = cook, manasa = wash, mamafa = wipe, sweep, manoratra = write, mamaky = read, mamihina = hug, manoroka = kiss, milomano = swim, manidina = fly, matory = sleep, miasa = work, milalao = play, mivarotra = sell, mividy = buy, fiara / tomobila = car, vehicle (the one in the photo), kamiao = truck, moto = motorbike, bisikileta = bicycle, sambo / lakana = boat, lalana = road, tsena = market, trano = house, lakozia = kitchen, varavarana = door, latabatra = table, seza = chair, harona = basket, kitapo = bag, vilany = pot, lovia = plate, vera = glass, sotro = spoon, antsy = knife, boky = book, finday = phone, baolina = ball, voasary = orange (the fruit), paoma = apple, akondro = banana, voankazo = fruit, vary = rice, mofo = bread, hena = meat, sakafo = food, alika = dog, saka = cat, omby = zebu, cow, akoho = chicken, vorona = bird, soavaly = horse, trondro = fish, hazo = tree, ravina = leaf, voninkazo = flower, vovoka = dust, afo = fire, setroka = smoke, orana = rain, ranomasina = sea, tendrombohitra = mountain, mena = red, manga = blue (as a fruit: mango), maitso = green, mavo = yellow, fotsy = white, mainty = black. The thing named in the text stays that thing, even if the photo shows others next to it.";
 
 // Une vidéo de la création : ce qui se passe (anglais, pour le modèle vidéo) et ce qui y est dit, par qui
@@ -282,21 +282,15 @@ export async function decrireApparence(imageUrl: string, env: Env = process.env,
 // LTX : ce qui se perd d'un clip à l'autre (chaussures, bijoux, marque d'un produit, collier d'un animal…), en
 // une phrase courte tirée de la photo, quel que soit le sujet. Le reste est tenu par la photo rappelée (photoDesPersonnes).
 export const DETAILS_MAX = 260;
-// parTenue (film long, trois personnes ou plus) : chacun nommé par son vêtement, jamais par sa place. Film d'essai du 30/12/2026 :
-// « the woman on the right has white flat shoes » redit après un déplacement faisait entrer une inconnue à droite.
-export async function decrireDetails(imageUrl: string, env: Env = process.env, parTenue = false): Promise<string | null> {
+export async function decrireDetails(imageUrl: string, env: Env = process.env): Promise<string | null> {
   const demander = () => texteLocal(
     "You look at a photo and list the small details a video model tends to lose. Plain English, one sentence, no other text.",
-    `In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals; for anything else its colour and distinctive marks. ${parTenue ? "Name each person by ONE main garment and its colour (\"the woman in the blue dress\"), never by a side, a place or a position." : "Name each subject by its side (\"the woman on the left\") when there are several."} Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), nothing held in the hands, no injury, no place, no face, no skin. If there is nothing to say, answer NONE.`,
+    "In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals; for anything else its colour and distinctive marks. Name each subject by its side (\"the woman on the left\") when there are several. Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), nothing held in the hands, no injury, no place, no face, no skin. If there is nothing to say, answer NONE.",
     env,
     imageUrl,
   );
-  const lue = async () => sansPlace(phraseDetails(await demander()), parTenue);
-  return (await lue()) ?? (await lue());
+  return phraseDetails(await demander()) ?? phraseDetails(await demander());
 }
-
-// Une place (« on the left ») n'est plus vraie dès que quelqu'un bouge : phrase refusée quand on nomme par le vêtement
-export const sansPlace = (phrase: string | null, parTenue: boolean) => (phrase && parTenue && /\b(?:left|right|middle|cent(?:er|re)|behind|background|first|second|third)\b/i.test(phrase) ? null : phrase);
 
 // Réponse de l'IA ramenée à une phrase utilisable, ou rien
 export function phraseDetails(r: string | null | undefined): string | null {
@@ -405,6 +399,14 @@ export async function relire(histoire: string, plans: PlanCree[], suiteDe: strin
     env,
   );
   return reponse ? appliquerRelecture(plans, reponse) : { plans, corrigees: [] as number[] };
+}
+
+// Trois personnes ou plus : les vidéos qui parlent ne montrent que celle qui parle, il en reste moins pour l'action. Film d'essai
+// du 30/12/2026 : le panier donné n'était dans aucune vidéo, et deux vidéos de sourires finissaient le film.
+export const consigneEvenements = (histoire: string, plans: PlanCree[]) =>
+  `Story:\n${histoire}\n\nClips:\n${plans.map((p, i) => `${i + 1}. ${p.paroles.length ? "[only the face of the speaker, no event is seen]" : p.action}`).join("\n")}\n\nList every physical event of the story, in order: someone goes somewhere, takes a thing, gives it to someone, sits, opens, leaves… (not the words said, not smiling, standing or looking). For each, the number of the clip that really shows it happening, or 0 when no clip shows it. An object seen later in the hands of someone else does not show that it was given. Answer with ONLY this JSON: [{"event": "who does what, in English", "clip": 0}]`;
+export function evenementsManquants(reponse: string | null): string[] {
+  return [...(reponse ?? "").matchAll(/\{[^{}]*"event"\s*:\s*"([^"]+)"[^{}]*"clip"\s*:\s*"?(\d+)[^{}]*\}/g)].flatMap((m) => (Number(m[2]) ? [] : [m[1].trim()]));
 }
 
 // Combat pour LTX : une vidéo où rien ne touche, ou qui tient la pose, sort figée (film du 18/12/2026 : 5 coups, tous
@@ -639,6 +641,20 @@ export async function planifier(
       if (!mieux?.length || poids(mieux) >= poids(parIA)) break;
       parIA = mieux;
       texte = corrigee;
+    }
+  }
+  if (mise.parleSeul && parIA && !combat) {
+    let manque = evenementsManquants(await texteLocal("You check a list of film clips against its story, strictly. Answer with ONLY the JSON array.", consigneEvenements(histoire, parIA), env));
+    for (let tour = 0; tour < 3 && manque.length; tour++) {
+      const autre = await texteLocal(
+        systeme,
+        `${demande}${histoire}\n\nYour previous answer:\n${JSON.stringify(parIA.map((p) => ({ action: p.action, lines: p.paroles.map((l) => l.texte) })))}\n\nThese events of the story are in no clip: ${manque.join("; ")}. Each of them must be SEEN happening, from its start to its result, in a clip without lines, at its place in the story, before the lines that come after it. Two events that follow each other may share a clip. Remove or join the clips where nothing happens (people who only stand, look or smile). Rewrite the whole JSON array${n === "auto" ? "" : ` with exactly ${n} clips`}, with all the lines unchanged.`,
+        env,
+      );
+      const mieux = autre ? lire(autre, n) : null;
+      if (!mieux) continue;
+      const reste = evenementsManquants(await texteLocal("You check a list of film clips against its story, strictly. Answer with ONLY the JSON array.", consigneEvenements(histoire, mieux), env));
+      if (reste.length < manque.length) [parIA, manque] = [mieux, reste];
     }
   }
   if (parIA) parIA = (await relire(histoire, parIA, suiteDe, env, mise.photo, consigneMouvements(histoire, combat, n))).plans;

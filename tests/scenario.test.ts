@@ -1,4 +1,4 @@
-import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -68,4 +68,9 @@ vrai(serre.includes("the woman of image 1, alone. Exactly 1 person") && serre.in
 vrai(consignePlanParle(rasoa, "16:9", null).includes("Her hands are empty") && consigneTient(rasoa).includes("woman: blue dress"), "mains vides");
 vrai(lireTient('{"holds": "", "hands": 0}') === null && lireTient('{"holds":"nothing","hands":0}') === null && lireTient(null) === null && lireTient('{"holds":"a red cup","hands": 1}') === "a red cup, in one hand", "objet tenu lu");
 vrai(/Medium shot of one man, alone/.test(actionPlanParle(deux[0])) && !/Rabe/.test(actionPlanParle(deux[0])), "action du plan serré");
+// Objets de la scène
+const objets = lireObjets('{"objects": ["a round basket on a wooden table.", "a red cup"]}');
+vrai(objets.join("|") === "a round basket on a wooden table|a red cup" && lireObjets('{"objects": []}').length === 0 && lireObjets(null).length === 0 && consigneObjets({ texte: "abc" }).startsWith("abc"), "objets lus");
+vrai(consigneImage(r.scenes[1], r.personnages, [], null, "16:9", null, objets).includes("seen only once each: a round basket") && consigneControle(r.scenes[1], r.personnages, objets).includes("2. a red cup") && !consigneControle(r.scenes[1], r.personnages).includes("Expected objects"), "objets demandés et contrôlés");
+vrai(ecartImage('{"people": 1, "check": [], "objects": [{"object": "basket", "visible": false}, {"object": "cup", "visible": true}]}', 1)?.defauts.join() === "objet absent : basket", "objet absent");
 console.log("scenario : OK");

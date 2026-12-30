@@ -13,8 +13,8 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, celuiQuiParle, consignePlanParle, consigneTient, lireTient, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
-import { decrireApparence, texteLocal } from "@/lib/serie";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, celuiQuiParle, consignePlanParle, consigneTient, lireTient, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { LEXIQUE_MALGACHE, decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -162,8 +162,8 @@ async function planche(photos: string[], chemin: string) {
   }
 }
 
-async function controler(p: LignePartie, personnages: Personnage[], chemin: string) {
-  const r = await texteLocal("You check film stills, strictly. Answer with ONLY one JSON object.", consigneControle(p, personnages), process.env, await lien(chemin));
+async function controler(p: LignePartie, personnages: Personnage[], chemin: string, objets: string[] = []) {
+  const r = await texteLocal("You check film stills, strictly. Answer with ONLY one JSON object.", consigneControle(p, personnages, objets), process.env, await lien(chemin));
   return ecartImage(r, p.presents.length);
 }
 
@@ -181,6 +181,8 @@ async function imageDeDepart(film: Film, voulue: LignePartie, format: string): P
   const pose = p.presents.length
     ? (await texteLocal("You prepare film stills. Answer with one plain English sentence, no other text.", consignePose(p), process.env).catch(() => null))?.replace(/\s+/g, " ").trim().slice(0, 350)
     : null;
+  const objets = lireObjets(await texteLocal("You prepare film stills. Answer with ONLY one JSON object.", consigneObjets(p, LEXIQUE_MALGACHE, Boolean(photoLieu)), process.env, photoLieu ? await lien(photoLieu) : undefined).catch(() => null));
+  if (objets.length) noter(`Objets de « ${p.titre} » : ${objets.join(" ; ")}`);
   let meilleure = "";
   let ecart = Infinity;
   let defauts: string[] = [];
@@ -201,16 +203,16 @@ async function imageDeDepart(film: Film, voulue: LignePartie, format: string): P
     const imageLieu = photoLieu ? images.push(photoLieu) : null;
     const vide = !images.length;
     if (vide) images.push(secours!);
-    const prompt = consigneImage(p, personnages, avecPhoto, imageLieu, format, pose);
+    const prompt = consigneImage(p, personnages, avecPhoto, imageLieu, format, pose, objets);
     const chemin = `${racine}.jpg`;
     await faireImage(vide ? `${prompt}\nA completely new image: keep nothing from image 1, neither its people nor its background.` : prompt, images, format, chemin);
-    const vu = await controler(p, personnages, chemin);
+    const vu = await controler(p, personnages, chemin, objets);
     const e = vu?.ecart ?? 0.5;
     if (vu?.defauts.length) noter(`Image de « ${p.titre} », essai ${essai + 1} : ${vu.defauts.join(", ")}`);
     if (e < ecart) [meilleure, ecart, defauts] = [chemin, e, vu?.defauts ?? []];
   }
   // Mieux vaut une partie à revoir que des vidéos avec la mauvaise personne ou la mauvaise tenue
-  if (defauts.some((d) => !/(?:chaussures|cadrage|caché|état)$/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
+  if (defauts.some((d) => !/(?:chaussures|cadrage|caché|état)$|^objet absent/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
   // Lieu sans photo : la première image, vidée de ses personnes, devient sa référence pour les scènes suivantes
   if (!photoLieu && cle) {
     let lieu = meilleure;

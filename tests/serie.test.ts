@@ -37,9 +37,9 @@ console.log("serie : OK");
   attendu(phraseDetails("The man on the right is barefoot.") !== null, "pieds nus gardé");
   attendu(phraseDetails("The man wears black shoes and holds a small brown object.") === null && phraseDetails("The man has a cut on his cheek.") === null, "objet tenu ou blessure : jamais recopié partout");
   attendu(ajouterDetails("The dog runs. The camera stays wide.", "The dog wears a red collar.") === "The dog runs. The dog wears a red collar. The camera stays wide.", "avant la caméra");
-  const { sansPlace } = await import("../src/lib/serie.ts");
-  const cote = "The woman on the right has white flat shoes.";
-  attendu(sansPlace(cote, true) === null && sansPlace(cote, false) === cote && sansPlace("The woman in the blue dress has white shoes.", true) !== null && sansPlace(null, true) === null, "détails sans place");
+  const { evenementsManquants, consigneEvenements } = await import("../src/lib/serie.ts");
+  attendu(evenementsManquants('[{"event":"the man takes the basket","clip":2},{"event":"he gives it to the woman","clip":0}]').join() === "he gives it to the woman" && evenementsManquants(null).length === 0 && evenementsManquants("non").length === 0, "évènements oubliés");
+  attendu(!consigneEvenements("x", [{ action: "SECRET", paroles: [{ qui: "homme", texte: "a" }] }, { action: "He walks.", paroles: [] }]).includes("SECRET"), "une vidéo qui parle ne montre aucun évènement");
   attendu(ajouterDetails("The dog runs.", "The dog wears a red collar.") === "The dog runs. The dog wears a red collar.", "sans caméra");
   console.log("détails gardés : OK");
 }

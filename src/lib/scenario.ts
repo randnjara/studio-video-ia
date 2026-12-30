@@ -256,6 +256,15 @@ export const consignePose = (p: Pick<Partie, "texte" | "presents">) =>
 // du 30/12/2026, trois personnages : ajoutés un par un, un inconnu prenait la place du deuxième, puis le troisième
 // remplaçait le deuxième (aucune image juste sur 4) ; tous d'un coup depuis la planche : 4 images justes sur 4.
 export const PAR_PLANCHE = 3;
+
+// Objets dont la scène a besoin (pris, donnés, ouverts…), visibles dès la première image. Film d'essai du 30/12/2026 : ni la table
+// ni le panier à prendre n'étaient sur une image pourtant juste pour les trois personnes.
+export const consigneObjets = (p: Pick<Partie, "texte">, lexique = "", lieuVu = false) =>
+  `${lexique ? `${lexique}\n\n` : ""}${p.texte.slice(0, 1500)}${lieuVu ? "\n\nThe picture shows the place of this scene: an object that is already in it is named as it looks there (kind, material, colours) and where it is there." : ""}\n\nWhich objects do the people of this scene take, give, open, carry, use or sit on, that already exist at the very FIRST second? At most 3, only those the text names, each with where it is at that first second, in at most 12 English words ("a round basket on a wooden table"). Never people, clothes, buildings or the ground. Answer with ONLY this JSON: {"objects": ["…"]}. Nothing: {"objects": []}.`;
+export function lireObjets(r: string | null): string[] {
+  const liste = r?.match(/"objects"\s*:\s*\[([^\]]*)\]/)?.[1] ?? "";
+  return [...liste.matchAll(/"([^"]{3,120})"/g)].map((m) => m[1].replace(/[.\s]+$/, "").trim()).filter(Boolean).slice(0, 3);
+}
 export function consigneImage(
   p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">,
   personnages: Personnage[],
@@ -263,6 +272,7 @@ export function consigneImage(
   imageLieu: number | null,
   format: string,
   pose?: string | null,
+  objets: string[] = [],
 ): string {
   const ligne = p.presents.map((x, i) => {
     const photo = avecPhoto.find((y) => y.nom === x.nom);
@@ -286,6 +296,7 @@ export function consigneImage(
       ? `The place is exactly the one of image ${imageLieu}: same architecture, ground, plants, furniture, objects and colours${p.moment ? `, but lit as at this time of day: ${p.moment}, the people and the place still clearly readable` : " and light"}. Ignore any person in image ${imageLieu}.`
       : `The place: ${p.lieu}${p.decor ? `, ${p.decor}` : ""}. Do not keep the background of the photos of the people.`,
     p.moment ? `Time: ${p.moment}.` : "",
+    objets.length ? `Clearly visible, not hidden by anyone and seen only once each: ${objets.join("; ")}. The people leave free space around ${objets.length > 1 ? "these objects" : "this object"}.` : "",
     // Essai du 19/12/2026 : la femme en robe jaune portait la chemise et le pantalon de l'homme d'à côté
     n > 1 ? "Each person keeps their OWN outfit and hairstyle: never give one person's clothes, shoes or hair to another, never dress two people alike." : "",
     // Essai du 20/12/2026 : personnes accroupies cadrées de près, têtes coupées dès qu'elles se levaient
@@ -336,7 +347,7 @@ export function actionPlanParle(x: Personnage): string {
 }
 
 // Contrôle de l'image de départ : la bonne personne à la bonne place, avec ses cheveux, sa tenue et ses chaussures
-export function consigneControle(p: Pick<Partie, "presents">, personnages: Personnage[]): string {
+export function consigneControle(p: Pick<Partie, "presents">, personnages: Personnage[], objets: string[] = []): string {
   const qui = p.presents.flatMap((x, i) => {
     const f = personnages.find((y) => y.nom === x.nom);
     return f?.description ? [`${i + 1}. ${x.nom}, number ${i + 1} from the left: ${f.description}${x.etat ? ` Allowed change: ${x.etat}.` : ""}`] : [];
@@ -344,6 +355,7 @@ export function consigneControle(p: Pick<Partie, "presents">, personnages: Perso
   return [
     "Look at this film still and compare it with what was asked.",
     qui.length ? `Expected people:\n${qui.join("\n")}` : "",
+    objets.length ? `Expected objects: ${objets.map((o, i) => `${i + 1}. ${o}`).join("; ")}. Add to the JSON "objects": [{"object": "…", "visible": true or false}], one per expected object; false when it is not in the picture.` : "",
     'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false, "feet": true or false, "face": true or false, "state": true or false}]}',
     "true means the same garment type and colour, the same hairstyle, the same kind of shoes; small differences of light are fine; true when that part is hidden.",
     '"feet" is true only when the feet or shoes of this person are inside the frame. "face" is false when a hand, a cloth or an object hides part of the face, or when the person is seen from behind. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin, or covers much more skin than described; true when there is no allowed change.',
@@ -359,6 +371,7 @@ export function ecartImage(reponse: string | null, attendus: number): { ecart: n
   const defauts: string[] = Number(n) === attendus ? [] : [`${n} personne(s) au lieu de ${attendus}`];
   for (const m of reponse.matchAll(/\{[^{}]*"name"\s*:\s*"([^"]*)"[^{}]*\}/g))
     for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"], ["feet", "cadrage"], ["face", "visage caché"], ["state", "blessure ou état"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
+  for (const m of reponse.matchAll(/\{[^{}]*"object"\s*:\s*"([^"]*)"[^{}]*"visible"\s*:\s*false[^{}]*\}/g)) defauts.push(`objet absent : ${m[1]}`);
   return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
 }
 
