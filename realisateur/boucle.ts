@@ -13,8 +13,8 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, celuiQuiParle, consignePlanParle, consigneTient, lireTient, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
-import { decrireApparence, texteLocal } from "@/lib/serie";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { LEXIQUE_MALGACHE, decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -162,11 +162,30 @@ async function planche(photos: string[], chemin: string) {
   }
 }
 
-async function controler(p: LignePartie, personnages: Personnage[], chemin: string) {
-  const r = await texteLocal("You check film stills, strictly. Answer with ONLY one JSON object.", consigneControle(p, personnages), process.env, await lien(chemin));
+// Garde la partie voulue d'une image, à sa taille d'origine
+async function recadrer(chemin: string, c: { x: number; y: number; part: number }) {
+  const dossier = join(process.env.DOSSIER_DONNEES!, "films", `cadre-${Date.now()}`);
+  await mkdir(dossier, { recursive: true });
+  try {
+    const { data, error } = await supabase.storage.from(BUCKET).download(chemin);
+    if (error || !data) throw new Error(`Image introuvable : ${chemin}`);
+    const [entree, sortie] = [join(dossier, "a"), join(dossier, "b.jpg")];
+    await writeFile(entree, Buffer.from(await data.arrayBuffer()));
+    const p = c.part.toFixed(4);
+    await lancer(await ffmpeg(), ["-hide_banner", "-loglevel", "error", "-y", "-i", entree, "-vf", `crop=iw*${p}:ih*${p}:iw*${c.x.toFixed(4)}:ih*${c.y.toFixed(4)},scale=trunc(iw/${p}/2+0.5)*2:trunc(ih/${p}/2+0.5)*2:flags=lanczos`, "-frames:v", "1", "-q:v", "2", sortie]);
+    const { error: e } = await supabase.storage.from(BUCKET).upload(chemin, await readFile(sortie), { contentType: "image/jpeg", upsert: true });
+    if (e) throw new Error(e.message);
+  } finally {
+    await rm(dossier, { recursive: true, force: true });
+  }
+}
+
+async function controler(p: LignePartie, personnages: Personnage[], chemin: string, objets: string[] = []) {
+  const r = await texteLocal("You check film stills, strictly. Answer with ONLY one JSON object.", consigneControle(p, personnages, objets), process.env, await lien(chemin));
   return ecartImage(r, p.presents.length);
 }
 
+const objetsPris = new Map<string, string[]>();
 async function imageDeDepart(film: Film, voulue: LignePartie, format: string): Promise<string> {
   const p = sansBlessures(voulue);
   const refs = await refsDe(film.project_id);
@@ -181,6 +200,10 @@ async function imageDeDepart(film: Film, voulue: LignePartie, format: string): P
   const pose = p.presents.length
     ? (await texteLocal("You prepare film stills. Answer with one plain English sentence, no other text.", consignePose(p), process.env).catch(() => null))?.replace(/\s+/g, " ").trim().slice(0, 350)
     : null;
+  const vus = await texteLocal("You prepare film stills. Answer with ONLY one JSON object.", consigneObjets(p, LEXIQUE_MALGACHE, Boolean(photoLieu)), process.env, photoLieu ? await lien(photoLieu) : undefined).catch(() => null);
+  const objets = lireObjets(vus);
+  objetsPris.set(p.id, lireObjets(vus, "taken"));
+  if (objets.length) noter(`Objets de « ${p.titre} » : ${objets.join(" ; ")}`);
   let meilleure = "";
   let ecart = Infinity;
   let defauts: string[] = [];
@@ -201,16 +224,16 @@ async function imageDeDepart(film: Film, voulue: LignePartie, format: string): P
     const imageLieu = photoLieu ? images.push(photoLieu) : null;
     const vide = !images.length;
     if (vide) images.push(secours!);
-    const prompt = consigneImage(p, personnages, avecPhoto, imageLieu, format, pose);
+    const prompt = consigneImage(p, personnages, avecPhoto, imageLieu, format, pose, objets);
     const chemin = `${racine}.jpg`;
     await faireImage(vide ? `${prompt}\nA completely new image: keep nothing from image 1, neither its people nor its background.` : prompt, images, format, chemin);
-    const vu = await controler(p, personnages, chemin);
+    const vu = await controler(p, personnages, chemin, objets);
     const e = vu?.ecart ?? 0.5;
     if (vu?.defauts.length) noter(`Image de « ${p.titre} », essai ${essai + 1} : ${vu.defauts.join(", ")}`);
     if (e < ecart) [meilleure, ecart, defauts] = [chemin, e, vu?.defauts ?? []];
   }
   // Mieux vaut une partie à revoir que des vidéos avec la mauvaise personne ou la mauvaise tenue
-  if (defauts.some((d) => !/(?:chaussures|cadrage|caché|état)$/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
+  if (defauts.some((d) => !/(?:chaussures|cadrage|caché|état)$|^objet absent/.test(d))) throw new Error(`Image de départ refusée après 4 essais (${defauts.join(", ")}).`);
   // Lieu sans photo : la première image, vidée de ses personnes, devient sa référence pour les scènes suivantes
   if (!photoLieu && cle) {
     let lieu = meilleure;
@@ -280,7 +303,13 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
   const continuer = p.suite && !p.image_path && (await aUneDerniereImage(precedente?.projet_id));
   if (!continuer && !p.image_path) {
     await etape(film, `${ou} : image de départ`);
-    await majPartie(p, { image_path: await imageDeDepart(film, p, projet.aspect_ratio) });
+    const image = await imageDeDepart(film, p, projet.aspect_ratio);
+    const pris = objetsPris.get(p.id) ?? [];
+    if (pris.length) {
+      noter(`Objets pris dans « ${p.titre} » : ${pris.join(" ; ")}`);
+      await faireImage(consigneSansObjets(pris), [image], projet.aspect_ratio, cheminSansObjets(image));
+    }
+    await majPartie(p, { image_path: image });
   }
   await etape(film, `${ou} : écriture des vidéos`);
   if (!p.projet_id) {
@@ -299,6 +328,8 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     photo = `${id}/photos/depart-${Date.now()}.jpg`;
     const { error } = await supabase.storage.from(BUCKET).copy(p.image_path!, photo);
     if (error) throw new Error(`Image de départ : ${error.message}`);
+    // Absente quand rien n'est pris dans la scène
+    await supabase.storage.from(BUCKET).copy(cheminSansObjets(p.image_path!), cheminSansObjets(photo));
   }
   const gens = film.fiches.personnages ?? [];
   const voixDe = await voixDesPersonnages(film, projet.scenario_text ?? p.texte);
@@ -384,6 +415,11 @@ async function imagesDesPlansParles(film: Film, p: LignePartie) {
       const defauts = (vu?.defauts ?? []).filter((d) => !/(?:chaussures|cadrage)$/.test(d));
       if (defauts.length) noter(`Plan de ${qui.nom}, essai ${essai + 1} : ${defauts.join(", ")}`);
       if (defauts.length < ecart) [meilleure, ecart] = [chemin, defauts.length];
+    }
+    const cadre = recadrage(await texteLocal("You measure pictures. Answer with ONLY one JSON object.", CONSIGNE_CADRE, process.env, await lien(meilleure)));
+    if (cadre) {
+      noter(`Plan de ${qui.nom} : rapproché (${Math.round(cadre.part * 100)} % de l'image)`);
+      await recadrer(meilleure, cadre);
     }
     const { error: e } = await supabase.from("photos").insert({ scene_id: x.id, status: "terminee", image_path: meilleure, cost_usd: 0, created_by: film.created_by, finished_at: new Date().toISOString() });
     if (e) throw new Error(e.message);

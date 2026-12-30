@@ -256,6 +256,15 @@ export const consignePose = (p: Pick<Partie, "texte" | "presents">) =>
 // du 30/12/2026, trois personnages : ajoutés un par un, un inconnu prenait la place du deuxième, puis le troisième
 // remplaçait le deuxième (aucune image juste sur 4) ; tous d'un coup depuis la planche : 4 images justes sur 4.
 export const PAR_PLANCHE = 3;
+
+// Objets dont la scène a besoin (pris, donnés, ouverts…), visibles dès la première image. Film d'essai du 30/12/2026 : ni la table
+// ni le panier à prendre n'étaient sur une image pourtant juste pour les trois personnes.
+export const consigneObjets = (p: Pick<Partie, "texte">, lexique = "", lieuVu = false) =>
+  `${lexique ? `${lexique}\n\n` : ""}${p.texte.slice(0, 1500)}${lieuVu ? "\n\nThe picture shows the place of this scene: an object that is already in it is named as it looks there (kind, material, colours) and where it is there." : ""}\n\nWhich objects do the people of this scene take, give, open, carry, use or sit on, that already exist at the very FIRST second? At most 3, only those the text names, each with where it is at that first second, in at most 12 English words ("a round basket on a wooden table"). Never people, clothes, buildings or the ground. Then "taken": among them, only what is picked up, given or carried away during the scene, named alone, without what it rests on ("a round basket"); never furniture people sit on or doors. Answer with ONLY this JSON: {"objects": ["…"], "taken": ["…"]}. Nothing: {"objects": [], "taken": []}.`;
+export function lireObjets(r: string | null, cle: "objects" | "taken" = "objects"): string[] {
+  const liste = r?.match(new RegExp(`"${cle}"\\s*:\\s*\\[([^\\]]*)\\]`))?.[1] ?? "";
+  return [...liste.matchAll(/"([^"]{3,120})"/g)].map((m) => m[1].replace(/[.\s]+$/, "").trim()).filter(Boolean).slice(0, 3);
+}
 export function consigneImage(
   p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">,
   personnages: Personnage[],
@@ -263,6 +272,7 @@ export function consigneImage(
   imageLieu: number | null,
   format: string,
   pose?: string | null,
+  objets: string[] = [],
 ): string {
   const ligne = p.presents.map((x, i) => {
     const photo = avecPhoto.find((y) => y.nom === x.nom);
@@ -286,6 +296,7 @@ export function consigneImage(
       ? `The place is exactly the one of image ${imageLieu}: same architecture, ground, plants, furniture, objects and colours${p.moment ? `, but lit as at this time of day: ${p.moment}, the people and the place still clearly readable` : " and light"}. Ignore any person in image ${imageLieu}.`
       : `The place: ${p.lieu}${p.decor ? `, ${p.decor}` : ""}. Do not keep the background of the photos of the people.`,
     p.moment ? `Time: ${p.moment}.` : "",
+    objets.length ? `Clearly visible, not hidden by anyone and seen only once each: ${objets.join("; ")}. The people leave free space around ${objets.length > 1 ? "these objects" : "this object"}.` : "",
     // Essai du 19/12/2026 : la femme en robe jaune portait la chemise et le pantalon de l'homme d'à côté
     n > 1 ? "Each person keeps their OWN outfit and hairstyle: never give one person's clothes, shoes or hair to another, never dress two people alike." : "",
     // Essai du 20/12/2026 : personnes accroupies cadrées de près, têtes coupées dès qu'elles se levaient
@@ -306,6 +317,13 @@ export function consigneImage(
 export const PLAN_PARLE = "plan-parle";
 export const celuiQuiParle = (intention?: string | null) => (intention?.startsWith(`${PLAN_PARLE}:`) ? intention.slice(PLAN_PARLE.length + 1) : null);
 
+// LTX garde la première image en mémoire pendant les vidéos enchaînées, pour les visages et les tenues. Un objet pris depuis y est
+// encore à sa place d'avant, et il revenait en double (film d'essai du 30/12/2026 : deux paniers ; un seul avec l'image sans objet).
+// Cette image sans objet est rangée à côté de l'autre.
+export const cheminSansObjets = (image: string) => image.replace(/\.jpg$/, "-sans.jpg");
+export const consigneSansObjets = (pris: string[]) =>
+  `Edit image 1: remove ${pris.join(" and ")}, with everything in or on ${pris.length > 1 ? "them" : "it"}. What ${pris.length > 1 ? "they rest" : "it rests"} on stays at the same place and is completely empty there; what was behind is rebuilt.\nEverything else is unchanged: the same people at the same place, with the same faces, hairstyles, clothes, shoes and poses, the same furniture, place, light and colours. No text, no watermark.`;
+
 // Ce que la personne tient à la fin du plan large (demandé à l'IA qui voit l'image) : il doit rester dans ses mains
 export const consigneTient = (x: Personnage) =>
   `Look at this film still. Find this ${x.genre === "femme" ? "woman" : "man"}: ${x.description}\nWhat object does this person hold or carry in their hands, right now? Only an object really touched by THIS person's hands; clothes, and an object on a table or in someone else's hands, do not count. Answer with ONLY this JSON: {"holds": "the object in 4 to 12 words: material, shape, colours", "hands": 1 or 2}. When the hands are empty or the person is not visible: {"holds": "", "hands": 0}.`;
@@ -325,8 +343,24 @@ export function consignePlanParle(x: Personnage, format: string, tient: string |
     tient ? `${il} holds ${tient}, at the height of the waist: the same object as in image 2. This object is seen only once in the picture.` : `${son} hands are empty, the arms relaxed along the body.`,
     "The background of image 1 is replaced by the place of image 2: same architecture, ground, plants, furniture, colours and light, slightly out of focus. The people of image 2 are not in this picture: nobody behind, nobody beside.",
     `The person is near the middle of the frame, the head fully inside the frame with space above it. The face is turned three-quarter to the camera, fully visible, looking at someone just beside the camera, mouth closed, about to speak. No hand or object covers the face.`,
+    "Nothing is added: no jewellery that is not in image 1, no furniture or object that is not in image 2, no dark or blurred shape in front of the camera or at the edges.",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers. Keep the face exactly as in image 1: do not beautify, rejuvenate or change it.",
   ].join("\n");
+}
+
+// Le lieu vu de loin impose souvent la personne en pied (30/12/2026 : 3 images sur 3, même avec la photo coupée à la taille) :
+// l'image est alors recadrée autour d'elle, à la même proportion
+export const CONSIGNE_CADRE = `Look at the person in this picture. In percent of the picture (0 = left or top edge, 100 = right or bottom edge), answer with ONLY this JSON: {"feet": true or false (are the feet visible?), "head_x": the middle of the head from the left, "head_top": the top of the hair from the top, "feet_bottom": the lowest point of the feet from the top, or 0 when they are not visible}.`;
+export function recadrage(r: string | null): { x: number; y: number; part: number } | null {
+  const n = (cle: string) => Number(r?.match(new RegExp(`"${cle}"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)`))?.[1] ?? NaN) / 100;
+  const [tete, haut, pieds] = [n("head_x"), n("head_top"), n("feet_bottom")];
+  // Les hanches se calculent : demandées, une tunique longue les faisait placer à son ourlet
+  const hanches = haut + 0.53 * (pieds - haut);
+  if (!/"feet"\s*:\s*true/.test(r ?? "") || !(tete >= 0 && tete <= 1) || !(haut >= 0 && pieds <= 1 && pieds - haut > 0.35)) return null;
+  // Un peu d'air au-dessus de la tête et un peu sous les hanches ; jamais moins de la moitié de l'image, pour garder un visage net
+  const y = Math.max(0, haut - 0.05);
+  const part = Math.min(1, Math.max(0.5, hanches + 0.05 - y));
+  return part > 0.85 ? null : { part, y: Math.min(y, 1 - part), x: Math.min(Math.max(0, tete - part / 2), 1 - part) };
 }
 
 // Ce que fait la personne pendant sa réplique (les gestes de l'histoire sont dans les autres vidéos)
@@ -336,7 +370,7 @@ export function actionPlanParle(x: Personnage): string {
 }
 
 // Contrôle de l'image de départ : la bonne personne à la bonne place, avec ses cheveux, sa tenue et ses chaussures
-export function consigneControle(p: Pick<Partie, "presents">, personnages: Personnage[]): string {
+export function consigneControle(p: Pick<Partie, "presents">, personnages: Personnage[], objets: string[] = []): string {
   const qui = p.presents.flatMap((x, i) => {
     const f = personnages.find((y) => y.nom === x.nom);
     return f?.description ? [`${i + 1}. ${x.nom}, number ${i + 1} from the left: ${f.description}${x.etat ? ` Allowed change: ${x.etat}.` : ""}`] : [];
@@ -344,6 +378,7 @@ export function consigneControle(p: Pick<Partie, "presents">, personnages: Perso
   return [
     "Look at this film still and compare it with what was asked.",
     qui.length ? `Expected people:\n${qui.join("\n")}` : "",
+    objets.length ? `Expected objects: ${objets.map((o, i) => `${i + 1}. ${o}`).join("; ")}. Add to the JSON "objects": [{"object": "…", "visible": true or false}], one per expected object; false when it is not in the picture.` : "",
     'Answer with ONLY this JSON: {"people": number of people really visible (not statues, drawings or reflections), "check": [{"name": "…", "seen": "what this person really wears and their hair, in a few words", "hair": true or false, "clothes": true or false, "shoes": true or false, "feet": true or false, "face": true or false, "state": true or false}]}',
     "true means the same garment type and colour, the same hairstyle, the same kind of shoes; small differences of light are fine; true when that part is hidden.",
     '"feet" is true only when the feet or shoes of this person are inside the frame. "face" is false when a hand, a cloth or an object hides part of the face, or when the person is seen from behind. "state" is false when an allowed change is missing, or when an injury looks like a drawing, engraved lines or a tattoo instead of real broken skin, or covers much more skin than described; true when there is no allowed change.',
@@ -359,6 +394,7 @@ export function ecartImage(reponse: string | null, attendus: number): { ecart: n
   const defauts: string[] = Number(n) === attendus ? [] : [`${n} personne(s) au lieu de ${attendus}`];
   for (const m of reponse.matchAll(/\{[^{}]*"name"\s*:\s*"([^"]*)"[^{}]*\}/g))
     for (const [cle, nom] of [["hair", "cheveux"], ["clothes", "tenue"], ["shoes", "chaussures"], ["feet", "cadrage"], ["face", "visage caché"], ["state", "blessure ou état"]]) if (new RegExp(`"${cle}"\\s*:\\s*false`).test(m[0])) defauts.push(`${m[1]} : ${nom}`);
+  for (const m of reponse.matchAll(/\{[^{}]*"object"\s*:\s*"([^"]*)"[^{}]*"visible"\s*:\s*false[^{}]*\}/g)) defauts.push(`objet absent : ${m[1]}`);
   return { ecart: 3 * Math.abs(Number(n) - attendus) + defauts.length, defauts };
 }
 

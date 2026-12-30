@@ -12,7 +12,7 @@ import { type Reference, referencesCitees } from "@/lib/photos";
 import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
-import { PLAN_PARLE, celuiQuiParle } from "@/lib/scenario";
+import { PLAN_PARLE, celuiQuiParle, cheminSansObjets } from "@/lib/scenario";
 import { COUPE, deLAtelier } from "@/lib/interview-types";
 import { arreterObjets, avancementObjets, avancerObjets, erreurObjets, prendObjets } from "@/lib/objets-lipsync";
 import { GESTES_ECRITS, GESTES_LIBRES, GESTES_LONGS, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
@@ -843,9 +843,14 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       // Clip enchaîné : la photo d'origine du plan, pour que les couleurs ne dérivent pas de clip en clip
       const personnes = essai.moteur === "ltx-720" ? await photoDesPersonnes(supabase, plan) : undefined;
       const ancre = personnes ?? plan.image_path;
+      // Film long : la même image sans les objets pris pendant la scène, quand elle existe (voir cheminSansObjets)
+      const sansObjets =
+        personnes && notreServeur && /\/photos\/depart-\d+\.jpg$/.test(personnes)
+          ? (await supabase.storage.from(BUCKET).createSignedUrl(cheminSansObjets(personnes), LIEN_TRAVAIL_S)).data?.signedUrl
+          : undefined;
       const ancreUrl =
         notreServeur && depart.chemin !== ancre
-          ? ((await supabase.storage.from(BUCKET).createSignedUrl(ancre, LIEN_TRAVAIL_S)).data?.signedUrl ?? undefined)
+          ? sansObjets ?? ((await supabase.storage.from(BUCKET).createSignedUrl(ancre, LIEN_TRAVAIL_S)).data?.signedUrl ?? undefined)
           : undefined;
       const referenceUrls = (liensVisages ?? []).map((l) => l.signedUrl).filter((u): u is string => Boolean(u));
       if (errSigne || !signee) throw new Error("Photo introuvable dans le stockage.");
