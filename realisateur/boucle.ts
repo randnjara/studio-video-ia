@@ -13,7 +13,7 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, actionPlanParle, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, actionPlanParle, deProfil, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
 import { LEXIQUE_MALGACHE, decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -407,6 +407,7 @@ async function imagesDesPlansParles(film: Film, p: LignePartie) {
     const tient = lireTient(await texteLocal("You look at film stills, strictly. Answer with ONLY one JSON array.", consigneTient(presents, large?.motion_prompt ?? ""), process.env, await lien(fin)), qui.nom);
     noter(`Plan de ${qui.nom} : tient ${tient ?? "rien"}`);
     let meilleure = "";
+    let mesure: string | null = null;
     let ecart = Infinity;
     for (let essai = 0; essai < 3 && ecart > 0; essai++) {
       const chemin = `${p.projet_id}/photos/parle-${x.position}-${Date.now()}.jpg`;
@@ -414,10 +415,12 @@ async function imagesDesPlansParles(film: Film, p: LignePartie) {
       const vu = await controler({ ...p, presents: [{ nom: qui.nom, etat: "" }] }, [qui], chemin);
       // Plan serré : les pieds et les chaussures ne sont pas à l'image
       const defauts = (vu?.defauts ?? []).filter((d) => !/(?:chaussures|cadrage)$/.test(d));
+      const vue = await texteLocal("You measure pictures. Answer with ONLY one JSON object.", CONSIGNE_CADRE, process.env, await lien(chemin));
+      if (deProfil(vue)) defauts.push("visage de profil", "visage de profil"); // compte double : la bouche ne se verrait pas
       if (defauts.length) noter(`Plan de ${qui.nom}, essai ${essai + 1} : ${defauts.join(", ")}`);
-      if (defauts.length < ecart) [meilleure, ecart] = [chemin, defauts.length];
+      if (defauts.length < ecart) [meilleure, ecart, mesure] = [chemin, defauts.length, vue];
     }
-    const cadre = recadrage(await texteLocal("You measure pictures. Answer with ONLY one JSON object.", CONSIGNE_CADRE, process.env, await lien(meilleure)));
+    const cadre = recadrage(mesure);
     if (cadre) {
       noter(`Plan de ${qui.nom} : rapproché (${Math.round(cadre.part * 100)} % de l'image)`);
       await recadrer(meilleure, cadre);

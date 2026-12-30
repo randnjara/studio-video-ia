@@ -343,9 +343,9 @@ export function consignePlanParle(x: Personnage, format: string, tient: string |
   return [
     `Photorealistic cinematic film still, ${format} frame, medium shot from the hips up of the ${qui} of image 1, alone. Exactly 1 person in the image.`,
     `Same face, age, hairstyle, body and clothes as in image 1${x.description ? ` (${x.description})` : ""}.`,
-    tient ? `${il} holds ${tient}, at the height of the waist: the same object as in image 2. This object is seen only once in the picture.` : `${son} hands are empty, the arms relaxed along the body.`,
+    tient ? `${il} holds ${tient}, at the height of the waist: the same object as in image 2.${/with both hands$/.test(tient) ? ` ${il} carries it hugged against the belly: one forearm passes under it and bears its weight, the other hand is flat on its side, both arms wrapped around it. No hand is on its handle or its top.` : ""} This object is seen only once in the picture.` : `${son} hands are empty, the arms relaxed along the body.`,
     "The background of image 1 is replaced by the place of image 2: same architecture, ground, plants, furniture, colours and light, slightly out of focus. The people of image 2 are not in this picture: nobody behind, nobody beside.",
-    `The person is near the middle of the frame, the head fully inside the frame with space above it. The face is turned three-quarter to the camera, fully visible, looking at someone just beside the camera, mouth closed, about to speak. No hand or object covers the face.`,
+    `The person is near the middle of the frame, the head fully inside the frame with space above it. The chest and the face are turned to the camera, both eyes fully visible, never in profile, even when the person is seen from the side in image 2; the person looks at someone just beside the camera, mouth closed, about to speak. No hand or object covers the face.`,
     "Nothing is added: no jewellery that is not in image 1, no furniture or object that is not in image 2, no dark or blurred shape in front of the camera or at the edges.",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers. Keep the face exactly as in image 1: do not beautify, rejuvenate or change it.",
   ].join("\n");
@@ -353,7 +353,9 @@ export function consignePlanParle(x: Personnage, format: string, tient: string |
 
 // Le lieu vu de loin impose souvent la personne en pied (30/12/2026 : 3 images sur 3, même avec la photo coupée à la taille) :
 // l'image est alors recadrée autour d'elle, à la même proportion
-export const CONSIGNE_CADRE = `Look at the person in this picture. In percent of the picture (0 = left or top edge, 100 = right or bottom edge), answer with ONLY this JSON: {"feet": true or false (are the feet visible?), "head_x": the middle of the head from the left, "head_top": the top of the hair from the top, "feet_bottom": the lowest point of the feet from the top, or 0 when they are not visible}.`;
+export const CONSIGNE_CADRE = `Look at the person in this picture. In percent of the picture (0 = left or top edge, 100 = right or bottom edge), answer with ONLY this JSON: {"feet": true or false (are the feet visible?), "head_x": the middle of the head from the left, "head_top": the top of the hair from the top, "feet_bottom": the lowest point of the feet from the top, or 0 when they are not visible, "eyes": how many eyes of the person are clearly visible, 0, 1 or 2}.`;
+// De profil, la bouche qui parle ne se voit pas (essai du 30/12/2026 : Rabe tourné comme à la fin du plan large)
+export const deProfil = (r: string | null) => /"eyes"\s*:\s*"?[01]\b/.test(r ?? "");
 export function recadrage(r: string | null): { x: number; y: number; part: number } | null {
   const n = (cle: string) => Number(r?.match(new RegExp(`"${cle}"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)`))?.[1] ?? NaN) / 100;
   const [tete, haut, pieds] = [n("head_x"), n("head_top"), n("feet_bottom")];
@@ -367,6 +369,9 @@ export function recadrage(r: string | null): { x: number; y: number; part: numbe
 }
 
 // Ce que fait la personne pendant sa réplique (les gestes de l'histoire sont dans les autres vidéos)
+// Le plan serré dure sa réplique, un souffle en plus : à 5 s fixes, la personne restait muette 2,4 à 3,2 s (30/12/2026)
+export const dureeParlee = (voix: number) => Math.round((voix + 0.8) * 100) / 100;
+
 // tient : l'objet en main (voir lireTient). Les gestes de conversation du studio ouvraient les deux mains et le panier flottait
 // devant Rabe (30/12/2026) : OBJET_TENU fait partir le plan sans ces gestes (voir production.ts)
 export const OBJET_TENU = "The object never leaves the hand that holds it";
