@@ -153,8 +153,8 @@ def remplir(im, l, h):
     return np.ascontiguousarray(im[y : y + h, x : x + l])
 
 
-def controles(video, l, h, debut, secondes, personne, dossier):
-    """Squelette et visage de la personne choisie, image par image à 16 images/s. Rend le nombre d'images."""
+def controles(video, l, h, debut, secondes, personne, dossier, photo):
+    """Squelette et visage de la personne choisie, image par image à 16 images/s. Les gestes partent de sa place sur la photo. Rend le nombre d'images."""
     import pose
 
     cap = cv2.VideoCapture(video)
@@ -177,7 +177,7 @@ def controles(video, l, h, debut, secondes, personne, dossier):
             avant = min(gens, key=lambda b: sum(abs(a - c) for a, c in zip(b, avant)))
         pts, conf = pose.points(im, avant) if gens else (None, None)
         vues += bool(gens)
-        squelettes.append(pose.dessiner((l, h), [(pts, conf)] if gens else [], visage=False))
+        squelettes.append([(pts, conf)] if gens else [])
         if gens and (conf[23:91] > 0.3).sum() > 20:
             v = pts[23:91][conf[23:91] > 0.3]
             c, t = (v.min(0) + v.max(0)) / 2, max(24, float((v.max(0) - v.min(0)).max()) * 1.3)
@@ -194,7 +194,8 @@ def controles(video, l, h, debut, secondes, personne, dossier):
         raise RuntimeError("La vidéo de référence est trop courte ou illisible.")
     if vues < 0.5 * len(squelettes):
         raise RuntimeError("Personne n'est bien visible dans la vidéo de référence.")
-    ecrire(os.path.join(dossier, "pose.mp4"), squelettes, l, h)
+    squelettes = pose.caler(squelettes, photo, (l, h))
+    ecrire(os.path.join(dossier, "pose.mp4"), [pose.dessiner((l, h), gens, visage=False) for gens in squelettes], l, h)
     ecrire(os.path.join(dossier, "visage.mp4"), visages, 512, 512)
     return len(squelettes)
 
@@ -262,7 +263,8 @@ def travail(e):
             photo = cv2.imdecode(np.frombuffer(requests.get(e["image_url"], timeout=60).content, np.uint8), cv2.IMREAD_COLOR)
             if photo is None:
                 return {"error": "Photo illisible."}
-            cv2.imwrite(os.path.join(entrees, "photo.png"), remplir(photo, l, h))
+            photo = remplir(photo, l, h)
+            cv2.imwrite(os.path.join(entrees, "photo.png"), photo)
             video = os.path.join(entrees, "reference")
             with open(video, "wb") as f:
                 f.write(requests.get(e["reference_video_url"], timeout=300).content)
@@ -272,7 +274,7 @@ def travail(e):
                 reste = lue.get(cv2.CAP_PROP_FRAME_COUNT) / (lue.get(cv2.CAP_PROP_FPS) or 25) - depart
                 lue.release()
                 rythme = max(1.0, min(rythme, reste / secondes))
-            n = controles(video, l, h, depart, secondes * rythme, e.get("personne"), entrees)
+            n = controles(video, l, h, depart, secondes * rythme, e.get("personne"), entrees, photo)
             d = os.path.basename(entrees)
             g = graphes.animate(e.get("prompt") or "a person moving", e.get("negative_prompt") or "", l, h, n, seed, f"{d}/photo.png", f"{d}/pose.mp4", f"{d}/visage.mp4", rythme)
         fichier = calculer(g)
