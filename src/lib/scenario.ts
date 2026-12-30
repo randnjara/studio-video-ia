@@ -340,6 +340,21 @@ export function consignePlanParle(x: Personnage, format: string, tient: string |
   ].join("\n");
 }
 
+// Le lieu vu de loin impose souvent la personne en pied (30/12/2026 : 3 images sur 3, même avec la photo coupée à la taille) :
+// l'image est alors recadrée autour d'elle, à la même proportion
+export const CONSIGNE_CADRE = `Look at the person in this picture. In percent of the picture (0 = left or top edge, 100 = right or bottom edge), answer with ONLY this JSON: {"feet": true or false (are the feet visible?), "head_x": the middle of the head from the left, "head_top": the top of the hair from the top, "feet_bottom": the lowest point of the feet from the top, or 0 when they are not visible}.`;
+export function recadrage(r: string | null): { x: number; y: number; part: number } | null {
+  const n = (cle: string) => Number(r?.match(new RegExp(`"${cle}"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)`))?.[1] ?? NaN) / 100;
+  const [tete, haut, pieds] = [n("head_x"), n("head_top"), n("feet_bottom")];
+  // Les hanches se calculent : demandées, une tunique longue les faisait placer à son ourlet
+  const hanches = haut + 0.53 * (pieds - haut);
+  if (!/"feet"\s*:\s*true/.test(r ?? "") || !(tete >= 0 && tete <= 1) || !(haut >= 0 && pieds <= 1 && pieds - haut > 0.35)) return null;
+  // Un peu d'air au-dessus de la tête et un peu sous les hanches ; jamais moins de la moitié de l'image, pour garder un visage net
+  const y = Math.max(0, haut - 0.05);
+  const part = Math.min(1, Math.max(0.5, hanches + 0.05 - y));
+  return part > 0.85 ? null : { part, y: Math.min(y, 1 - part), x: Math.min(Math.max(0, tete - part / 2), 1 - part) };
+}
+
 // Ce que fait la personne pendant sa réplique (les gestes de l'histoire sont dans les autres vidéos)
 export function actionPlanParle(x: Personnage): string {
   const [qui, il, son] = x.genre === "femme" ? ["woman", "She", "her"] : ["man", "He", "his"];

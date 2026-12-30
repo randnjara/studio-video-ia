@@ -1,4 +1,4 @@
-import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -68,6 +68,11 @@ vrai(serre.includes("the woman of image 1, alone. Exactly 1 person") && serre.in
 vrai(consignePlanParle(rasoa, "16:9", null).includes("Her hands are empty") && consigneTient(rasoa).includes("woman: blue dress"), "mains vides");
 vrai(lireTient('{"holds": "", "hands": 0}') === null && lireTient('{"holds":"nothing","hands":0}') === null && lireTient(null) === null && lireTient('{"holds":"a red cup","hands": 1}') === "a red cup, in one hand", "objet tenu lu");
 vrai(/Medium shot of one man, alone/.test(actionPlanParle(deux[0])) && !/Rabe/.test(actionPlanParle(deux[0])), "action du plan serré");
+const cadre = recadrage('{"feet": true, "head_x": 50, "head_top": 6, "feet_bottom": 95}')!;
+vrai(Math.abs(cadre.part - 0.5717) < 0.001 && Math.abs(cadre.x - 0.2141) < 0.001 && Math.abs(cadre.y - 0.01) < 0.001, "personne en pied rapprochée");
+const bord = recadrage('{"feet": true, "head_x": 95, "head_top": 40, "feet_bottom": 98}')!;
+vrai(bord.x + bord.part <= 1 && bord.y + bord.part <= 1, "cadre dans l'image");
+vrai(recadrage('{"feet": false, "head_x": 50, "head_top": 6, "feet_bottom": 0}') === null && recadrage('{"feet": true, "head_x": 50}') === null && recadrage(null) === null, "plan déjà serré ou réponse illisible : image gardée");
 // Objets de la scène
 const objets = lireObjets('{"objects": ["a round basket on a wooden table.", "a red cup"]}');
 vrai(objets.join("|") === "a round basket on a wooden table|a red cup" && lireObjets('{"objects": []}').length === 0 && lireObjets(null).length === 0 && consigneObjets({ texte: "abc" }).startsWith("abc"), "objets lus");

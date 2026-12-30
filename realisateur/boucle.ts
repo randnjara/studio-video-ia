@@ -13,7 +13,7 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, celuiQuiParle, consignePlanParle, consigneTient, lireTient, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, CONSIGNE_CADRE, celuiQuiParle, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
 import { LEXIQUE_MALGACHE, decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -157,6 +157,24 @@ async function planche(photos: string[], chemin: string) {
     const { error } = await supabase.storage.from(BUCKET).upload(chemin, await readFile(sortie), { contentType: "image/jpeg", upsert: true });
     if (error) throw new Error(error.message);
     return chemin;
+  } finally {
+    await rm(dossier, { recursive: true, force: true });
+  }
+}
+
+// Garde la partie voulue d'une image, à sa taille d'origine
+async function recadrer(chemin: string, c: { x: number; y: number; part: number }) {
+  const dossier = join(process.env.DOSSIER_DONNEES!, "films", `cadre-${Date.now()}`);
+  await mkdir(dossier, { recursive: true });
+  try {
+    const { data, error } = await supabase.storage.from(BUCKET).download(chemin);
+    if (error || !data) throw new Error(`Image introuvable : ${chemin}`);
+    const [entree, sortie] = [join(dossier, "a"), join(dossier, "b.jpg")];
+    await writeFile(entree, Buffer.from(await data.arrayBuffer()));
+    const p = c.part.toFixed(4);
+    await lancer(await ffmpeg(), ["-hide_banner", "-loglevel", "error", "-y", "-i", entree, "-vf", `crop=iw*${p}:ih*${p}:iw*${c.x.toFixed(4)}:ih*${c.y.toFixed(4)},scale=trunc(iw/${p}/2+0.5)*2:trunc(ih/${p}/2+0.5)*2:flags=lanczos`, "-frames:v", "1", "-q:v", "2", sortie]);
+    const { error: e } = await supabase.storage.from(BUCKET).upload(chemin, await readFile(sortie), { contentType: "image/jpeg", upsert: true });
+    if (e) throw new Error(e.message);
   } finally {
     await rm(dossier, { recursive: true, force: true });
   }
@@ -386,6 +404,11 @@ async function imagesDesPlansParles(film: Film, p: LignePartie) {
       const defauts = (vu?.defauts ?? []).filter((d) => !/(?:chaussures|cadrage)$/.test(d));
       if (defauts.length) noter(`Plan de ${qui.nom}, essai ${essai + 1} : ${defauts.join(", ")}`);
       if (defauts.length < ecart) [meilleure, ecart] = [chemin, defauts.length];
+    }
+    const cadre = recadrage(await texteLocal("You measure pictures. Answer with ONLY one JSON object.", CONSIGNE_CADRE, process.env, await lien(meilleure)));
+    if (cadre) {
+      noter(`Plan de ${qui.nom} : rapproché (${Math.round(cadre.part * 100)} % de l'image)`);
+      await recadrer(meilleure, cadre);
     }
     const { error: e } = await supabase.from("photos").insert({ scene_id: x.id, status: "terminee", image_path: meilleure, cost_usd: 0, created_by: film.created_by, finished_at: new Date().toISOString() });
     if (e) throw new Error(e.message);
