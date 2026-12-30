@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Ecran, NEGATIF_ANIMATION, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireImprimes, promptDuClip, textesDeSecours } from "@/lib/animation-types";
+import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireEchiquier, lireImprimes, promptDuClip, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -14,8 +14,10 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string } };
+export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
+// Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
+export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
 export type Etat = {
   v: number;
   etape: "texte" | "clips" | "corrections" | "bouche" | "ecran" | "pret";
@@ -27,11 +29,11 @@ export type Etat = {
   photoUrl?: string;
   clips: Clip[];
   corrections: Correction[];
-  precedent?: { video: string; t: number; image: string; fond?: string }; // fin de la vidéo continuée (reglages.suite)
+  precedent?: { video: string; t: number; image: string; fond?: string; partie?: Suite }; // fin de la vidéo continuée (reglages.suite)
   objets?: Record<string, Cadre[]>; // objets imprimés de chaque photo de référence
   bouche: Travail;
   // Jeu montré sur l'écran, posé en dernier. sansEcran : la même vidéo avant lui, pour en changer sans rien recréer
-  ecran?: Travail & Ecran;
+  ecran?: Travail & (Ecran | (Partie & { apres?: Suite }));
   sansEcran?: string;
   // Pour la barre d'avancement
   pct?: number | null;
@@ -61,7 +63,7 @@ const refait = (x: NonNullable<Etat["ecran"]>) => ({ ...x, job: undefined, ratee
 // Une vidéo finie dont seul l'écran change (null : elle revient sans jeu) ; image, gestes et bouche restent exactement les mêmes
 export function changerEcran(e: Etat, video: string, ecran: Ecran | null): Etat | string {
   if (!ecran && !e.sansEcran) return "Cette vidéo n'a pas de jeu à retirer.";
-  return { v: 0, etape: "ecran", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map((c) => ({ ...c, garde: true })), corrections: [], bouche: { ok: true }, sansEcran: e.sansEcran ?? video, ...(ecran ? { ecran } : {}) };
+  return { v: 0, etape: "ecran", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map((c) => ({ ...c, garde: true, ...(ecran ? {} : { echecs: undefined }) })), corrections: [], bouche: { ok: true }, sansEcran: e.sansEcran ?? video, ...(ecran ? { ecran } : {}) };
 }
 
 // « Réessayer » : si seul le jeu manquait, la bouche n'est pas refaite
@@ -96,7 +98,21 @@ export function finDe(essais: { status: string; controle: unknown }[]): { preced
   const c = e?.clips.at(-1);
   if (!e || !c?.video || !c.image) throw new Error("La vidéo à continuer n'est pas finie. Relancez-la, puis réessayez celle-ci.");
   // Le clip dépasse un peu la fin de la vidéo : on repart de l'image qui suit la dernière montrée
-  return { precedent: { video: c.video, t: Math.min(c.duree, Math.max(0, e.reglages.duree - c.debut)), image: c.image, fond: fondDe(e, e.clips.length) }, objets: e.objets?.[photoDeReference(e)] };
+  return { precedent: { video: c.video, t: Math.min(c.duree, Math.max(0, e.reglages.duree - c.debut)), image: c.image, fond: fondDe(e, e.clips.length), partie: e.ecran?.genre === "echecs" ? e.ecran.apres : undefined }, objets: e.objets?.[photoDeReference(e)] };
+}
+
+// L'échiquier trouvé sur la première image, si tout y est sûr. Une vidéo continuée reprend la partie : ses images montrent encore
+// la position de départ, les coups déjà joués y sont remis d'abord.
+export function partieDe(e: Pick<Etat, "clips" | "precedent">): Partie | undefined {
+  const [vu, avant] = [e.clips[0]?.echecs, e.precedent?.partie];
+  if (!vu || "raison" in vu) return undefined;
+  return avant?.depart === vu.plateau ? { genre: "echecs", ...vu, plateau: avant.plateau, depart: avant.depart, avant: avant.coups, blancs: avant.blancs } : { genre: "echecs", ...vu, avant: [] };
+}
+
+function suiteDe(p: Partie, sortie: unknown): Suite | undefined {
+  const o = (sortie ?? {}) as { coups?: Coup[]; plateau?: string; blancs?: boolean };
+  if (!Array.isArray(o.coups) || typeof o.plateau !== "string") return undefined;
+  return { depart: p.avant.length ? (p.depart ?? p.plateau) : p.plateau, coups: [...p.avant, ...o.coups.map(({ de, vers }) => ({ de, vers }))], plateau: o.plateau, blancs: o.blancs === true };
 }
 
 // Photo qui donne les couleurs et les textes à la fin d'une vidéo : sa dernière image clé, sinon sa photo
@@ -203,9 +219,18 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     if (r.etat === "terminee") {
       const fond = (r.sortie.fiche as { fond?: Clip["fond"] } | undefined)?.fond;
       if (fond) (t as Clip).fond = { fait: fond.fait === true, ...(fond.raison ? { raison: String(fond.raison).slice(0, 200) } : {}) };
+      const vu = lireEchiquier((r.sortie.fiche as { echecs?: unknown } | undefined)?.echecs);
+      if (vu) (t as Clip).echecs = vu;
+      if (t === s.ecran && s.ecran.genre === "echecs") s.ecran.apres = suiteDe(s.ecran, r.sortie.partie);
       return (t.ok = true);
     }
     // Une demande impossible (aucun visage, masque vide…) donnerait la même réponse
+    if (t === s.ecran && s.ecran.genre === "echecs") {
+      // Le jeu automatique est un plus : la vidéo sort quand même, sans lui
+      s.clips[0].echecs = { raison: (r.erreur || "le calcul a échoué").slice(0, 200) };
+      s.ecran = s.sansEcran = undefined;
+      return true;
+    }
     if ((t.ratees ?? 0) >= 1 || /visage|masque|pièce|quatre coins|taille d'une case/i.test(r.erreur)) throw new Error(r.erreur || "Le calcul a échoué.");
     t.ratees = 1;
     t.job = undefined;
@@ -272,6 +297,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           ...(g.mouvement === "fort" ? { mouvement: "fort" } : {}),
           ...(g.etapes ? { etapes: g.etapes } : {}),
           ...(g.guidage ? { guidage: g.guidage } : {}),
+          ...(k === 0 && !g.gestes && !s.ecran ? { chercher_jeu: true } : {}),
           video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!),
           sans_finition: true,
         }));
@@ -316,6 +342,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         video_path: p.video, upload_url: await depot(p.video),
       }));
       if (fini) s.etape = "pret";
+      if (fini) s.ecran ??= partieDe(s);
       if (fini && s.ecran) s.etape = "ecran";
     }
 
@@ -335,7 +362,8 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       } else {
         const fini = await faire(x, SERVEURS_LOCAUX.video, async () => ({
           mode: "ecran", video_url: await lien(s.sansEcran!), coins: x.coins,
-          ...(x.genre === "video" ? { jeu_url: await lien(x.jeu), depart: x.depart, remplir: x.remplir } : { coups: x.coups, case: x.case }),
+          ...(x.genre === "echecs" ? { partie: { plateau: x.plateau, retourne: x.retourne, avant: x.avant, blancs: x.blancs, texte: g.prompt } }
+            : x.genre === "video" ? { jeu_url: await lien(x.jeu), depart: x.depart, remplir: x.remplir } : { coups: x.coups, case: x.case }),
           video_path: p.video, upload_url: await depot(p.video), sans_finition: true,
         }));
         if (fini) s.etape = "pret";

@@ -604,7 +604,7 @@ class Pieces:
     """Les coups choisis, joués l'un après l'autre sur l'image du début redressée."""
 
     def __init__(self, toile, coups, n, e):
-        self.etapes, fond, libre = [], toile.copy(), 0.0
+        self.etapes, fond, libre = [], toile.copy(), -1e3
         for de, vers, t in sorted(coups, key=lambda c: c[2]):
             de = np.float64(de) if (c := centrer(fond, de, n)) is None else c
             ici, x0, y0 = _case(fond, *de, n)
@@ -669,9 +669,34 @@ class Pieces:
 # ------------------------------------------------------------ le travail
 
 
-def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None):
+def instants(video, l, h, places, total, fps):
+    """Quand jouer : au moment où un doigt touche l'échiquier, sinon après un court temps ; puis un coup à la fois jusqu'à la fin."""
+    import devant
+
+    pas, vus = max(1, round(fps / 5)), []
+    for i, image in enumerate(images_de(video, l, h)):
+        if i >= total or i % pas:
+            continue
+        q = places[i].astype(np.float32)
+        d = [(cv2.pointPolygonTest(q, (float(x), float(y)), True), float(x), float(y)) for pts, conf in devant.gens(image) for k in (95, 99, 116, 120) for x, y, s in [(*pts[k], conf[k])] if s > 0.4]
+        vus.append((i / fps, max(d, default=(-1.0, 0.0, 0.0))))
+    dedans = [k for k, (_, d) in enumerate(vus) if d[0] > 0]
+    fin, premier = total / fps, None
+    if dedans and len(dedans) < 0.7 * len(vus):  # une main toujours là ne montre rien
+        suite = [k for n, k in enumerate(dedans) if all(b - a == 1 for a, b in zip(dedans[:n], dedans[1: n + 1]))]
+        if len(suite) > 1 or len(dedans) == 1:
+            # Le doigt appuie quand il s'arrête
+            vite = lambda k: min(np.hypot(vus[k][1][1] - vus[j][1][1], vus[k][1][2] - vus[j][1][2]) for j in (k - 1, k + 1) if 0 <= j < len(vus))
+            premier = vus[min(suite, key=vite)][0] + 0.1
+    if premier is None or premier > fin - GLISSE_S - 0.2:
+        premier = min(1.2, 0.3 * fin)
+    return [float(t) for t in (premier, *np.arange(premier + 2.0, fin - GLISSE_S - 0.5, 2.0))]
+
+
+def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None):
     """coins : [[x, y]] x 4 (haut gauche, haut droite, bas droite, bas gauche) de 0 à 1 dans la première image. jeu : la vidéo du vrai
-    jeu ; sinon coups : [(de, vers, t)] de 0 à 1 et case : côté d'une case, en part de la largeur."""
+    jeu ; sinon coups : [(de, vers, t)] de 0 à 1 et case : côté d'une case, en part de la largeur. partie : échiquier lu par echecs.py
+    (coins est le bord des 64 cases) ; ses coups sont choisis ici, au moment où le doigt touche l'écran."""
     l, h, fps = _taille_cadence(entree_video)
     q0 = np.float64(coins) * (l, h)
     if not cv2.isContourConvex(q0.astype(np.float32).reshape(-1, 1, 2)) or cv2.contourArea(q0.astype(np.float32)) < 0.002 * l * h:
@@ -682,8 +707,8 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     gens0 = personnes_devant(premiere, q0)
     cache0 = devant.silhouette(premiere, gens0) if gens0 else np.zeros((h, l), np.float32)
     places, vus = suivre(images_de(entree_video, l, h), q0, cache0)
-    # Un vrai jeu posé sur un téléphone tenu en main ; les pièces glissées gardent leur calcul
-    mains = _teinte(premiere, cache0, q0) if jeu and tenu_en_main(gens0, cache0, q0) else None
+    # Un vrai jeu, ou une partie d'échecs, sur un téléphone tenu en main ; les pièces choisies à la main gardent leur calcul
+    mains = _teinte(premiere, cache0, q0) if (jeu or partie) and tenu_en_main(gens0, cache0, q0) else None
     if vus.mean() < 0.9:
         # Petit écran tenu en main : autour, il n'y a que des doigts et un décor qui ne le suivent pas
         places2, vus2 = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
@@ -697,6 +722,15 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     cote = lambda a, b: np.linalg.norm(q0[a] - q0[b])
     e = 1 if jeu else 2  # les pièces sont redressées en double : l'image du plateau ne perd rien
     cl, ch = (max(16, 2 * round((x + y) * e / 4)) for x, y in ((cote(0, 1), cote(3, 2)), (cote(0, 3), cote(1, 2))))
+    if partie:  # l'échiquier, à plat : des cases carrées, assez grandes pour bien découper les pièces
+        import echecs
+
+        cl = ch = 8 * max(40, round(max(cl, ch) / 8))
+        joues, position = echecs.partie(partie["plateau"], instants(entree_video, l, h, places, total, fps), partie.get("texte") or "", partie.get("blancs"))
+        ou = lambda c: echecs.place(c, coins, partie.get("retourne"))
+        coups = [(ou(c["de"]), ou(c["vers"]), c["t"]) for c in [*({**c, "t": -1e3} for c in partie.get("avant") or []), *joues]]
+        if not coups:  # partie finie : la position reste montrée
+            raise ValueError("Aucun coup n'est possible dans cette position.")
     rect = np.float32([[0, 0], [cl, 0], [cl, ch], [0, ch]])
     droit = cv2.getPerspectiveTransform(q0.astype(np.float32), rect)
     opaque = np.ones((ch, cl), np.float32)
@@ -708,10 +742,10 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     else:
         toile = cv2.warpPerspective(premiere, droit, (cl, ch), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         pt = lambda p: cv2.perspectiveTransform((np.float64(p) * (l, h)).reshape(1, 1, 2), droit.astype(np.float64)).ravel()
-        n = int(round(case * l * e))
+        n = cl // 8 if partie else int(round(case * l * e))
         if not 12 <= n <= min(cl, ch):
             raise ValueError("La taille d'une case ne va pas avec l'écran choisi.")
-        jeu_pieces = Pieces(toile, [(pt(a), pt(b), t) for a, b, t in coups], n, e)
+        jeu_pieces = Pieces(toile, [(pt(a), pt(b), t) for a, b, t in coups], n, max(1, round(n / 40)) if partie else e)
         # La personne de la première image n'est pas un bout du plateau
         opaque = 1 - cv2.warpPerspective(cache0, droit, (cl, ch))
         toiles = lambda: (jeu_pieces.image(i / fps) for i in range(total))
@@ -770,7 +804,8 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
         code = p.wait()
     if code:
         raise RuntimeError("La vidéo n'a pas pu être écrite.")
-    return {"images": total, "taille": f"{l}x{h}", "fps": round(fps, 3), "vu": round(float(vus.mean()), 2)}
+    r = {"images": total, "taille": f"{l}x{h}", "fps": round(fps, 3), "vu": round(float(vus.mean()), 2)}
+    return {**r, "partie": {"coups": joues, **position}} if partie else r
 
 
 def travail(entree):
@@ -788,7 +823,7 @@ def travail(entree):
             prendre(entree["jeu_url"], jeu)
         try:
             r = montrer(video, sortie, entree["coins"], jeu if entree.get("jeu_url") else None, float(entree.get("depart") or 0), bool(entree.get("remplir")),
-                        [(c["de"], c["vers"], float(c["t"])) for c in entree.get("coups") or []], float(entree.get("case") or 0), lambda pct: signaler("calcul", pct, "jeu sur l'écran"))
+                        [(c["de"], c["vers"], float(c["t"])) for c in entree.get("coups") or []], float(entree.get("case") or 0), lambda pct: signaler("calcul", pct, "jeu sur l'écran"), entree.get("partie"))
         except ValueError as x:  # réglage à revoir : le refaire donnerait la même réponse
             return {"error": str(x)}
         with open(sortie, "rb") as f:
