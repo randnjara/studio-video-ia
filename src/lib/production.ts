@@ -12,7 +12,7 @@ import { type Reference, referencesCitees } from "@/lib/photos";
 import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
-import { PLAN_PARLE, celuiQuiParle, OBJET_TENU, cheminSansObjets } from "@/lib/scenario";
+import { PLAN_PARLE, celuiQuiParle, OBJET_TENU, cheminSansObjets, dureeParlee } from "@/lib/scenario";
 import { COUPE, deLAtelier } from "@/lib/interview-types";
 import { arreterObjets, avancementObjets, avancerObjets, erreurObjets, prendObjets } from "@/lib/objets-lipsync";
 import { GESTES_ECRITS, GESTES_LIBRES, GESTES_LONGS, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
@@ -800,6 +800,8 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       const atelier = deLAtelier(plan.intention);
       const dureeBrute = atelier && essai.moteur === "ltx-720" && dureeSon
         ? dureeSon + 0.35
+        : essai.moteur === "lipsync" && dureeSon && celuiQuiParle(plan.intention)
+        ? dureeParlee(dureeSon)
         : unePasse
         ? Math.max(dureeSon || Number(plan.duration_s) || 5, dureeVoulue ?? 0)
         : essai.moteur === "ltx-720" && dureeSon

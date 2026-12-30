@@ -1,4 +1,4 @@
-import { OBJET_TENU, PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, cheminSansObjets, consigneSansObjets, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { OBJET_TENU, deProfil, dureeParlee, PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, cheminSansObjets, consigneSansObjets, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -64,13 +64,15 @@ vrai(voixDuFilm(deux, { rabe: "h2" }, v1, vx).rabe === "h2", "voix choisie respe
 vrai(celuiQuiParle(`${PLAN_PARLE}:Dada be`) === "Dada be" && celuiQuiParle("nouvelle-scene") === null && celuiQuiParle("") === null && celuiQuiParle(undefined) === null, "plan de celui qui parle");
 const rasoa = { nom: "Rasoa", genre: "femme" as const, description: "blue dress" };
 const serre = consignePlanParle(rasoa, "16:9", "a round straw basket, with both hands");
-vrai(serre.includes("the woman of image 1, alone. Exactly 1 person") && serre.includes("blue dress") && serre.includes("She holds a round straw basket, with both hands"), "image du plan serré");
+vrai(serre.includes("the woman of image 1, alone. Exactly 1 person") && serre.includes("blue dress") && serre.includes("She holds a round straw basket, with both hands") && serre.includes("both arms wrapped around it") && !consignePlanParle(rasoa, "16:9", "a red cup, in one hand").includes("wrapped"), "image du plan serré");
 vrai(consignePlanParle(rasoa, "16:9", null).includes("Her hands are empty") && consigneTient([rasoa]).includes("Rasoa, a woman: blue dress"), "mains vides");
 const mains = '[{"person": "Rabe", "holds": "a red cup", "hands": 1}, {"person": "Rasoa", "holds": "a straw basket.", "hands": 2}, {"person": "Dadabe", "holds": "", "hands": 0}]';
 vrai(lireTient(mains, "RABE") === "a red cup, in one hand" && lireTient(mains, "Rasoa") === "a straw basket, with both hands" && lireTient(mains, "Dadabe") === null && lireTient(mains, "Koto") === null && lireTient(null, "Rabe") === null, "objet tenu lu");
 vrai(/Medium shot of one man, alone/.test(actionPlanParle(deux[0])) && !/Rabe/.test(actionPlanParle(deux[0])), "action du plan serré");
 const enMain = actionPlanParle(rasoa, "a straw basket, with both hands");
 vrai(enMain.includes("she holds a straw basket, with both hands") && enMain.includes(OBJET_TENU) && enMain.includes("both hands stay on it") && actionPlanParle(rasoa, "a red cup, in one hand").includes("only the free hand") && !actionPlanParle(rasoa).includes(OBJET_TENU), "objet tenu pendant la parole");
+vrai(dureeParlee(2.26) === 3.06 && dureeParlee(9) === 9.8, "plan parlé à la durée de la voix");
+vrai(deProfil('{"eyes": 1}') && !deProfil('{"eyes": 2}') && !deProfil(null), "visage de profil vu");
 const cadre = recadrage('{"feet": true, "head_x": 50, "head_top": 6, "feet_bottom": 95}')!;
 vrai(Math.abs(cadre.part - 0.5717) < 0.001 && Math.abs(cadre.x - 0.2141) < 0.001 && Math.abs(cadre.y - 0.01) < 0.001, "personne en pied rapprochée");
 const bord = recadrage('{"feet": true, "head_x": 95, "head_top": 40, "feet_bottom": 98}')!;
