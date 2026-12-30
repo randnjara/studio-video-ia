@@ -779,7 +779,8 @@ def generer_vace(pipe, entree):
         with open(modele, "wb") as f:
             f.write(requests.get(entree["pose_url"], timeout=300).content)
         try:
-            squelettes = pose.poses_de_video(modele, n, (largeur, hauteur), float(entree.get("pose_debut") or 0))
+            squelettes = pose.poses_de_video(modele, n, (largeur, hauteur), float(entree.get("pose_debut") or 0),
+                np.asarray(photo.convert("RGB"))[:, :, ::-1].copy())
         finally:
             os.remove(modele)
         suite = [Image.fromarray(s) for s in squelettes[1:]]
@@ -800,7 +801,7 @@ def generer_vace(pipe, entree):
         height=hauteur,
         num_frames=n,
         num_inference_steps=etapes,
-        callback_on_step_end=suivi_etapes(etapes, f"{n} images, visage fidèle"),
+        callback_on_step_end=sans_passe_inutile(pipe, g2, suivi_etapes(etapes, f"{n} images, visage fidèle")),
         guidance_scale=g1,
         guidance_scale_2=g2,
         generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
