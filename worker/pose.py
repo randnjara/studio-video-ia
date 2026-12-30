@@ -275,22 +275,28 @@ def _fondre(gens, cible, part):
     return sortie
 
 
-def poses_de_video(chemin, nombre, taille, debut=0.0, photo=None, fondu=FONDU):
-    """Les squelettes de la vidéo modèle (à partir de « debut » s), une image RGB (numpy) par image du clip.
-    photo (BGR, à la taille du clip) : les gestes partent de la place, de la taille et de la posture de la personne de la photo."""
+def caler(tous, photo, taille, fondu=FONDU):
+    """Squelettes (une liste de personnes par image) partant de la place, de la taille et de la posture de la personne de la photo (BGR, à la taille du clip).
+    Rendus tels quels si on ne sait pas. Une seule personne de chaque côté : à plusieurs, les essais ont montré des bras et des tailles faussés."""
+    cible = [points(photo, b) for b in personnes(photo)] if tous and len(tous[0]) == 1 else []
+    regle = calage(tous[0], cible) if len(cible) == 1 else None
+    if not regle or _jambes_perdues(tous[0][0], regle, taille):
+        return tous
+    echelle, decalage = regle
+    tous = [[(p * echelle + decalage, c) for p, c in gens] for gens in tous]
+    for i in range(min(fondu + 1, len(tous))):
+        t = i / (fondu + 1)
+        tous[i] = _fondre(tous[i], cible, t * t * (3 - 2 * t))
+    print(f"Gestes calés sur la photo : échelle {echelle:.2f}, décalage {decalage.round().tolist()}")
+    return tous
+
+
+def poses_de_video(chemin, nombre, taille, debut=0.0, photo=None):
+    """Les squelettes de la vidéo modèle (à partir de « debut » s), une image RGB (numpy) par image du clip, calés sur la photo si elle est donnée."""
     tous = []
     for image in lire_video(chemin, nombre, debut):
         image = recadrer(image, taille)
         tous.append([points(image, b) for b in personnes(image)])
-    if photo is not None and tous and tous[0]:
-        cible = [points(photo, b) for b in personnes(photo)]
-        # Une seule personne de chaque côté : à plusieurs, les essais ont montré des bras et des tailles faussés
-        regle = calage(tous[0], cible) if len(tous[0]) == len(cible) == 1 else None
-        if regle and not _jambes_perdues(tous[0][0], regle, taille):
-            echelle, decalage = regle
-            tous = [[(p * echelle + decalage, c) for p, c in gens] for gens in tous]
-            for i in range(1, min(fondu + 1, len(tous))):
-                t = i / (fondu + 1)
-                tous[i] = _fondre(tous[i], cible, t * t * (3 - 2 * t))
-            print(f"Gestes calés sur la photo : échelle {echelle:.2f}, décalage {decalage.round().tolist()}")
+    if photo is not None:
+        tous = caler(tous, photo, taille)
     return [dessiner(taille, gens) for gens in tous]

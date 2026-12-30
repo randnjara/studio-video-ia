@@ -219,11 +219,84 @@ def recadrer(image, taille):
     return image[y : y + h, x : x + w]
 
 
-def poses_de_video(chemin, nombre, taille, debut=0.0):
-    """Les squelettes de la vidéo modèle (à partir de « debut » s), une image RGB (numpy) par image du clip."""
-    sortie = []
+# Nez, épaules, hanches : ce qui bouge le moins d'une posture à l'autre. La tête compte le plus (un visage décalé se voit)
+TRONC = {0: 4.0, 5: 2.0, 6: 2.0, 11: 0.5, 12: 0.5}
+FONDU = 8  # images (0,5 s) pour passer de la posture de la photo à celle de la vidéo modèle
+
+
+def _paires(gens, cible):
+    """Personnes de la vidéo et de la photo mises face à face, de gauche à droite (les plus grandes si le compte diffère)."""
+    n = min(len(gens), len(cible))
+    milieu = lambda g: float((g[0][5][0] + g[0][6][0]) / 2)
+    return list(zip(sorted(gens[:n], key=milieu), sorted(cible[:n], key=milieu)))
+
+
+def calage(gens, cible):
+    """(échelle, décalage) qui posent les personnes de la vidéo modèle à la place et à la taille de celles de la photo.
+    Un seul réglage pour tout le monde : les distances entre personnes (combat, danse à deux) restent justes. None si on ne sait pas."""
+    a, b, poids = [], [], []
+    for (p, cp), (q, cq) in _paires(gens, cible):
+        for k, w in TRONC.items():
+            if cp[k] > SEUIL_POINT and cq[k] > SEUIL_POINT:
+                a.append(p[k])
+                b.append(q[k])
+                poids.append(w)
+    if len(a) < 3:
+        return None
+    a, b = np.array(a, dtype=np.float64), np.array(b, dtype=np.float64)
+    w = np.array(poids)[:, None] / sum(poids)
+    ma, mb = (w * a).sum(0), (w * b).sum(0)
+    echelle = float((w * (a - ma) * (b - mb)).sum() / max((w * (a - ma) ** 2).sum(), 1e-6))
+    if not 0.25 <= echelle <= 4:
+        return None
+    return echelle, mb - echelle * ma
+
+
+def _jambes_perdues(personne, regle, taille):
+    """Vrai si des genoux visibles dans la vidéo sortiraient du cadre (danse sur un portrait) : mieux vaut alors ne pas caler."""
+    p, c = personne
+    dedans = lambda q: ((q >= 0) & (q < taille)).all(1)
+    genoux = np.array([13, 14])
+    vus = (c[genoux] > SEUIL_POINT) & dedans(p[genoux])
+    return bool((vus & ~dedans(p[genoux] * regle[0] + regle[1])).any())
+
+
+def _fondre(gens, cible, part):
+    """Posture entre celle de la photo (part = 0) et celle de la vidéo (part = 1)."""
+    sortie = [list(g) for g in gens]
+    for (p, cp), (q, cq) in _paires(gens, cible):
+        i = next(i for i, g in enumerate(gens) if g[0] is p)
+        vus = (cq > SEUIL_POINT)[:, None]
+        conf = cp.copy()
+        for d in (91, 112):  # une main cachée sur la photo n'est dessinée qu'une fois la posture de la vidéo atteinte
+            if not (vus[d : d + 21].mean() > 0.9 and (cp[d : d + 21] > SEUIL_POINT).mean() > 0.9):
+                conf[d : d + 21] = 0
+        sortie[i] = (np.where(vus, (1 - part) * q + part * p, p), conf)
+    return sortie
+
+
+def caler(tous, photo, taille, fondu=FONDU):
+    """Squelettes (une liste de personnes par image) partant de la place, de la taille et de la posture de la personne de la photo (BGR, à la taille du clip).
+    Rendus tels quels si on ne sait pas. Une seule personne de chaque côté : à plusieurs, les essais ont montré des bras et des tailles faussés."""
+    cible = [points(photo, b) for b in personnes(photo)] if tous and len(tous[0]) == 1 else []
+    regle = calage(tous[0], cible) if len(cible) == 1 else None
+    if not regle or _jambes_perdues(tous[0][0], regle, taille):
+        return tous
+    echelle, decalage = regle
+    tous = [[(p * echelle + decalage, c) for p, c in gens] for gens in tous]
+    for i in range(min(fondu + 1, len(tous))):
+        t = i / (fondu + 1)
+        tous[i] = _fondre(tous[i], cible, t * t * (3 - 2 * t))
+    print(f"Gestes calés sur la photo : échelle {echelle:.2f}, décalage {decalage.round().tolist()}")
+    return tous
+
+
+def poses_de_video(chemin, nombre, taille, debut=0.0, photo=None):
+    """Les squelettes de la vidéo modèle (à partir de « debut » s), une image RGB (numpy) par image du clip, calés sur la photo si elle est donnée."""
+    tous = []
     for image in lire_video(chemin, nombre, debut):
         image = recadrer(image, taille)
-        gens = [points(image, b) for b in personnes(image)]
-        sortie.append(dessiner(taille, gens))
-    return sortie
+        tous.append([points(image, b) for b in personnes(image)])
+    if photo is not None:
+        tous = caler(tous, photo, taille)
+    return [dessiner(taille, gens) for gens in tous]
