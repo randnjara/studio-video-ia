@@ -386,9 +386,9 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
 // Plans serrés sur celui qui parle : l'image est faite dès que le plan large d'avant est fini, depuis sa dernière image (ce
 // que la personne tient, le lieu, la lumière) et depuis la photo de référence (le visage, la tenue)
 async function imagesDesPlansParles(film: Film, p: LignePartie) {
-  const { data, error } = await supabase.from("scenes").select("id, position, intention, image_path, photos(status), takes!takes_scene_id_fkey(status, last_frame_path, created_at)").eq("project_id", p.projet_id!).order("position");
+  const { data, error } = await supabase.from("scenes").select("id, position, intention, motion_prompt, image_path, photos(status), takes!takes_scene_id_fkey(status, last_frame_path, created_at)").eq("project_id", p.projet_id!).order("position");
   if (error) throw new Error(error.message);
-  type Plan = { id: string; position: number; intention: string; image_path: string; photos: { status: string }[]; takes: { status: string; last_frame_path: string | null; created_at: string }[] };
+  type Plan = { id: string; position: number; intention: string; motion_prompt: string | null; image_path: string; photos: { status: string }[]; takes: { status: string; last_frame_path: string | null; created_at: string }[] };
   let large: Plan | undefined;
   for (const x of (data ?? []) as unknown as Plan[]) {
     const nom = celuiQuiParle(x.intention);
@@ -403,7 +403,8 @@ async function imagesDesPlansParles(film: Film, p: LignePartie) {
     const ref = (await refsDe(film.project_id)).find((r) => r.genre === "personnage" && memeNom(r.nom) === memeNom(nom))?.image_path;
     if (!qui || !ref) throw new Error(`Photo de ${nom} introuvable`);
     const { aspect_ratio: format } = await projetDe(film.project_id);
-    const tient = lireTient(await texteLocal("You look at film stills, strictly. Answer with ONLY one JSON object.", consigneTient(qui), process.env, await lien(fin)));
+    const presents = (film.fiches.personnages ?? []).filter((y) => p.presents.some((z) => memeNom(z.nom) === memeNom(y.nom)));
+    const tient = lireTient(await texteLocal("You look at film stills, strictly. Answer with ONLY one JSON array.", consigneTient(presents, large?.motion_prompt ?? ""), process.env, await lien(fin)), qui.nom);
     noter(`Plan de ${qui.nom} : tient ${tient ?? "rien"}`);
     let meilleure = "";
     let ecart = Infinity;

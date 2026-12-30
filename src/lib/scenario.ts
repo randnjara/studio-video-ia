@@ -324,13 +324,16 @@ export const cheminSansObjets = (image: string) => image.replace(/\.jpg$/, "-san
 export const consigneSansObjets = (pris: string[]) =>
   `Edit image 1: remove ${pris.join(" and ")}, with everything in or on ${pris.length > 1 ? "them" : "it"}. What ${pris.length > 1 ? "they rest" : "it rests"} on stays at the same place and is completely empty there; what was behind is rebuilt.\nEverything else is unchanged: the same people at the same place, with the same faces, hairstyles, clothes, shoes and poses, the same furniture, place, light and colours. No text, no watermark.`;
 
-// Ce que la personne tient à la fin du plan large (demandé à l'IA qui voit l'image) : il doit rester dans ses mains
-export const consigneTient = (x: Personnage) =>
-  `Look at this film still. Find this ${x.genre === "femme" ? "woman" : "man"}: ${x.description}\nWhat object does this person hold or carry in their hands, right now? Only an object really touched by THIS person's hands; clothes, and an object on a table or in someone else's hands, do not count. Answer with ONLY this JSON: {"holds": "the object in 4 to 12 words: material, shape, colours", "hands": 1 or 2}. When the hands are empty or the person is not visible: {"holds": "", "hands": 0}.`;
-export function lireTient(r: string | null): string | null {
-  const objet = r?.match(/"holds"\s*:\s*"([^"]*)"/)?.[1].replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
-  if (!objet || /^(?:none|nothing|empty|no\b|n\/a)/i.test(objet)) return null;
-  return `${objet.slice(0, 160)}, ${/"hands"\s*:\s*1\b/.test(r!) ? "in one hand" : "with both hands"}`;
+// Ce que chacun tient à la fin du plan large (demandé à l'IA qui voit l'image) : l'objet doit rester dans ses mains. Tous dans la même
+// question : un par un, le même panier était donné à deux personnes. avant : ce que montrait le plan ; de dos à la dernière image,
+// la personne « ne tenait rien » (30/12/2026)
+export const consigneTient = (gens: Personnage[], avant = "") =>
+  `${avant ? `What just happened, up to this film still: ${avant.slice(0, 1200)}\n\n` : ""}Look at this film still. The people:\n${gens.map((x) => `- ${x.nom}, a ${x.genre === "femme" ? "woman" : "man"}: ${x.description}`).join("\n")}\nFor each of them: what object do they hold or carry in their hands, right now? Clothes, and an object on a table, do not count. One object is in the hands of ONE person only: the one whose hands really touch it. When hands are hidden or a person is seen from behind, answer from what just happened: an object they took and did not give or put down is still in their hands. Answer with ONLY this JSON, one entry per person: [{"person": "the name", "holds": "the object in 4 to 12 words: material, shape, colours, or empty", "hands": 0, 1 or 2}].`;
+export function lireTient(r: string | null, nom: string): string | null {
+  const sien = [...(r ?? "").matchAll(/\{[^{}]*\}/g)].map((m) => m[0]).find((o) => memeNom(o.match(/"person"\s*:\s*"([^"]*)"/)?.[1] ?? "") === memeNom(nom));
+  const objet = sien?.match(/"holds"\s*:\s*"([^"]*)"/)?.[1].replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+  if (!sien || !objet || /^(?:none|nothing|empty|no\b|n\/a)/i.test(objet) || /"hands"\s*:\s*0/.test(sien)) return null;
+  return `${objet.slice(0, 160)}, ${/"hands"\s*:\s*1\b/.test(sien) ? "in one hand" : "with both hands"}`;
 }
 
 // Image 1 : la photo de référence de la personne ; image 2 : la dernière image du plan large. Dans l'autre ordre, le plan large
