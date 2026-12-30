@@ -63,10 +63,11 @@ vrai(voixDuFilm(deux, { rabe: "h2" }, v1, vx).rabe === "h2", "voix choisie respe
 // Trois personnes ou plus : celle qui parle est seule dans son plan
 vrai(celuiQuiParle(`${PLAN_PARLE}:Dada be`) === "Dada be" && celuiQuiParle("nouvelle-scene") === null && celuiQuiParle("") === null && celuiQuiParle(undefined) === null, "plan de celui qui parle");
 const rasoa = { nom: "Rasoa", genre: "femme" as const, description: "blue dress" };
-const serre = consignePlanParle(rasoa, "16:9", lireTient('{"holds": "a round straw basket.", "hands": 2}'));
+const serre = consignePlanParle(rasoa, "16:9", "a round straw basket, with both hands");
 vrai(serre.includes("the woman of image 1, alone. Exactly 1 person") && serre.includes("blue dress") && serre.includes("She holds a round straw basket, with both hands"), "image du plan serré");
-vrai(consignePlanParle(rasoa, "16:9", null).includes("Her hands are empty") && consigneTient(rasoa).includes("woman: blue dress"), "mains vides");
-vrai(lireTient('{"holds": "", "hands": 0}') === null && lireTient('{"holds":"nothing","hands":0}') === null && lireTient(null) === null && lireTient('{"holds":"a red cup","hands": 1}') === "a red cup, in one hand", "objet tenu lu");
+vrai(consignePlanParle(rasoa, "16:9", null).includes("Her hands are empty") && consigneTient([rasoa]).includes("Rasoa, a woman: blue dress"), "mains vides");
+const mains = '[{"person": "Rabe", "holds": "a red cup", "hands": 1}, {"person": "Rasoa", "holds": "a straw basket.", "hands": 2}, {"person": "Dadabe", "holds": "", "hands": 0}]';
+vrai(lireTient(mains, "RABE") === "a red cup, in one hand" && lireTient(mains, "Rasoa") === "a straw basket, with both hands" && lireTient(mains, "Dadabe") === null && lireTient(mains, "Koto") === null && lireTient(null, "Rabe") === null, "objet tenu lu");
 vrai(/Medium shot of one man, alone/.test(actionPlanParle(deux[0])) && !/Rabe/.test(actionPlanParle(deux[0])), "action du plan serré");
 const cadre = recadrage('{"feet": true, "head_x": 50, "head_top": 6, "feet_bottom": 95}')!;
 vrai(Math.abs(cadre.part - 0.5717) < 0.001 && Math.abs(cadre.x - 0.2141) < 0.001 && Math.abs(cadre.y - 0.01) < 0.001, "personne en pied rapprochée");
@@ -77,6 +78,7 @@ vrai(recadrage('{"feet": false, "head_x": 50, "head_top": 6, "feet_bottom": 0}')
 const lus = '{"objects": ["a round basket on a wooden table"], "taken": ["a round basket"]}';
 vrai(lireObjets(lus, "taken").join() === "a round basket" && lireObjets(lus).length === 1 && lireObjets('{"objects": ["x y z"]}', "taken").length === 0, "objets pris");
 vrai(cheminSansObjets("a/photos/depart-12.jpg") === "a/photos/depart-12-sans.jpg" && consigneSansObjets(["a round basket"]).startsWith("Edit image 1: remove a round basket,"), "image sans objets");
+vrai(consigneTient([rasoa], "She takes the cup.").includes("up to this film still: She takes the cup.") && !consigneTient([rasoa]).includes("up to this film still"), "objet caché");
 // Objets de la scène
 const objets = lireObjets('{"objects": ["a round basket on a wooden table.", "a red cup"]}');
 vrai(objets.join("|") === "a round basket on a wooden table|a red cup" && lireObjets('{"objects": []}').length === 0 && lireObjets(null).length === 0 && consigneObjets({ texte: "abc" }).startsWith("abc"), "objets lus");

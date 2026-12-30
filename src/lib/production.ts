@@ -843,6 +843,9 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
       // Clip enchaîné : la photo d'origine du plan, pour que les couleurs ne dérivent pas de clip en clip
       const personnes = essai.moteur === "ltx-720" ? await photoDesPersonnes(supabase, plan) : undefined;
       const ancre = personnes ?? plan.image_path;
+      // Film long : la fin d'un plan est coupée avant que quelqu'un ne tourne le dos, le plan suivant part de là
+      const finDeFace =
+        essai.moteur === "ltx-720" && Boolean((await supabase.from("film_parties").select("id").eq("projet_id", projectId).limit(1)).data?.length);
       // Film long : la même image sans les objets pris pendant la scène, quand elle existe (voir cheminSansObjets)
       const sansObjets =
         personnes && notreServeur && /\/photos\/depart-\d+\.jpg$/.test(personnes)
@@ -881,6 +884,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
         dernierePhoto,
         ancreUrl,
         garderPersonnes: Boolean(personnes && ancreUrl),
+        finDeFace,
         referenceUrls,
         audioUrl: lienSon?.data?.signedUrl,
         sourceVideoUrl: lienSource?.data?.signedUrl,
