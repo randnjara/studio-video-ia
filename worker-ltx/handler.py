@@ -208,6 +208,35 @@ def garder_visibles(chemin, prompt, dossier, combat=False):
     return chemin, False
 
 
+DOS_VOULU = re.compile(r"\b(?:turns? (?:away|around|(?:his|her|their) back)|from behind|back to the camera|walks? (?:toward|to|into)s? the (?:door|house|gate|road|street|forest)|enters?)\b", re.I)
+
+
+def garder_de_face(chemin, prompt, dossier):
+    """Film long : la fin est coupée avant que quelqu'un, de face au départ, ne tourne le dos sans que l'action le demande."""
+    if SORTIE_VOULUE.search(prompt) or DOS_VOULU.search(prompt):
+        return chemin
+    try:
+        from personnes import finit_de_dos
+
+        coupe, _ = finit_de_dos(chemin)
+        if coupe is None:
+            return chemin
+        import imageio_ffmpeg
+
+        sortie = chemin[:-4] + "-face.mp4"
+        r = subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", chemin, "-t", f"{coupe:.3f}", "-af", f"afade=t=out:st={max(0, coupe - 0.08):.3f}:d=0.08",
+             "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", sortie],
+            capture_output=True, text=True, timeout=300)
+        if r.returncode == 0 and os.path.getsize(sortie) > 0:
+            print(f"Fin coupée à {coupe:.2f} s : quelqu'un tournait le dos", flush=True)
+            return sortie
+        print(f"Fin non coupée : {r.stderr[-200:]}", flush=True)
+    except Exception as e:
+        print(f"Dos non mesuré : {e}", flush=True)
+    return chemin
+
+
 def meler_voix(chemin, voix_wav, dossier):
     """Voix du studio (paroles du plan) mêlée au son du clip LTX : la voix devant, l'action et le décor un peu plus bas.
     La vidéo n'est pas réencodée. Un échec rend le clip tel quel (avec son seul son)."""
@@ -371,6 +400,8 @@ def generer(entree):
             # Une voix est posée sur toute la durée : le clip n'est pas raccourci
             if not immobile and not entree.get("voix_url"):
                 sortie, manque = garder_visibles(sortie, str(entree["prompt"]), dossier, combat)
+                if entree.get("fin_de_face") and not combat and not manque:
+                    sortie = garder_de_face(sortie, str(entree["prompt"]), dossier)
             saute = not immobile and not manque and saut_au_depart(sortie)
             if not immobile and not manque and not saute:
                 break
