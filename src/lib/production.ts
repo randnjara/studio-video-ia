@@ -12,7 +12,7 @@ import { type Reference, referencesCitees } from "@/lib/photos";
 import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
-import { PLAN_PARLE, celuiQuiParle, cheminSansObjets } from "@/lib/scenario";
+import { PLAN_PARLE, celuiQuiParle, OBJET_TENU, cheminSansObjets } from "@/lib/scenario";
 import { COUPE, deLAtelier } from "@/lib/interview-types";
 import { arreterObjets, avancementObjets, avancerObjets, erreurObjets, prendObjets } from "@/lib/objets-lipsync";
 import { GESTES_ECRITS, GESTES_LIBRES, GESTES_LONGS, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
@@ -873,7 +873,7 @@ async function envoyerEssais(supabase: SupabaseClient, projectId: string, enAtte
                 fiches(String(plan.image_description ?? "")),
                 essai.moteur === "lipsync",
                 parleAlImage(morceau, plan.voiceover_text),
-                atelier || (duMenuLipsync(projet?.title) && gestesEcrits(depart.consigne)),
+                atelier || depart.consigne.includes(OBJET_TENU) || (duMenuLipsync(projet?.title) && gestesEcrits(depart.consigne)),
               ),
         imageUrl: signee.signedUrl,
         format: projet?.aspect_ratio ?? "16:9",

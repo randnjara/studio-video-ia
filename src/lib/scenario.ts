@@ -367,9 +367,12 @@ export function recadrage(r: string | null): { x: number; y: number; part: numbe
 }
 
 // Ce que fait la personne pendant sa réplique (les gestes de l'histoire sont dans les autres vidéos)
-export function actionPlanParle(x: Personnage): string {
+// tient : l'objet en main (voir lireTient). Les gestes de conversation du studio ouvraient les deux mains et le panier flottait
+// devant Rabe (30/12/2026) : OBJET_TENU fait partir le plan sans ces gestes (voir production.ts)
+export const OBJET_TENU = "The object never leaves the hand that holds it";
+export function actionPlanParle(x: Personnage, tient: string | null = null): string {
   const [qui, il, son] = x.genre === "femme" ? ["woman", "She", "her"] : ["man", "He", "his"];
-  return `Medium shot of one ${qui}, alone in the frame. ${il} speaks to someone standing just beside the camera, with clear lip movements, a lively look, natural blinking and small movements of the head and shoulders. What is in ${son} hands stays in ${son} hands. The plants and the light behind move softly. The camera stays still.`;
+  return `Medium shot of one ${qui}, alone in the frame. ${il} speaks to someone standing just beside the camera, with clear lip movements, a lively look, natural blinking and small movements of the head and shoulders. ${tient ? `From the first to the last frame ${il.toLowerCase()} holds ${tient}. ${OBJET_TENU}: the fingers stay closed around it and carry its weight${/in one hand$/.test(tient) ? ", only the free hand makes one small gesture" : ", both hands stay on it, the arms rest, only the head, the face and the shoulders accompany the words"}.` : `What is in ${son} hands stays in ${son} hands.`} The plants and the light behind move softly. The camera stays still.`;
 }
 
 // Contrôle de l'image de départ : la bonne personne à la bonne place, avec ses cheveux, sa tenue et ses chaussures
