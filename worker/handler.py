@@ -689,6 +689,15 @@ def deposer_video(entree, images, secondes, fiche=None):
             print(f"Objets remis (part des images) : {parts}")
         except Exception as x:  # le clip reste comme Wan l'a fait
             print(f"Textes de la photo non remis : {x}")
+    if entree.get("chercher_jeu"):  # un échiquier lisible sur la première image : le studio y jouera une vraie partie à la fin
+        try:
+            import echecs
+
+            if vu := echecs.analyser(np.asarray(video[0].convert("RGB"))):
+                fiche = {**(fiche or {}), "echecs": vu}
+                print(f"Échiquier : {vu.get('lignes')} {vu.get('raison', 'lu')}", flush=True)
+        except Exception as x:
+            print(f"Échiquier non cherché : {x}")
     print(f"Finitions en {time.time() - debut:.1f} s : {len(images)} → {len(video)} images, {video[0].width}x{video[0].height}")
     # RIFE double les images : la durée du clip reste la même
     fps = IMAGES_PAR_SECONDE * rythme_de(entree) * (len(video) - 1) / max(1, len(images) - 1)

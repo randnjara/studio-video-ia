@@ -94,6 +94,19 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
 export type Point = [number, number];
 export type Ecran = { genre: "video"; coins: Point[]; jeu: string; depart: number; remplir: boolean } | { genre: "pieces"; coins: Point[]; case: number; coups: { de: Point; vers: Point; t: number }[] };
 
+// Partie d'échecs jouée toute seule : l'échiquier lu par le serveur vidéo (worker/echecs.py) sur la première image, les coups déjà
+// joués dans la vidéo continuée, et à qui le tour.
+export type Echiquier = { coins: Point[]; plateau: string; retourne: boolean };
+export type Coup = { de: string; vers: string };
+export type Partie = { genre: "echecs"; avant: Coup[]; depart?: string; blancs?: boolean } & Echiquier;
+
+export function lireEchiquier(p: unknown): Echiquier | { raison: string } | null {
+  const o = (p ?? {}) as Record<string, unknown>;
+  if (typeof o.raison === "string") return { raison: o.raison.slice(0, 200) };
+  const coins = Array.isArray(o.coins) && o.coins.length === 4 && o.coins.every((c) => Array.isArray(c) && c.length === 2 && c.every((x) => typeof x === "number" && Number.isFinite(x)));
+  return coins && typeof o.plateau === "string" && /^[.?KQRBNPkqrbnp]{64}$/.test(o.plateau) ? { coins: o.coins as Point[], plateau: o.plateau, retourne: o.retourne === true } : null;
+}
+
 export function lireEcran(p: unknown, projetId: string): Ecran | string {
   const o = (p ?? {}) as Record<string, unknown>;
   const point = (v: unknown): Point | null => (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && x >= 0 && x <= 1) ? [v[0], v[1]] : null);

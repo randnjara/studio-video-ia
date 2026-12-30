@@ -50,4 +50,35 @@ assert.equal(await passer(), "attendre");
 assert.equal(noteAvant, "local-1", "le numéro du calcul est noté avant toute autre demande");
 assert.equal(await passer(), "attendre");
 assert.equal(lances, 1, "le calcul n'est lancé qu'une fois");
-console.log("animation coupée : ok");
+
+// Échecs : la partie se lance seule après la bouche quand l'échiquier est lu ; si elle échoue, la vidéo sort quand même
+const { partieDe } = await import("@/lib/animation-voix" as string);
+const coins = [[0.2, 0.1], [0.8, 0.1], [0.8, 0.5], [0.2, 0.5]];
+const plateau = `....k...${".".repeat(48)}....K..R`;
+const vu = { coins, plateau, retourne: false };
+assert.equal(partieDe({ clips: [{}] }), undefined);
+assert.equal(partieDe({ clips: [{ echecs: { raison: "cachée" } }] }), undefined);
+assert.deepEqual(partieDe({ clips: [{ echecs: vu }] }), { genre: "echecs", ...vu, avant: [] });
+const suite = { depart: plateau, coups: [{ de: "h1", vers: "h8" }], plateau: "x", blancs: false };
+assert.deepEqual(partieDe({ clips: [{ echecs: vu }], precedent: { partie: suite } }).avant, suite.coups);
+assert.deepEqual(partieDe({ clips: [{ echecs: vu }], precedent: { partie: { ...suite, depart: "autre" } } }).avant, []);
+
+const remettre = () => Object.assign(ligne, { controle: { animation: { v: 0, etape: "bouche", debut: 0, reglages: { photo: "p1/photos/a.jpg", prompt: "e1 e2", duree: 5, resolution: "1080p", seed: 1 }, clips: [{ video: "p1/v.mp4", ok: true, echecs: vu }], corrections: [], bouche: { job: "b" } } } });
+const travaux: Record<string, unknown>[] = [];
+let sortie: object = { status: "COMPLETED", output: {} };
+globalThis.fetch = (async (url: string, o?: { body?: string }) => {
+  if (String(url).endsWith("/run")) return travaux.push(JSON.parse(o!.body!).input), Response.json({ id: "jeu" });
+  return Response.json(String(url).endsWith("/jeu") ? sortie : { status: "COMPLETED", output: {} });
+}) as typeof fetch;
+(supabase.storage as unknown as { from: () => object }).from = () => ({ createSignedUrl: signe, createSignedUploadUrl: signe, copy: async () => ({ error: null }) });
+remettre();
+sortie = { status: "COMPLETED", output: { partie: { coups: [{ de: "h1", vers: "h8", t: 1 }], plateau: "y".repeat(64), blancs: false } } };
+assert.equal(await passer(), "pret");
+assert.deepEqual([travaux[0].mode, (travaux[0].partie as { plateau: string; texte: string }).plateau, (travaux[0].partie as { texte: string }).texte], ["ecran", plateau, "e1 e2"]);
+assert.deepEqual((ligne.controle.animation.ecran as { apres?: object }).apres, { depart: plateau, coups: [{ de: "h1", vers: "h8" }], plateau: "y".repeat(64), blancs: false });
+remettre();
+sortie = { status: "FAILED", error: "panne" };
+assert.equal(await passer(), "pret");
+const apres = ligne.controle.animation as unknown as { ecran?: object; sansEcran?: string; clips: { echecs: object }[] };
+assert.deepEqual([apres.ecran, apres.sansEcran, apres.clips[0].echecs], [undefined, undefined, { raison: "panne" }]);
+console.log("animation coupée, échecs automatiques : ok");
