@@ -189,7 +189,11 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   // Le travail est lancé s'il ne l'est pas, puis suivi ; raté une fois, il est refait. false : pas encore fini
   const faire = async (t: Travail, serveur: string, entree: () => Promise<Record<string, unknown>>) => {
     if (t.ok) return true;
-    if (!t.job) t.job = await lancerTravailLocal(serveur, await entree());
+    if (!t.job) {
+      t.job = await lancerTravailLocal(serveur, await entree());
+      // Noté tout de suite : le site coupé juste après (erreur 503) relançait le même calcul au passage suivant
+      await ecrire({ ...s, occupe: Date.now() });
+    }
     const r = await lireSortie("photo", t.job, serveur);
     if (r.etat === "en_cours") {
       [s.pct, s.detail, s.enFile] = [r.pct ?? null, r.etape, Boolean(r.enFile)];
