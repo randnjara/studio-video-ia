@@ -337,6 +337,15 @@ export function lireTient(r: string | null, nom: string): string | null {
   return `${objet.slice(0, 160)}, ${/"hands"\s*:\s*1\b/.test(sien) && !/"size"\s*:\s*"big"/.test(sien) ? "in one hand" : "with both hands"}`;
 }
 
+// Deux réponses du même avis (tient quelque chose, ou rien) : la dernière des deux. null : il faut redemander
+export function accord(avis: (string | null)[]): { tient: string | null } | null {
+  for (const pris of [true, false]) {
+    const memes = avis.filter((x) => Boolean(x) === pris);
+    if (memes.length > 1) return { tient: memes[memes.length - 1] };
+  }
+  return null;
+}
+
 // Image 1 : la photo de référence de la personne ; image 2 : la dernière image du plan large. Dans l'autre ordre, le plan large
 // servait de base et la personne y était ajoutée une deuxième fois (30/12/2026 : 1 image juste sur 6, contre 6 sur 6)
 export function consignePlanParle(x: Personnage, format: string, tient: string | null): string {
