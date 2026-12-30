@@ -13,7 +13,7 @@ const ETAPES: Record<string, string> = {
   telechargement: "Préparation",
   calcul: "Création de la vidéo",
   envoi: "Envoi de la vidéo",
-  finition: "Finition : netteté et fluidité",
+  finition: "Finition : fluidité",
   "objet-lecture": "Lecture de la photo et de la voix",
   objet: "La personne prend l'objet",
   "objet-montage": "Assemblage et finition",

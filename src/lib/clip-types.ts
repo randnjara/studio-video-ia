@@ -7,7 +7,7 @@ export type GenrePlan = keyof typeof GENRES_PLAN;
 export const MELANGES = { equilibre: "Équilibré", chant: "Surtout le chant", images: "Surtout la danse et l'histoire" } as const;
 export const RYTHMES = { lent: "Plans longs", normal: "Normal", rapide: "Plans courts" } as const;
 export const DECORS = { varies: "Des lieux différents, créés d'après la photo", photo: "Garder le lieu de mes photos" } as const;
-export const QUALITES = { haute: "Haute (netteté et fluidité en plus)", rapide: "Rapide (environ deux fois plus vite)" } as const;
+export const QUALITES = { haute: "Haute (fluidité en plus)", rapide: "Rapide (environ deux fois plus vite)" } as const;
 export const FORMATS_CLIP = ["16:9", "9:16", "1:1"] as const;
 
 export type ReglagesClip = {

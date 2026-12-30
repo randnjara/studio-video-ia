@@ -109,7 +109,7 @@ function Choix<T extends string>({
 const A_PART = new Set<string>(["publicite", "action"]);
 
 // Temps de calcul mesurés sur la RTX 4090 (11/12/2026, avec SageAttention), modèle déjà chargé : 480p 5 s ≈ 75 s,
-// 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité, netteté). Mouvement max ≈ 6 fois plus.
+// 480p 10 s ≈ 135 s, 720p 5 s ≈ 160 s ; + finitions (fluidité). Mouvement max ≈ 6 fois plus.
 function tempsEstime(qualite: "480" | "720" | "1080", secondes: number, vitesse: "auto" | "rapide" | "max" | "ltx", modele: boolean) {
   // LTX-2.3 (15/12/2026) : 5 s en 720p avec le son ≈ 3 min, chargement compris
   if ((vitesse === "ltx" || vitesse === "auto") && !modele) return `${Math.max(3, Math.round((3 * secondes) / 5))} min`;
