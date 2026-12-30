@@ -1,4 +1,4 @@
-import { ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -35,6 +35,8 @@ const ctx = contexteDePartie(r.scenes[0], r.personnages);
 vrai(ctx.includes("Rabé (man), now: cut on left cheek"), "état transmis");
 const img = consigneImage({ ...r.scenes[0], presents: [{ nom: "Rabé", etat: "cut" }, { nom: "Rasoa", etat: "" }] }, r.personnages, [{ nom: "Rabé", image: 1 }], 2, "16:9");
 vrai(img.includes("Exactly 2 people") && img.includes("image 1") && img.includes("exactly the one of image 2") && img.includes("blue dress"), "image de départ");
+const imgTrois = consigneImage({ ...r.scenes[0], presents: ["Rabé", "Rasoa", "Koto"].map((nom) => ({ nom, etat: "" })) }, r.personnages, ["Rabé", "Rasoa", "Koto"].map((nom, i) => ({ nom, image: 1, photo: i + 1 })), 2, "16:9");
+vrai(imgTrois.includes("Image 1 is a casting sheet: separate photos of 3 different people") && imgTrois.includes("Rasoa in position 2 from the left: the woman of photo 2 from the left of image 1") && imgTrois.includes("Exactly 3 people") && !img.includes("casting sheet"), "trois personnages depuis une planche");
 vrai(img.includes("never give one person's clothes") && consigneControle(r.scenes[1], r.personnages).includes("Rasoa, number 1 from the left: blue dress"), "chacun sa tenue");
 vrai(ecartImage('{"people": 2, "check":[{"name":"Rabe","hair":true,"clothes":true,"shoes":true},{"name":"Rasoa","seen":"khaki shirt","hair":false,"clothes":false,"shoes":true}]}', 2)?.defauts.join() === "Rasoa : cheveux,Rasoa : tenue", "tenue échangée repérée");
 vrai(ecartImage('{"people":3,"check":[]}', 2)?.ecart === 4 && ecartImage('{"people":2}', 2)?.ecart === 0 && ecartImage(null, 2) === null, "nombre de personnes");
@@ -58,4 +60,12 @@ const trois = [{ nom: "Koto", genre: "homme" as const, description: "" }, ...deu
 const v2 = voixDuFilm(trois, {}, v1, vx);
 vrai(v2.rabe === "h1" && v2.rasoa === "f1" && v2.koto === "h2" && v2.soa === "f1", "voix gardées quand un personnage arrive, jamais une autre langue");
 vrai(voixDuFilm(deux, { rabe: "h2" }, v1, vx).rabe === "h2", "voix choisie respectée");
+// Trois personnes ou plus : celle qui parle est seule dans son plan
+vrai(celuiQuiParle(`${PLAN_PARLE}:Dada be`) === "Dada be" && celuiQuiParle("nouvelle-scene") === null && celuiQuiParle("") === null && celuiQuiParle(undefined) === null, "plan de celui qui parle");
+const rasoa = { nom: "Rasoa", genre: "femme" as const, description: "blue dress" };
+const serre = consignePlanParle(rasoa, "16:9", lireTient('{"holds": "a round straw basket.", "hands": 2}'));
+vrai(serre.includes("the woman of image 1, alone. Exactly 1 person") && serre.includes("blue dress") && serre.includes("She holds a round straw basket, with both hands"), "image du plan serré");
+vrai(consignePlanParle(rasoa, "16:9", null).includes("Her hands are empty") && consigneTient(rasoa).includes("woman: blue dress"), "mains vides");
+vrai(lireTient('{"holds": "", "hands": 0}') === null && lireTient('{"holds":"nothing","hands":0}') === null && lireTient(null) === null && lireTient('{"holds":"a red cup","hands": 1}') === "a red cup, in one hand", "objet tenu lu");
+vrai(/Medium shot of one man, alone/.test(actionPlanParle(deux[0])) && !/Rabe/.test(actionPlanParle(deux[0])), "action du plan serré");
 console.log("scenario : OK");

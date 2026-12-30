@@ -252,31 +252,35 @@ export function consigneBlessures(p: Pick<Partie, "presents">, personnages: Pers
 export const consignePose = (p: Pick<Partie, "texte" | "presents">) =>
   `${p.texte.slice(0, 1500)}\n\nPeople who must ALL be visible in the first frame, from left to right: ${p.presents.map((x) => x.nom).join(", ")}.\nIn ONE English sentence of at most 40 words, say the posture and position of each of them at the very FIRST second of this scene, before anything happens (standing, sitting on what, kneeling, what they hold). Use their names. An object belongs only to the person the scene gives it to; nobody's face or mouth is covered. Never mention clothes, hair, injuries or feelings.`;
 
+// Planche : les photos de plusieurs personnages côte à côte dans une seule image (trois au plus, dans l'ordre des places). Essai
+// du 30/12/2026, trois personnages : ajoutés un par un, un inconnu prenait la place du deuxième, puis le troisième
+// remplaçait le deuxième (aucune image juste sur 4) ; tous d'un coup depuis la planche : 4 images justes sur 4.
+export const PAR_PLANCHE = 3;
 export function consigneImage(
   p: Pick<Partie, "lieu" | "decor" | "moment" | "presents">,
   personnages: Personnage[],
-  avecPhoto: { nom: string; image: number }[],
+  avecPhoto: { nom: string; image: number; photo?: number }[],
   imageLieu: number | null,
   format: string,
-  base?: { image: number; noms: string[] },
   pose?: string | null,
 ): string {
   const ligne = p.presents.map((x, i) => {
     const photo = avecPhoto.find((y) => y.nom === x.nom);
     const f = personnages.find((y) => y.nom === x.nom);
     const place = p.presents.length === 1 ? "" : p.presents.length === 2 ? (i ? " on the right" : " on the left") : ` in position ${i + 1} from the left`;
-    const deja = base?.noms.includes(x.nom);
     return (
-      (deja
-        ? `${x.nom}${place}: the person already in image ${base!.image}, completely unchanged`
+      (photo?.photo
+        ? `${x.nom}${place}: the ${f?.genre === "femme" ? "woman" : "man"} of photo ${photo.photo} from the left of image ${photo.image}, with the same face, hairstyle, body, clothes and shoes${f?.description ? ` (${f.description})` : ""}`
         : photo
           ? `${x.nom}${place}: the ${f?.genre === "femme" ? "woman" : "man"} of image ${photo.image} and of no other image: the face, hairstyle, body, clothes and shoes of image ${photo.image}${f?.description ? ` (${f.description})` : ""}`
           : `${x.nom}${place}: a ${f?.genre === "femme" ? "woman" : "man"}${f?.description ? `, ${f.description}` : ""}`) + (x.etat ? `, with this state now: ${x.etat}` : "")
     );
   });
   const n = p.presents.length;
+  const planches = [...new Set(avecPhoto.filter((x) => x.photo).map((x) => x.image))];
   return [
     `Photorealistic cinematic film still, ${format} frame.`,
+    ...planches.map((k) => `Image ${k} is a casting sheet: separate photos of ${avecPhoto.filter((x) => x.image === k).length} different people, side by side. Nothing of its background or of its panels remains.`),
     n ? `Exactly ${n} ${n > 1 ? "people" : "person"} in the image: ${ligne.join("; ")}.` : "No person in the image.",
     imageLieu
       ? `The place is exactly the one of image ${imageLieu}: same architecture, ground, plants, furniture, objects and colours${p.moment ? `, but lit as at this time of day: ${p.moment}, the people and the place still clearly readable` : " and light"}. Ignore any person in image ${imageLieu}.`
@@ -285,6 +289,7 @@ export function consigneImage(
     // Essai du 19/12/2026 : la femme en robe jaune portait la chemise et le pantalon de l'homme d'à côté
     n > 1 ? "Each person keeps their OWN outfit and hairstyle: never give one person's clothes, shoes or hair to another, never dress two people alike." : "",
     // Essai du 20/12/2026 : personnes accroupies cadrées de près, têtes coupées dès qu'elles se levaient
+    n > 2 ? "All of them are at the same distance from the camera, at the same scale, side by side with space between them." : "",
     n ? "Wide shot: every person's whole body is visible from head to feet, with space around them, each person seen only once, faces sharp and clearly lit. The feet and shoes of everyone are inside the frame. The camera is far enough back that a person who is sitting, kneeling or crouching could stand up and still have the whole head inside the frame, with empty space above." : "",
     n ? `Opening moment: ${pose || "everyone stands naturally, as at the start of the scene."} This is about posture and position only, never about clothes. Every face is fully visible from forehead to chin, turned towards the camera or three-quarter: no hand, cloth or object covers a face or a mouth.` : "",
     "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers.",
@@ -292,6 +297,42 @@ export function consigneImage(
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+// Trois personnes ou plus à l'image : la vidéo qui parle ne montre que celle qui parle, de plus près, comme au cinéma. Le
+// moteur de parole ne connaît que deux côtés (gauche, droite), et dans le plan large celui qui parle pouvait être de dos, tout
+// petit, le visage changé (film d'essai du 30/12/2026).
+// « intention » du plan : PLAN_PARLE:<nom> ; son image est faite par le réalisateur, depuis la fin du plan large d'avant.
+export const PLAN_PARLE = "plan-parle";
+export const celuiQuiParle = (intention?: string | null) => (intention?.startsWith(`${PLAN_PARLE}:`) ? intention.slice(PLAN_PARLE.length + 1) : null);
+
+// Ce que la personne tient à la fin du plan large (demandé à l'IA qui voit l'image) : il doit rester dans ses mains
+export const consigneTient = (x: Personnage) =>
+  `Look at this film still. Find this ${x.genre === "femme" ? "woman" : "man"}: ${x.description}\nWhat object does this person hold or carry in their hands, right now? Only an object really touched by THIS person's hands; clothes, and an object on a table or in someone else's hands, do not count. Answer with ONLY this JSON: {"holds": "the object in 4 to 12 words: material, shape, colours", "hands": 1 or 2}. When the hands are empty or the person is not visible: {"holds": "", "hands": 0}.`;
+export function lireTient(r: string | null): string | null {
+  const objet = r?.match(/"holds"\s*:\s*"([^"]*)"/)?.[1].replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+  if (!objet || /^(?:none|nothing|empty|no\b|n\/a)/i.test(objet)) return null;
+  return `${objet.slice(0, 160)}, ${/"hands"\s*:\s*1\b/.test(r!) ? "in one hand" : "with both hands"}`;
+}
+
+// Image 1 : la photo de référence de la personne ; image 2 : la dernière image du plan large. Dans l'autre ordre, le plan large
+// servait de base et la personne y était ajoutée une deuxième fois (30/12/2026 : 1 image juste sur 6, contre 6 sur 6)
+export function consignePlanParle(x: Personnage, format: string, tient: string | null): string {
+  const [qui, il, son] = x.genre === "femme" ? ["woman", "She", "Her"] : ["man", "He", "His"];
+  return [
+    `Photorealistic cinematic film still, ${format} frame, medium shot from the hips up of the ${qui} of image 1, alone. Exactly 1 person in the image.`,
+    `Same face, age, hairstyle, body and clothes as in image 1${x.description ? ` (${x.description})` : ""}.`,
+    tient ? `${il} holds ${tient}, at the height of the waist: the same object as in image 2. This object is seen only once in the picture.` : `${son} hands are empty, the arms relaxed along the body.`,
+    "The background of image 1 is replaced by the place of image 2: same architecture, ground, plants, furniture, colours and light, slightly out of focus. The people of image 2 are not in this picture: nobody behind, nobody beside.",
+    `The person is near the middle of the frame, the head fully inside the frame with space above it. The face is turned three-quarter to the camera, fully visible, looking at someone just beside the camera, mouth closed, about to speak. No hand or object covers the face.`,
+    "One single photo filling the whole frame: no collage, no text, no watermark. Natural anatomy: two arms, two hands, five fingers. Keep the face exactly as in image 1: do not beautify, rejuvenate or change it.",
+  ].join("\n");
+}
+
+// Ce que fait la personne pendant sa réplique (les gestes de l'histoire sont dans les autres vidéos)
+export function actionPlanParle(x: Personnage): string {
+  const [qui, il, son] = x.genre === "femme" ? ["woman", "She", "her"] : ["man", "He", "his"];
+  return `Medium shot of one ${qui}, alone in the frame. ${il} speaks to someone standing just beside the camera, with clear lip movements, a lively look, natural blinking and small movements of the head and shoulders. What is in ${son} hands stays in ${son} hands. The plants and the light behind move softly. The camera stays still.`;
 }
 
 // Contrôle de l'image de départ : la bonne personne à la bonne place, avec ses cheveux, sa tenue et ses chaussures

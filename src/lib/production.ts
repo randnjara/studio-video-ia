@@ -12,6 +12,7 @@ import { type Reference, referencesCitees } from "@/lib/photos";
 import { SERVEURS_LOCAUX, modeLocal, parleEnUnePasse } from "@/lib/gpu-local";
 import { aRegarder } from "@/lib/ordre-file";
 import { NOUVELLE_SCENE } from "@/lib/serie";
+import { PLAN_PARLE, celuiQuiParle } from "@/lib/scenario";
 import { COUPE, deLAtelier } from "@/lib/interview-types";
 import { arreterObjets, avancementObjets, avancerObjets, erreurObjets, prendObjets } from "@/lib/objets-lipsync";
 import { GESTES_ECRITS, GESTES_LIBRES, GESTES_LONGS, duMenuLipsync, gestesEcrits } from "@/lib/gestes";
@@ -237,11 +238,18 @@ export async function photoDeDepart(
     if (photos?.[0]?.status === "en_cours") return "attendre";
     return prete ? { chemin: prete.image_path!, consigne } : "rate";
   }
+  // Film long, plan serré sur celui qui parle : son image, faite par le réalisateur quand le plan large d'avant est fini
+  if (celuiQuiParle(intention)) {
+    const { data: photos } = await supabase.from("photos").select("image_path").eq("scene_id", plan.id).eq("status", "terminee").order("created_at", { ascending: false }).limit(1);
+    return photos?.[0]?.image_path ? { chemin: photos[0].image_path, consigne } : "attendre";
+  }
+  // Les plans serrés sont des coupes : le plan large suivant reprend à la fin du plan large d'avant
   const { data: prec } = await supabase
     .from("scenes")
     .select("*, takes!takes_scene_id_fkey(*)")
     .eq("project_id", plan.project_id)
     .lt("position", plan.position)
+    .not("intention", "like", `${PLAN_PARLE}:%`)
     .order("position", { ascending: false })
     .limit(1)
     .maybeSingle();

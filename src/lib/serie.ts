@@ -29,7 +29,7 @@ export const TENUE_SERIE =
 // ltx : les vidéos sont faites par LTX-2.3 (image et son) : l'action est écrite à sa manière (voir ECRITURE_LTX)
 // combat : faux quand l'histoire n'en parle pas (voir planifier) ; les règles de combat ne sont alors pas données
 // photo : ce que montre la photo de départ (decrireApparence), lu par l'IA qui écrit, pour nommer les bonnes personnes
-export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean; gestes?: string };
+export type Mise = { methode?: string; mouvement?: string; ltx?: boolean; photo?: string; combat?: boolean; gestes?: string; parleSeul?: boolean };
 
 // Prompt court pour LTX-2.3 (essai du 18/12/2026, même photo, même graine) : le long prompt plein de règles (« no zoom,
 // no cut, same face… ») donnait des poses figées, des sauts et un gros plan ; un court paragraphe anglais qui raconte
@@ -120,6 +120,9 @@ export function consigneSerie(n: Longueur, secondes: number, suiteDe: string[] =
     "- Only what the user asks to be SAID (quoted text, or after \"says\", \"miteny\", \"dit\", \"manao hoe\"…). Never invent dialogue. No lines → empty list.",
     "- Each line: {\"speaker\": who says it, a short name kept the same in every clip (their name if the text gives one, else \"the old man\", \"the girl\", \"man 2\"…), \"gender\": \"man\" or \"woman\", \"position\": \"left\", \"right\" or \"alone\" (where that person stands in the image; \"alone\" when nobody else is visible), \"text\": the exact words in their ORIGINAL language (Malagasy stays Malagasy, never translate, never correct)}.",
     "- At most two different people speak in one clip: when more people talk, give the next ones their own clips.",
+    ...(mise.parleSeul
+      ? ["- A clip with lines is a closer shot of the ONE person who speaks, alone in the picture: one speaker per clip, and no walking, taking, giving or other event of the story in it. Every event of the story happens in the clips WITHOUT lines, which show everybody and go on exactly from the previous clip without lines."]
+      : []),
     `- At most ${mots} words of lines per clip (${secondes} s). Longer speech goes on to the next clips, cut between sentences.`,
     "- When someone speaks, the action says it: \"the woman speaks to the man, ...\" while the rest of the movement goes on.",
     "Actions:",
@@ -279,15 +282,21 @@ export async function decrireApparence(imageUrl: string, env: Env = process.env,
 // LTX : ce qui se perd d'un clip à l'autre (chaussures, bijoux, marque d'un produit, collier d'un animal…), en
 // une phrase courte tirée de la photo, quel que soit le sujet. Le reste est tenu par la photo rappelée (photoDesPersonnes).
 export const DETAILS_MAX = 260;
-export async function decrireDetails(imageUrl: string, env: Env = process.env): Promise<string | null> {
+// parTenue (film long, trois personnes ou plus) : chacun nommé par son vêtement, jamais par sa place. Film d'essai du 30/12/2026 :
+// « the woman on the right has white flat shoes » redit après un déplacement faisait entrer une inconnue à droite.
+export async function decrireDetails(imageUrl: string, env: Env = process.env, parTenue = false): Promise<string | null> {
   const demander = () => texteLocal(
     "You look at a photo and list the small details a video model tends to lose. Plain English, one sentence, no other text.",
-    "In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals; for anything else its colour and distinctive marks. Name each subject by its side (\"the woman on the left\") when there are several. Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), nothing held in the hands, no injury, no place, no face, no skin. If there is nothing to say, answer NONE.",
+    `In ONE sentence of at most 35 words, say what each main subject (person, animal, product, vehicle…) keeps on: for a person the footwear (or barefoot), then headwear, glasses, jewellery, badges or medals; for anything else its colour and distinctive marks. ${parTenue ? "Name each person by ONE main garment and its colour (\"the woman in the blue dress\"), never by a side, a place or a position." : "Name each subject by its side (\"the woman on the left\") when there are several."} Only what IS there and clearly visible: never guess, never write that something is absent, hidden or not visible, just leave it out. No pose and no gesture (nothing about fists, arms, hands or standing), nothing held in the hands, no injury, no place, no face, no skin. If there is nothing to say, answer NONE.`,
     env,
     imageUrl,
   );
-  return phraseDetails(await demander()) ?? phraseDetails(await demander());
+  const lue = async () => sansPlace(phraseDetails(await demander()), parTenue);
+  return (await lue()) ?? (await lue());
 }
+
+// Une place (« on the left ») n'est plus vraie dès que quelqu'un bouge : phrase refusée quand on nomme par le vêtement
+export const sansPlace = (phrase: string | null, parTenue: boolean) => (phrase && parTenue && /\b(?:left|right|middle|cent(?:er|re)|behind|background|first|second|third)\b/i.test(phrase) ? null : phrase);
 
 // Réponse de l'IA ramenée à une phrase utilisable, ou rien
 export function phraseDetails(r: string | null | undefined): string | null {
