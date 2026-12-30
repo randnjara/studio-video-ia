@@ -1,4 +1,4 @@
-import { OBJET_TENU, deProfil, dureeParlee, PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, cheminSansObjets, consigneSansObjets, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { OBJET_TENU, accord, deProfil, dureeParlee, PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, cheminSansObjets, consigneSansObjets, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -74,6 +74,7 @@ vrai(enMain.includes("she holds a straw basket, with both hands") && enMain.incl
 vrai(dureeParlee(2.26) === 3.06 && dureeParlee(9) === 9.8, "plan parlé à la durée de la voix");
 vrai(deProfil('{"eyes": 1}') && !deProfil('{"eyes": 2}') && !deProfil(null), "visage de profil vu");
 vrai(lireTient('[{"person": "Soa", "holds": "a basket", "hands": 1, "size": "big"}]', "Soa") === "a basket, with both hands" && lireTient('[{"person": "Soa", "holds": "a cup", "hands": 1, "size": "small"}]', "Soa") === "a cup, in one hand", "grand objet à deux bras");
+vrai(accord(["a"]) === null && accord(["a", null]) === null && accord(["a", null, "b"])?.tient === "b" && accord([null, null])?.tient === null && accord([null, null]) !== null, "deux avis sur trois");
 const cadre = recadrage('{"feet": true, "head_x": 50, "head_top": 6, "feet_bottom": 95}')!;
 vrai(Math.abs(cadre.part - 0.5717) < 0.001 && Math.abs(cadre.x - 0.2141) < 0.001 && Math.abs(cadre.y - 0.01) < 0.001, "personne en pied rapprochée");
 const bord = recadrage('{"feet": true, "head_x": 95, "head_top": 40, "feet_bottom": 98}')!;

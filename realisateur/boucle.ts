@@ -13,7 +13,7 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, actionPlanParle, deProfil, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, accord, actionPlanParle, deProfil, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
 import { LEXIQUE_MALGACHE, decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -404,7 +404,14 @@ async function imagesDesPlansParles(film: Film, p: LignePartie) {
     if (!qui || !ref) throw new Error(`Photo de ${nom} introuvable`);
     const { aspect_ratio: format } = await projetDe(film.project_id);
     const presents = (film.fiches.personnages ?? []).filter((y) => p.presents.some((z) => memeNom(z.nom) === memeNom(y.nom)));
-    const tient = lireTient(await texteLocal("You look at film stills, strictly. Answer with ONLY one JSON array.", consigneTient(presents, large?.motion_prompt ?? ""), process.env, await lien(fin)), qui.nom);
+    // Une réponse sur sept donnait encore le panier à celui qui venait de le donner (30/12/2026) : deux réponses d'accord
+    const avis: (string | null)[] = [];
+    while (!accord(avis)) {
+      const r = await texteLocal("You look at film stills, strictly. Answer with ONLY one JSON array.", consigneTient(presents, large?.motion_prompt ?? ""), process.env, await lien(fin));
+      if (!r) throw new Attente("L'IA qui regarde les images est occupée.");
+      avis.push(lireTient(r, qui.nom));
+    }
+    const tient = accord(avis)!.tient;
     noter(`Plan de ${qui.nom} : tient ${tient ?? "rien"}`);
     let meilleure = "";
     let mesure: string | null = null;
