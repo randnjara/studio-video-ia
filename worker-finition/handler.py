@@ -35,7 +35,7 @@ def handler(job):
 
     def avancer(nom, pct):
         a, b = parts.get(nom, (0, 99))
-        runpod.serverless.progress_update(job, {"etape": "finition", "pct": round(a + (b - a) * max(0, min(100, pct)) / 100, 1), "message": "Finition : netteté et fluidité"})
+        runpod.serverless.progress_update(job, {"etape": "finition", "pct": round(a + (b - a) * max(0, min(100, pct)) / 100, 1), "message": "Finition : netteté et fluidité" if avec_seedvr else "Finition : fluidité"})
 
     finition.AVANCEMENT[0] = avancer
     with tempfile.TemporaryDirectory() as tmp:
@@ -56,7 +56,7 @@ def handler(job):
                 traceback.print_exc()
         avancer("nettete", 0)
         try:
-            info = finition.finir(brut, fini, int(e.get("hauteur") or 1080), avec_seedvr, bool(e.get("rife", True)), bool(e.get("agrandir")))
+            info = finition.finir(brut, fini, int(e.get("hauteur") or 1080), avec_seedvr, bool(e.get("rife", True)), bool(e.get("agrandir", not avec_seedvr)))  # sans SeedVR2, les petites vidéos (Wan 720p) montent quand même à 1080p
         except Exception as x:
             traceback.print_exc()
             try:
