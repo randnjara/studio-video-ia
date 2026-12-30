@@ -13,7 +13,7 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, actionPlanParle, CONSIGNE_CADRE, celuiQuiParle, cheminSansObjets, consigneSansObjets, consignePlanParle, consigneTient, lireTient, recadrage, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consigneObjets, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, lireObjets, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
 import { LEXIQUE_MALGACHE, decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -424,6 +424,8 @@ async function imagesDesPlansParles(film: Film, p: LignePartie) {
     }
     const { error: e } = await supabase.from("photos").insert({ scene_id: x.id, status: "terminee", image_path: meilleure, cost_usd: 0, created_by: film.created_by, finished_at: new Date().toISOString() });
     if (e) throw new Error(e.message);
+    const { error: e2 } = await supabase.from("scenes").update({ motion_prompt: actionPlanParle(qui, tient) }).eq("id", x.id);
+    if (e2) throw new Error(e2.message);
   }
 }
 

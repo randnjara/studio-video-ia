@@ -1,4 +1,4 @@
-import { PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, cheminSansObjets, consigneSansObjets, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
+import { OBJET_TENU, PLAN_PARLE, actionPlanParle, celuiQuiParle, consignePlanParle, consigneTient, cheminSansObjets, consigneSansObjets, recadrage, consigneObjets, lireObjets, lireTient, ajouterBloc, blocs, clipsDuTexte, consigneControle, consigneImage, contexteDePartie, ecartImage, consigneBlessures, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm, lignesDuScenario, lireAnalyse, partiesDuFilm, type Personnage, type Scene } from "../src/lib/scenario.ts";
 const vrai = (x: unknown, quoi: string) => { if (!x) throw new Error(quoi); };
 
 const long = "Rabe miditra ao an-trano. ".repeat(60);
@@ -69,6 +69,8 @@ vrai(consignePlanParle(rasoa, "16:9", null).includes("Her hands are empty") && c
 const mains = '[{"person": "Rabe", "holds": "a red cup", "hands": 1}, {"person": "Rasoa", "holds": "a straw basket.", "hands": 2}, {"person": "Dadabe", "holds": "", "hands": 0}]';
 vrai(lireTient(mains, "RABE") === "a red cup, in one hand" && lireTient(mains, "Rasoa") === "a straw basket, with both hands" && lireTient(mains, "Dadabe") === null && lireTient(mains, "Koto") === null && lireTient(null, "Rabe") === null, "objet tenu lu");
 vrai(/Medium shot of one man, alone/.test(actionPlanParle(deux[0])) && !/Rabe/.test(actionPlanParle(deux[0])), "action du plan serré");
+const enMain = actionPlanParle(rasoa, "a straw basket, with both hands");
+vrai(enMain.includes("she holds a straw basket, with both hands") && enMain.includes(OBJET_TENU) && enMain.includes("both hands stay on it") && actionPlanParle(rasoa, "a red cup, in one hand").includes("only the free hand") && !actionPlanParle(rasoa).includes(OBJET_TENU), "objet tenu pendant la parole");
 const cadre = recadrage('{"feet": true, "head_x": 50, "head_top": 6, "feet_bottom": 95}')!;
 vrai(Math.abs(cadre.part - 0.5717) < 0.001 && Math.abs(cadre.x - 0.2141) < 0.001 && Math.abs(cadre.y - 0.01) < 0.001, "personne en pied rapprochée");
 const bord = recadrage('{"feet": true, "head_x": 95, "head_top": 40, "feet_bottom": 98}')!;
