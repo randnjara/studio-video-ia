@@ -10,6 +10,7 @@ import { mouvementFort, promptRapide } from "@/lib/risques";
 import { lancerCreation } from "@/lib/voix-serveur";
 import { HISTOIRE_MAX, NOUVELLE_SCENE, REF_PERSONNES, type Longueur, type Parole, ajouterDetails, decrireApparence, decrireDetails, decrireLieu, planifier } from "@/lib/serie";
 import { type Reference, demanderPhotos } from "@/lib/photos";
+import { type Personnage, PLAN_PARLE, actionPlanParle } from "@/lib/scenario";
 import { langueParlee } from "@/lib/voix-auto";
 import { type ChoixGenre, GENRES, METHODE_PRO, PAROLE_PRO, genreChoisi } from "@/lib/genres";
 
@@ -148,7 +149,9 @@ export type DemandeSerie = { photo?: string; suiteDe?: string; histoire: string;
     // Film long : voix donnée à chaque personnage (nom en minuscules → voix)
     voixDe?: Record<string, string>;
     // Film long : la personne qui dit cette réplique d'après le scénario (l'IA se trompe parfois de personne)
-    quiDit?: (l: Parole) => Parole };
+    quiDit?: (l: Parole) => Parole;
+    // Film long, trois personnes ou plus : celle qui parle est montrée seule, de plus près (voir PLAN_PARLE)
+    parleSeul?: (nom: string) => Personnage | null };
 
 // Série : une histoire (un seul prompt) → plusieurs vidéos qui s'enchaînent. Chaque vidéo part de la dernière image de
 // la précédente (prise unique, voir photoDeDepart) ; l'IA du PC écrit ce qui se passe dans chacune (voir serie.ts).
@@ -221,7 +224,7 @@ export async function creerSerie(
   // LTX : la photo est décrite avant, pour que l'IA nomme les bonnes personnes dans l'action (rien n'est ajouté derrière)
   const lienPhoto = ltx ? (await supabase.storage.from("medias").createSignedUrl(photo, 15 * 60)).data?.signedUrl : undefined;
   const vue = lienPhoto ? await decrireApparence(lienPhoto, process.env, !photoLieu && !plusieursLieux).catch(() => null) : null;
-  const details = lienPhoto && !photoProduit ? await decrireDetails(lienPhoto).catch(() => null) : null;
+  const details = lienPhoto && !photoProduit ? await decrireDetails(lienPhoto, process.env, Boolean(p.parleSeul)).catch(() => null) : null;
   const { plans: parties, parIA } = await planifier(histoire, clips, duree, avant, process.env, {
     // Le minutage demandé par METHODE_PRO (« 0-2s: … ») fait sauter LTX d'une pose à l'autre
     // « almost no waiting, fast combinations » remplissait chaque vidéo de coups : pas pour LTX
@@ -229,6 +232,7 @@ export async function creerSerie(
     mouvement: genre.mouvement,
     ltx,
     ...(vue ? { photo: vue } : {}),
+    ...(p.parleSeul ? { parleSeul: true } : {}),
   });
   // LTX sans le texte de Qwen : le prompt serait coupé en phrases, des vidéos entières sans aucun geste (18/12/2026 : 12
   // vidéos, la première figée). Rien n'est lancé ; le texte écrit reste à l'écran pour réessayer.
@@ -262,6 +266,15 @@ export async function creerSerie(
     });
   }
   if (p.quiDit) for (const x of parties) x.paroles = x.paroles.map(p.quiDit);
+  // Une seule personne parle dans cette vidéo : elle y est seule, toute la voix est pour sa bouche
+  const seulQuiParle = parties.map((x) => {
+    const noms = [...new Set(x.paroles.map((l) => l.nom ?? ""))];
+    const qui = p.parleSeul && noms.length === 1 && noms[0] ? p.parleSeul(noms[0]) : null;
+    if (!qui) return "";
+    x.action = actionPlanParle(qui);
+    x.paroles = x.paroles.map((l) => ({ ...l, cote: undefined }));
+    return `${PLAN_PARLE}:${qui.nom}`;
+  });
   const avecParoles = parties.some((x) => x.paroles.length > 0);
   if (avecParoles && !disponibles.includes("lipsync")) return { erreur: "Le serveur lip-sync n'est pas prêt : les paroles ne peuvent pas être ajoutées." };
   const suffixe = p.suffixe.trim().slice(0, 300);
@@ -282,7 +295,7 @@ export async function creerSerie(
         voiceover_text: x.paroles.map((l) => l.texte).join("\n").slice(0, 2000),
         // Nouvelle scène demandée par le texte : son image de départ est faite avec les mêmes personnes (voir plus bas)
         // Colonnes NOT NULL (texte vide par défaut) : jamais null
-        intention: ouvreLieu(i) || x.lieu || (i === 0 && (photoLieu || photoProduit)) ? NOUVELLE_SCENE : "",
+        intention: seulQuiParle[i] || (ouvreLieu(i) || x.lieu || (i === 0 && (photoLieu || photoProduit)) ? NOUVELLE_SCENE : ""),
         // Plan large : les corps entiers, de la tête aux pieds (comme la photo de départ), sinon la vidéo les coupe
         image_description: x.lieu
           ? `The same ${REF_PERSONNES} as in the reference image. ${x.lieu} Wide shot: every person's whole body is visible from head to feet, with space around them.`

@@ -3,7 +3,7 @@
 // studio (la passerelle appelle /api/file-locale toutes les 15 s).
 import { execFile } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -13,7 +13,7 @@ import { cheminFilm, lancerFilm } from "@/lib/film";
 import { ARRETE_A_LA_DEMANDE, arreterEssais } from "@/lib/production";
 import { langueParlee } from "@/lib/voix-auto";
 import { lancerPhotoRunPod, lireStatut } from "@/lib/runpod";
-import { type Analyse, type Partie, type Personnage, type Scene, ajouterBloc, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
+import { type Analyse, type Partie, type Personnage, type Scene, PAR_PLANCHE, ajouterBloc, celuiQuiParle, consignePlanParle, consigneTient, lireTient, blocs, consigneAnalyse, consigneBlessures, consigneControle, consigneImage, consignePose, contexteDePartie, ecartImage, estBlessure, lignesDuScenario, lireAnalyse, memeNom, partiesDuFilm, quiDit, repliquesDuTexte, repliquesManquantes, sansBlessures, voixDuFilm } from "@/lib/scenario";
 import { decrireApparence, texteLocal } from "@/lib/serie";
 import { creerSerie, poserParoles } from "@/lib/serie-rapide";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -139,6 +139,29 @@ async function faireImage(prompt: string, references: string[], format: string, 
   throw new Error("Image de départ trop longue.");
 }
 
+// Photos côte à côte sur fond gris, chacune entière dans une case de même taille
+async function planche(photos: string[], chemin: string) {
+  const dossier = join(process.env.DOSSIER_DONNEES!, "films", `planche-${Date.now()}`);
+  await mkdir(dossier, { recursive: true });
+  try {
+    const fichiers: string[] = [];
+    for (const [i, photo] of photos.entries()) {
+      const { data, error } = await supabase.storage.from(BUCKET).download(photo);
+      if (error || !data) throw new Error(`Photo introuvable : ${photo}`);
+      fichiers.push(join(dossier, `${i}`));
+      await writeFile(fichiers[i], Buffer.from(await data.arrayBuffer()));
+    }
+    const cases = photos.map((_, i) => `[${i}]scale=744:1328:force_original_aspect_ratio=decrease,pad=744:1328:(ow-iw)/2:(oh-ih)/2:0xC8C8C8,setsar=1[c${i}]`).join(";");
+    const sortie = join(dossier, "planche.jpg");
+    await lancer(await ffmpeg(), ["-hide_banner", "-loglevel", "error", "-y", ...fichiers.flatMap((f) => ["-i", f]), "-filter_complex", `${cases};${photos.map((_, i) => `[c${i}]`).join("")}hstack=${photos.length}`, "-frames:v", "1", "-q:v", "2", sortie]);
+    const { error } = await supabase.storage.from(BUCKET).upload(chemin, await readFile(sortie), { contentType: "image/jpeg", upsert: true });
+    if (error) throw new Error(error.message);
+    return chemin;
+  } finally {
+    await rm(dossier, { recursive: true, force: true });
+  }
+}
+
 async function controler(p: LignePartie, personnages: Personnage[], chemin: string) {
   const r = await texteLocal("You check film stills, strictly. Answer with ONLY one JSON object.", consigneControle(p, personnages), process.env, await lien(chemin));
   return ecartImage(r, p.presents.length);
@@ -161,29 +184,26 @@ async function imageDeDepart(film: Film, voulue: LignePartie, format: string): P
   let meilleure = "";
   let ecart = Infinity;
   let defauts: string[] = [];
+  const planches: Record<number, string> = {};
   for (let essai = 0; essai < 4 && ecart > 0; essai++) {
     const racine = `${film.project_id}/photos/partie-${p.id.slice(0, 8)}-${Date.now()}`;
-    // Deux personnages et le lieu par passe (trois images au plus) ; les suivants sont ajoutés à l'image obtenue. Image
-    // refusée par le contrôle : un seul personnage par passe, les tenues ne peuvent plus se mélanger
-    const parPasse = essai ? 1 : 2;
-    let chemin = "";
-    let faits: string[] = [];
-    const passes = avec.length ? Array.from({ length: Math.ceil(avec.length / parPasse) }, (_, i) => avec.slice(i * parPasse, (i + 1) * parPasse)) : [[]];
-    for (const [i, lot] of passes.entries()) {
-      const images = [...(chemin ? [chemin] : []), ...lot.map((x) => photoDe(x.nom)!)];
-      const imageLieu = chemin ? 1 : photoLieu ? images.push(photoLieu) : null;
-      const base = chemin ? { image: 1, noms: faits } : undefined;
-      const vide = !images.length;
-      if (vide) images.push(secours!);
-      const maintenant = [...faits, ...lot.map((x) => x.nom)];
-      // Les personnes sans photo ne sont demandées qu'à la dernière passe
-      const visibles = i === passes.length - 1 ? p : { ...p, presents: p.presents.filter((x) => maintenant.includes(x.nom)) };
-      const prompt = consigneImage(visibles, personnages, lot.map((x, k) => ({ nom: x.nom, image: k + (chemin ? 2 : 1) })), imageLieu, format, base, pose);
-      const suivant = `${racine}-${i}.jpg`;
-      await faireImage(vide ? `${prompt}\nA completely new image: keep nothing from image 1, neither its people nor its background.` : prompt, images, format, suivant);
-      chemin = suivant;
-      faits = maintenant;
+    // Tous les personnages en une passe : une ou deux photos jointes telles quelles ; à partir de trois (ou après une image
+    // refusée), en planches de trois, le lieu restant la dernière image (trois au plus)
+    const images: string[] = [];
+    let avecPhoto: { nom: string; image: number; photo?: number }[];
+    if (avec.length > 2 || (essai && avec.length > 1)) {
+      for (let i = 0; i < avec.length; i += PAR_PLANCHE) images.push((planches[i] ??= await planche(avec.slice(i, i + PAR_PLANCHE).map((x) => photoDe(x.nom)!), `${racine}-planche${i}.jpg`)));
+      avecPhoto = avec.map((x, i) => ({ nom: x.nom, image: Math.floor(i / PAR_PLANCHE) + 1, photo: (i % PAR_PLANCHE) + 1 }));
+    } else {
+      images.push(...avec.map((x) => photoDe(x.nom)!));
+      avecPhoto = avec.map((x, i) => ({ nom: x.nom, image: i + 1 }));
     }
+    const imageLieu = photoLieu ? images.push(photoLieu) : null;
+    const vide = !images.length;
+    if (vide) images.push(secours!);
+    const prompt = consigneImage(p, personnages, avecPhoto, imageLieu, format, pose);
+    const chemin = `${racine}.jpg`;
+    await faireImage(vide ? `${prompt}\nA completely new image: keep nothing from image 1, neither its people nor its background.` : prompt, images, format, chemin);
     const vu = await controler(p, personnages, chemin);
     const e = vu?.ecart ?? 0.5;
     if (vu?.defauts.length) noter(`Image de « ${p.titre} », essai ${essai + 1} : ${vu.defauts.join(", ")}`);
@@ -282,6 +302,7 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
   }
   const gens = film.fiches.personnages ?? [];
   const voixDe = await voixDesPersonnages(film, projet.scenario_text ?? p.texte);
+  const refs = await refsDe(film.project_id);
   const r = await creerSerie(supabase, film.created_by, id, {
     photo,
     suiteDe: continuer ? precedente!.projet_id! : undefined,
@@ -293,6 +314,14 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
     duree: 5,
     genre: "auto",
     voixDe,
+    ...(p.presents.length > 2
+      ? {
+          parleSeul: (nom: string) => {
+            const present = p.presents.some((x) => memeNom(x.nom) === memeNom(nom)) && refs.some((r) => r.genre === "personnage" && memeNom(r.nom) === memeNom(nom));
+            return present ? (gens.find((x) => memeNom(x.nom) === memeNom(nom)) ?? null) : null;
+          },
+        }
+      : {}),
     quiDit: (l) => {
       const x = quiDit(l.texte, l.nom, p.texte, gens);
       if (!x) return l;
@@ -323,11 +352,50 @@ async function ecrirePartie(film: Film, p: LignePartie, precedente: LignePartie 
   noter(`${ou} « ${p.titre} » : ${r.clips} vidéos lancées`);
 }
 
+// Plans serrés sur celui qui parle : l'image est faite dès que le plan large d'avant est fini, depuis sa dernière image (ce
+// que la personne tient, le lieu, la lumière) et depuis la photo de référence (le visage, la tenue)
+async function imagesDesPlansParles(film: Film, p: LignePartie) {
+  const { data, error } = await supabase.from("scenes").select("id, position, intention, image_path, photos(status), takes!takes_scene_id_fkey(status, last_frame_path, created_at)").eq("project_id", p.projet_id!).order("position");
+  if (error) throw new Error(error.message);
+  type Plan = { id: string; position: number; intention: string; image_path: string; photos: { status: string }[]; takes: { status: string; last_frame_path: string | null; created_at: string }[] };
+  let large: Plan | undefined;
+  for (const x of (data ?? []) as unknown as Plan[]) {
+    const nom = celuiQuiParle(x.intention);
+    if (!nom) {
+      large = x;
+      continue;
+    }
+    if (x.photos.some((f) => f.status === "terminee")) continue;
+    if (large?.takes.some((t) => t.status === "en_cours")) return;
+    const fin = large?.takes.filter((t) => t.status === "terminee" && t.last_frame_path).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.last_frame_path ?? x.image_path;
+    const qui = film.fiches.personnages?.find((y) => memeNom(y.nom) === memeNom(nom));
+    const ref = (await refsDe(film.project_id)).find((r) => r.genre === "personnage" && memeNom(r.nom) === memeNom(nom))?.image_path;
+    if (!qui || !ref) throw new Error(`Photo de ${nom} introuvable`);
+    const { aspect_ratio: format } = await projetDe(film.project_id);
+    const tient = lireTient(await texteLocal("You look at film stills, strictly. Answer with ONLY one JSON object.", consigneTient(qui), process.env, await lien(fin)));
+    noter(`Plan de ${qui.nom} : tient ${tient ?? "rien"}`);
+    let meilleure = "";
+    let ecart = Infinity;
+    for (let essai = 0; essai < 3 && ecart > 0; essai++) {
+      const chemin = `${p.projet_id}/photos/parle-${x.position}-${Date.now()}.jpg`;
+      await faireImage(consignePlanParle(qui, format, tient), [ref, fin], format, chemin);
+      const vu = await controler({ ...p, presents: [{ nom: qui.nom, etat: "" }] }, [qui], chemin);
+      // Plan serré : les pieds et les chaussures ne sont pas à l'image
+      const defauts = (vu?.defauts ?? []).filter((d) => !/(?:chaussures|cadrage)$/.test(d));
+      if (defauts.length) noter(`Plan de ${qui.nom}, essai ${essai + 1} : ${defauts.join(", ")}`);
+      if (defauts.length < ecart) [meilleure, ecart] = [chemin, defauts.length];
+    }
+    const { error: e } = await supabase.from("photos").insert({ scene_id: x.id, status: "terminee", image_path: meilleure, cost_usd: 0, created_by: film.created_by, finished_at: new Date().toISOString() });
+    if (e) throw new Error(e.message);
+  }
+}
+
 type Essai = { id: string; status: string; error: string | null; created_at: string; finished_at: string | null };
 const montagesDemandes = new Map<string, number>();
 
 async function suivrePartie(film: Film, p: LignePartie, total: number) {
   const ou = `Partie ${p.position} / ${total}`;
+  await imagesDesPlansParles(film, p);
   const { data, error } = await supabase.from("scenes").select("id, position, takes!takes_scene_id_fkey(id, status, error, created_at, finished_at)").eq("project_id", p.projet_id!).order("position");
   if (error) throw new Error(error.message);
   const plans = (data ?? []) as unknown as { id: string; takes: Essai[] }[];
