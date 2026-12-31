@@ -272,6 +272,7 @@ const combien = (n: number) => (n === 0 ? "There is nobody in the picture." : n 
 // Image de départ : la plaque, puis les personnes et ce qu'elles tiennent, deux images à la fois (le moteur en lit trois).
 // Essais du 31/12/2026 : dire les vêtements de l'une pendant qu'on place l'autre mélangeait les tenues ; un objet tenu,
 // cité avant que son image soit donnée, était inventé ; un objet regardé mais déjà posé apparaissait une deuxième fois.
+const sansRegard = (texte: string, la: ObjetScene[]) => texte.replace(/\b(looks?|looking|gaz(?:es|ing)|star(?:es|ing))\s+(?:down\s+|up\s+)?(?:at|towards?|on)\s+@(N?\d+)/gi, (tout, mot: string, id: string) => (la.some((o) => o.id === id) ? `${mot} down` : tout));
 export function pasImage(s: SceneOmni, refs: Refs): Pas[] {
   type Ajout = { ref: string; id: string; pose?: string };
   const tenus = s.objets.filter((o) => tenu(o.debut) && !parti(o.debut));
@@ -286,7 +287,7 @@ export function pasImage(s: SceneOmni, refs: Refs): Pas[] {
   return lots.map((lot, i) => {
     const faits = lots.slice(0, i + 1).flat().map((a) => a.id);
     // Chacun par son nom court et le numéro de son image ; ce qui est déjà dans l'image 1 est dit « de l'image 1 »
-    const dire = (texte: string) => texte.replace(/@(N?\d+)/g, (_, id: string) => {
+    const dire = (texte: string) => sansRegard(texte, la).replace(/@(N?\d+)/g, (_, id: string) => {
       const k = lot.findIndex((a) => a.id === id);
       if (k >= 0) return `${court(id)} from picture ${k + 2}`;
       return faits.includes(id) || la.some((o) => o.id === id) ? `${court(id)} already in picture 1` : estPersonne(refs.get(id)) ? "the other side" : court(id);

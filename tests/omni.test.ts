@@ -65,6 +65,7 @@ assert.deepEqual(porte.map((x) => x.refs), [["@4", "@1", "@3"], ["-", "@2"]]);
 assert.match(porte[0].prompt, /The woven basket from picture 3 is in the hands of the young woman from picture 2.*only person/);
 assert.doesNotMatch(porte[0].prompt, /bearded/);
 for (const x of [...im, ...porte]) assert.ok(x.refs.length <= 3 && !/@/.test(x.prompt), x.prompt);
+assert.match(O.pasImage({ ...pose, gens: [{ id: "2", pose: "stands near the table and looks at @3" }] }, R)[0].prompt, /near the table and looks down\./);
 // Vêtement donné : une fiche unique, reprise dans l'image et la vidéo
 const h = S({ gens: [{ id: "1", tenue: "5", pose: "stands" }] });
 assert.equal(O.cleFiche(h.gens[0], R), "F1+5");
