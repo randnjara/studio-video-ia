@@ -11,7 +11,7 @@ const ok = (p: object) => {
 assert.equal(typeof lireReglages({ ...base, photo: "p2/photos/a.jpg" }, "p1"), "string");
 assert.equal(typeof lireReglages({ ...base, photo: "p1/photos/../x" }, "p1"), "string");
 assert.equal(typeof lireReglages({ ...base, prompt: " " }, "p1"), "string");
-assert.equal(typeof lireReglages({ source: "p1/mouvements/v.mp4", duree: 5 }, "p1"), "string");
+assert.equal(typeof lireReglages({ source: "p1/mouvements/v.mp4", duree: 5 }, "p1"), "object"); // la voix est facultative partout
 // Valeurs par défaut et champs vides
 const d = ok({ ...base, seed: "", etapes: "", guidage: "" });
 assert.deepEqual([d.resolution, d.format, d.fps, d.synchro, d.etapes, d.guidage], ["1080p", "9:16", 30, false, undefined, undefined]);

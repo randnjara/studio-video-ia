@@ -134,4 +134,14 @@ assert.ok(!("audio_url" in travaux[0]) && travaux[1].voix === false && travaux[1
 const avecMusique = ligne.controle.animation as unknown as { sansMusique: string };
 assert.equal(avecMusique.sansMusique, "p1/essais/t-sans-musique.mp4");
 assert.deepEqual([changerEcran(avecMusique, "fini.mp4", { genre: "video" }).sansEcran, reessayer({ ...avecMusique, etape: "musique" }).etape, reessayer(avecMusique).sansMusique], [avecMusique.sansMusique, "musique", undefined]);
+// Rien n'oblige à donner une voix : vidéo importée seule (elle garde son son), durée qui suit la dernière image clé
+const { dureeSansVoix } = await import("@/lib/animation-types" as string);
+const importee = lireReglages({ source: "p1/mouvements/v.mp4", duree: 5 }, "p1");
+assert.deepEqual([typeof importee, importee.synchro], ["object", false]);
+travaux.length = 0;
+remettre();
+Object.assign(ligne.controle.animation, { reglages: importee, bouche: {}, clips: [{ video: "p1/mouvements/v.mp4", ok: true }] });
+assert.equal(await passer(), "pret");
+assert.deepEqual(travaux.map((t) => [t.mode, Boolean(t.son_url), Boolean(t.musique_url)]), [[undefined, false, false], ["musique", true, false]]);
+assert.deepEqual([dureeSansVoix(5, [], [], true), dureeSansVoix(5, [2.5, 3.8], [], true), dureeSansVoix(5, [5], [], true), dureeSansVoix(5, [7, NaN], [], false), dureeSansVoix(5, [], [{ debut: 3, fin: 9 }, { debut: 6, fin: 8 }], false)], [5, 5, 6, 7, 8]);
 console.log("animation coupée, échecs automatiques : ok");
