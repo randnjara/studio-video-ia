@@ -313,7 +313,15 @@ const cadrage = (g: Sujet, camera: Camera) => (sansCombat(g) ? CAMERAS[camera].t
 const AUTRE_ORIGINE =
   /(?<![\p{L}])(?:vazaha|sinoa|karana|(?:frantsay|anglisy|amerikan[ao]|japoney|indian[ao]|afrikan[ao]|eoropean[ao]|arabo)|europ[ée]en\w*|european\w*|fran[çc]ais(?:es?)?(?!\s+(?:parl|dans le texte))|french|anglais(?:es?)?|english|allemande?s?|german|italien\w*|italian|espagnole?s?|spanish|russes?|russian|am[ée]ricaine?s?|american|chinoise?s?|chinese|japonaise?s?|japanese|cor[ée]en\w*|korean|asiatiques?|asian|indien\w*|indian|arabes?|arab|africaine?s?|african|s[ée]n[ée]galaise?s?|br[ée]silien\w*|brazilian|mexican|mexicaine?s?|occidenta\w+|caucasien\w*|caucasian|foreigners?|[ée]trang(?:er|ère)s?|blonde?s?|rou(?:x|sses?)|redhead|(?:white|pale|black|fair)[\s-]skin\w*|peau (?:blanche|claire|noire))(?![\p{L}])/iu;
 export const personnesMalgaches = (g: Pick<ReglagesCombat, "demande" | "sequences" | "photo" | "personnages" | "transformer">) => !avecImage(g) && !g.transformer && !AUTRE_ORIGINE.test(histoire(g));
-const TRAITS = "Malagasy people from Madagascar, brown skin, dark brown eyes, black hair, mixed Southeast Asian and East African facial features";
+// Wan ne connaît pas le mot « Malagasy » seul : il redessinait des Européens, surtout la 2e personne (essais du 31/12/2026)
+// « All the people » devant une seule personne en dessinait trois à cinq : la phrase ne vient qu'à partir de deux
+const traits = (gens: string) => {
+  const n = gens.match(/medium brown skin/g)?.length ?? 0;
+  return n > 1 ? "All the people are Black Malagasy people with brown skin." : n ? "" : "Black Malagasy, medium brown skin.";
+};
+const malgacher = (t: string) => t
+  .replace(/(?:Black )?\bMalagasy(?=[,;.]|\s+(?:[\w-]+\s+)?(?:m[ae]n|wom[ae]n|boys?|girls?|child(?:ren)?|persons?|people|father|mother|daughter|son|couple|family|friends?|actors?|fighters?|vendor|farmer|player)\b)/g, "Black Malagasy")
+  .replace(/\b(?:(?:light|medium|dark|deep|warm)[ -])*brown skin\b/gi, "medium brown skin");
 
 export function demandeCombat(g: ReglagesCombat, plans: Plan[]) {
   const c = categorieReelle(g);
@@ -333,7 +341,7 @@ export function demandeCombat(g: ReglagesCombat, plans: Plan[]) {
     // En mode rapide les moteurs ne lisent pas le texte négatif : l'IA texte tient ces éléments hors de l'action
     g.negatif ? `Must not be seen: ${g.negatif}. Write the clips so that none of it happens, without naming it.` : "",
     ...g.personnages.map((p, k) => `Picture ${k + 1}: ${[p.nom, p.description].filter(Boolean).join(", ") || "a character"}.`),
-    personnesMalgaches(g) ? `People: every human being is Malagasy, from Madagascar, unless the request names another origin. In "image" and in "people", write it for each one ("a young Malagasy woman") with brown skin, from light to dark, dark brown eyes and black hair, straight, wavy or curly (grey only for old people); give each person a different face and hair. Never add a person for this.` : "",
+    personnesMalgaches(g) ? `People: every human being is Malagasy, from Madagascar, unless the request names another origin. In "image" and in "people", write it for each one ("a young Malagasy woman") with medium brown skin and curly black hair (grey for old people), unless the request describes them otherwise; in "people" begin each description with "Malagasy, medium brown skin". Give each person a different hairstyle. Never add a person for this.` : "",
     g.reference ? "The body movements are copied from a reference video: describe the people, the place and the light, and only the movements that the request names." : "",
     g.transformer ? "The picture is the first image of an existing video. \"image\" must describe the same picture with every change asked, same poses and same framing. What the request names (place, weather, clothes, people) REPLACES what the picture shows: in \"image\" and in the clips, describe the new clothes and the new place, never the old ones they replace." : "",
     `Request: ${g.demande || "(only the movements above)"}`,
@@ -388,12 +396,14 @@ export const effetsOublies = (g: Pick<ReglagesCombat, "effets">, texte: string) 
 // Texte envoyé à Wan : l'action, le style, la caméra, puis ce qui ne doit pas changer
 export function promptCombat(g: ReglagesCombat, p: Pick<Plan, "camera">, texte: string, gens = ""): string {
   const { gestes } = INTENSITES[g.intensite];
-  const action = sangPossible(enMotsClairs(sansRalentiRefuse(texte))).trim().replace(/([^.!?])$/, "$1.");
+  const mg = Boolean(gens) && personnesMalgaches(g);
+  const net = sangPossible(enMotsClairs(sansRalentiRefuse(texte))).trim().replace(/([^.!?])$/, "$1.");
+  const action = mg ? malgacher(net) : net;
   return [
     // Au début : c'est là que le texte pèse le plus sur les gestes
-    ralentir(g.intensite, action) ? "" : gestes, gens && personnesMalgaches(g) ? `${TRAITS}.` : "", action, effetsOublies(g, texte), categorieReelle(g).style, cadrage(g, p.camera),
+    ralentir(g.intensite, action) ? "" : gestes, mg ? traits(malgacher(gens)) : "", action, effetsOublies(g, texte), categorieReelle(g).style, cadrage(g, p.camera),
     // Un vêtement caché sur l'image d'où part la séquence serait oublié (essai du 26/12/2026 : le T-shirt blanc disparu)
-    gens ? `The people, dressed like this from start to end: ${gens.replace(/([^.!?])$/, "$1.")}` : "",
+    gens ? `The people, dressed like this from start to end: ${(mg ? malgacher(gens) : gens).replace(/([^.!?])$/, "$1.")}` : "",
     "Same people, same faces, same clothes and same place throughout. Correct anatomy, natural weight, fluid movement.",
   ].filter(Boolean).join(" ");
 }

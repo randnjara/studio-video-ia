@@ -59,10 +59,15 @@ for (const x of [demande, "Miady anaty lalana ny lehilahy roa. Mandaka ilay mena
 }
 assert.doesNotMatch(C.promptCombat(ok({ demande: "Une tasse de thé" }), { camera: "fixe" }, "Steam rises."), /full bodies|fight/i);
 // Sans image, les personnes sont malgaches, sauf si la demande dit autre chose ou s'il n'y a personne
-const malgache = (p: object, gens = "a young woman: yellow dress") => C.promptCombat(ok(p), { camera: "auto" }, "She smiles.", gens).includes("Malagasy people");
+const malgache = (p: object, gens = "a young woman: yellow dress") => C.promptCombat(ok(p), { camera: "auto" }, "She smiles.", gens).includes("Black Malagasy");
 assert.deepEqual([{ demande: "Mitsiky ilay tovovavy." }, { demande }, { demande: "Une femme boit un café." }].map((p) => malgache(p)), [true, true, true]);
 assert.deepEqual([{ demande: "Mitsiky ilay vazaha." }, { demande: "A blonde woman smiles." }, { demande: "Un touriste français marche." }, { demande, photo: "p1/photos/a.jpg" }].map((p) => malgache(p)), [false, false, false, false]);
 assert.equal(malgache({ demande: "Une baleine saute." }, ""), false);
+// Une seule personne : pas de « All the people », qui en dessinait plusieurs ; chacune porte sa peau et son origine
+const gensMg = (gens: string, texte = "A young Malagasy woman in a Malagasy house smiles.") => C.promptCombat(ok({ demande: "Mitsiky izy." }), { camera: "auto" }, texte, gens);
+assert.ok(!gensMg("Malagasy, light brown skin: red dress").includes("All the people"));
+assert.ok(gensMg("Malagasy, light brown skin: red dress. Malagasy, dark brown skin: blue shirt").includes("All the people are Black Malagasy people"));
+assert.match(gensMg("Malagasy, brown skin: red dress"), /A young Black Malagasy woman in a Malagasy house smiles.*Black Malagasy, medium brown skin: red dress/);
 // Textes
 const g = ok({ demande, intensite: 1, sequences: [{ demande: "jab" }, { demande: "low kick", moteur: "t2v" }], effets: ["fumee"], personnages: [{ photo: "p1/photos/a.jpg", nom: "Rado" }] });
 // Le nombre d'actions par clip monte avec l'intensité
