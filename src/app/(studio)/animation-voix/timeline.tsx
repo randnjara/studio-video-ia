@@ -5,29 +5,52 @@ import { useRef, useState } from "react";
 import { Depot } from "./depot";
 import { Onde, useOnde } from "./onde";
 
-export type Cle = { id: string; image: File | null; t: string };
+export type Cle = { id: string; image: File | null; t: string; d?: string }; // d : durée choisie, quand chaque image est une scène
 export type Action = { id: string; debut: string; fin: string; texte: string };
 
 export const nombre = (t: string) => (t.trim() ? Number(t.replace(",", ".")) : Number.NaN);
 const ecrit = (t: number) => String(Math.round(t * 10) / 10);
 
-// Images clés : la vidéo passe par chacune au moment choisi, la transition entre deux images est créée
-export function ImagesCles({ cles, changer, duree }: { cles: Cle[]; changer: (c: Cle[]) => void; duree: number }) {
+// Images clés : chacune commence une autre scène (coupe nette), ou la vidéo passe par chacune au moment choisi (mouvement continu)
+export function ImagesCles({ cles, changer, duree, scenes, changerScenes, depart, changerDepart, finale, changerFinale }: { cles: Cle[]; changer: (c: Cle[]) => void; duree: number; scenes: boolean; changerScenes: (v: boolean) => void; depart: string; changerDepart: (v: string) => void; finale: string | null; changerFinale: (v: string) => void }) {
+  const [toutes, setToutes] = useState("");
   const modifier = (id: string, m: Partial<Cle>) => changer(cles.map((c) => (c.id === id ? { ...c, ...m } : c)));
   const ajouter = () => {
     const derniere = Math.max(0, ...cles.map((c) => nombre(c.t) || 0));
-    changer([...cles, { id: crypto.randomUUID(), image: null, t: ecrit(derniere + Math.max(1, (duree - derniere) / 2)) }]);
+    changer([...cles, { id: crypto.randomUUID(), image: null, t: ecrit(derniere + Math.max(1, (duree - derniere) / 2)), d: cles.at(-1)?.d || "1" }]);
   };
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-[15px] leading-tight font-semibold">Images clés (Keyframes)</span>
+      {cles.length ? (
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+          <select className="champ w-auto! min-w-0 flex-1 px-2! py-1! text-sm!" aria-label="Ce que sont les images clés" value={scenes ? "scenes" : "passage"} onChange={(e) => changerScenes(e.target.value === "scenes")}>
+            <option value="scenes">Scènes différentes (autre personne, autre lieu)</option>
+            <option value="passage">Même personne (le mouvement passe par l&apos;image)</option>
+          </select>
+          {scenes ? (
+            <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <Secondes titre="Image de départ" nom="Durée de la scène 1, en secondes" valeur={depart} changer={changerDepart} />
+              {finale === null ? null : <Secondes titre="Image finale" nom="Durée de la dernière scène, en secondes" valeur={finale} changer={changerFinale} />}
+              <Secondes titre="Toutes" nom="Même durée pour toutes les scènes, en secondes" valeur={toutes} changer={(v) => {
+                setToutes(v);
+                if (!(nombre(v) > 0)) return;
+                changerDepart(v);
+                changerFinale(v);
+                changer(cles.map((c) => ({ ...c, d: v })));
+              }} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
         {cles.map((c, i) => (
           <div key={c.id} className="flex min-w-0 flex-col gap-1">
-            <Depot mini genre="image" titre={`Image clé ${i + 1}`} aide="La vidéo passe par cette image" fichier={c.image} choisir={(image) => modifier(c.id, { image })} />
+            <Depot mini genre="image" titre={scenes ? `Scène ${i + 2}` : `Image clé ${i + 1}`} aide={scenes ? "Une nouvelle scène commence sur cette image" : "La vidéo passe par cette image"} fichier={c.image} choisir={(image) => modifier(c.id, { image })} />
             <div className="flex items-center gap-1 text-xs">
-              à
-              <input className="min-w-0 flex-1 rounded border border-ligne bg-surface px-1 py-0.5 text-encre" inputMode="decimal" value={c.t} onChange={(e) => modifier(c.id, { t: e.target.value })} aria-label={`Moment de l'image clé ${i + 1}, en secondes`} />s
+              {scenes ? "dure" : "à"}
+              <input className="min-w-0 flex-1 rounded border border-ligne bg-surface px-1 py-0.5 text-encre" inputMode="decimal" value={scenes ? (c.d ?? "") : c.t} onChange={(e) => modifier(c.id, scenes ? { d: e.target.value } : { t: e.target.value })} aria-label={scenes ? `Durée de la scène ${i + 2}, en secondes` : `Moment de l'image clé ${i + 1}, en secondes`} />
+              s
               <button type="button" className="text-alerte" title="Supprimer cette image clé" aria-label={`Supprimer l'image clé ${i + 1}`} onClick={() => changer(cles.filter((x) => x.id !== c.id))}>
                 <X className="size-4" aria-hidden />
               </button>
@@ -39,6 +62,15 @@ export function ImagesCles({ cles, changer, duree }: { cles: Cle[]; changer: (c:
         </button>
       </div>
     </div>
+  );
+}
+
+function Secondes({ titre, nom, valeur, changer }: { titre: string; nom: string; valeur: string; changer: (v: string) => void }) {
+  return (
+    <label className="flex items-center gap-1">
+      {titre}
+      <input className="w-12 rounded border border-ligne bg-surface px-1 py-0.5 text-encre" inputMode="decimal" value={valeur} onChange={(e) => changer(e.target.value)} aria-label={nom} /> s
+    </label>
   );
 }
 

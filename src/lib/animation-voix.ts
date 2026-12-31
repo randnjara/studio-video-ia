@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireEchiquier, lireImprimes, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
+import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeScene, demandeTextes, lireClips, lireEchiquier, lireImprimes, partagerPhrases, partsDeLaDemande, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -20,7 +20,7 @@ export type Correction = Travail & { clip: number; masque: string; debut: number
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
 export type Etat = {
   v: number;
-  etape: "texte" | "clips" | "corrections" | "bouche" | "ecran" | "pret";
+  etape: "texte" | "clips" | "corrections" | "bouche" | "ecran" | "musique" | "pret";
   debut: number;
   occupe?: number;
   reglages: Reglages;
@@ -35,6 +35,9 @@ export type Etat = {
   // Jeu montré sur l'écran, posé en dernier. sansEcran : la même vidéo avant lui, pour en changer sans rien recréer
   ecran?: Travail & (Ecran | (Partie & { apres?: Suite }));
   sansEcran?: string;
+  // Musique de fond, posée en tout dernier. sansMusique : la même vidéo avant elle
+  musique?: Travail;
+  sansMusique?: string;
   // Pour la barre d'avancement
   pct?: number | null;
   detail?: string;
@@ -63,11 +66,11 @@ const refait = (x: NonNullable<Etat["ecran"]>) => ({ ...x, job: undefined, ratee
 // Une vidéo finie dont seul l'écran change (null : elle revient sans jeu) ; image, gestes et bouche restent exactement les mêmes
 export function changerEcran(e: Etat, video: string, ecran: Ecran | null): Etat | string {
   if (!ecran && !e.sansEcran) return "Cette vidéo n'a pas de jeu à retirer.";
-  return { v: 0, etape: "ecran", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map((c) => ({ ...c, garde: true, ...(ecran ? {} : { echecs: undefined }) })), corrections: [], bouche: { ok: true }, sansEcran: e.sansEcran ?? video, ...(ecran ? { ecran } : {}) };
+  return { v: 0, etape: "ecran", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map((c) => ({ ...c, garde: true, ...(ecran ? {} : { echecs: undefined }) })), corrections: [], bouche: { ok: true }, sansEcran: e.sansEcran ?? e.sansMusique ?? video, ...(ecran ? { ecran } : {}) };
 }
 
-// « Réessayer » : si seul le jeu manquait, la bouche n'est pas refaite
-export const reessayer = (e: Etat): Etat => (e.etape === "ecran" && e.sansEcran ? { ...e, v: 0, occupe: undefined, debut: Date.now(), ...(e.ecran ? { ecran: refait(e.ecran) } : {}) } : reprendre(e));
+// « Réessayer » : si seul le jeu ou la musique manquait, la bouche n'est pas refaite
+export const reessayer = (e: Etat): Etat => (e.etape === "musique" && e.sansMusique ? { ...e, v: 0, occupe: undefined, debut: Date.now(), musique: undefined } : e.etape === "ecran" && e.sansEcran ? { ...e, v: 0, occupe: undefined, debut: Date.now(), ...(e.ecran ? { ecran: refait(e.ecran) } : {}) } : reprendre(e));
 
 // Une séquence à refaire : elle repart de la même image et arrive sur la même, pour que la suivante s'enchaîne sans saut
 export function refaireSequence(e: Etat, k: number, demande: string, seed: number): Etat | string {
@@ -76,7 +79,7 @@ export function refaireSequence(e: Etat, k: number, demande: string, seed: numbe
   const s = reprendre(e);
   s.clips[k] = {
     debut: c.debut, duree: c.duree, depart: c.depart, seed,
-    fin: c.fin ?? (k < e.clips.length - 1 ? c.image : undefined),
+    fin: c.fin ?? (k < e.clips.length - 1 && !e.clips[k + 1].depart ? c.image : undefined),
     ...(demande ? { demande } : { texte: c.texte }),
   };
   return s;
@@ -260,9 +263,14 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     if (s.etape === "texte") {
       const sansTexte = s.clips.filter((c) => !c.ok && !c.texte);
       if (sansTexte.length && !sansTexte.some((c) => c.demande)) {
+        // Scènes différentes : chacune est écrite d'après sa propre photo
+        const debuts = s.clips.flatMap((c, k) => (k === 0 || c.depart ? [k] : []));
+        const i = g.scenes ? debuts.findLastIndex((k) => k <= s.clips.indexOf(sansTexte[0])) : -1;
+        const groupe = i < 0 ? s.clips : s.clips.slice(debuts[i], debuts[i + 1]);
         // Première fois : toutes les séquences ensemble, pour que chaque geste ne soit fait qu'une fois
-        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips), avantDe(0), s.clips.length, () => textesDeSecours(g, s.clips));
-        r?.forEach((t, k) => (s.clips[k].texte ??= sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, t)));
+        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, i < 0 ? demandeTextes(g, groupe) : demandeScene(g, groupe, i, debuts.length), avantDe(i < 0 ? 0 : debuts[i]), groupe.length, () =>
+          i < 0 ? textesDeSecours(g, groupe) : textesDeSecours({ ...g, prompt: partsDeLaDemande(g.prompt, debuts.length)?.[i] ?? partagerPhrases(g.prompt, debuts.length)[i] }, groupe));
+        r?.forEach((t, k) => (groupe[k].texte ??= sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, t)));
       } else if (sansTexte.length) {
         const c = sansTexte.find((x) => x.demande)!;
         const seul = { ...g, prompt: c.demande!, actions: [] };
@@ -381,6 +389,21 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         if (fini) s.etape = "pret";
       }
     }
+    // Une vidéo importée sans voix garde son propre son
+    if (s.etape === "pret" && sonAPoser(g) && !s.musique?.ok) s.etape = "musique";
+    if (s.etape === "musique") {
+      if (!s.sansMusique) {
+        const copie = `${base}-sans-musique.mp4`;
+        const { error } = await supabase.storage.from(BUCKET).copy(p.video, copie);
+        if (error && !/exist|duplicate/i.test(error.message)) throw new Error("La vidéo n'a pas pu être préparée pour la musique.");
+        s.sansMusique = copie;
+      }
+      const fini = await faire((s.musique ??= {}), SERVEURS_LOCAUX.video, async () => ({
+        mode: "musique", video_url: await lien(s.sansMusique!), ...(g.musique ? { musique_url: await lien(g.musique) } : {}), ...(g.source && !g.voix ? { son_url: await lien(g.source) } : {}), voix: Boolean(g.voix), volume: g.volumeMusique,
+        video_path: p.video, upload_url: await depot(p.video), sans_finition: true,
+      }));
+      if (fini) s.etape = "pret";
+    }
     return (await ecrire(s)) && s.etape === "pret" ? "pret" : "attendre";
   } catch (x) {
     const erreur = x instanceof Error ? x.message : String(x);
@@ -398,17 +421,19 @@ export function avancementAnimation(controle: unknown): { pct: number | null; et
   if (e?.reglages.suite && !e.precedent) return { pct: null, etape: "animation-attend", enFile: false };
   if (!e || e.etape === "texte") return { pct: null, etape: "animation-texte", enFile: false };
   const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
-  const seul = Boolean(e.bouche.ok && e.etape === "ecran" && !clips.length); // seul l'écran change
-  const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0);
-  const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3 + (e.etape === "ecran" && !seul ? 1 : 0);
+  const seul = Boolean(e.bouche.ok && (e.etape === "ecran" || (e.etape === "musique" && e.ecran)) && !clips.length); // seul l'écran change
+  const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0) + (sonAPoser(e.reglages) ? 1 : 0);
+  const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3 + (e.etape === "ecran" && !seul ? 1 : 0) + (e.etape === "musique" ? (seul ? 0 : 1) + (e.ecran ? 1 : 0) : 0);
   const dedans = e.detail === "calcul" || e.detail === "bouche" ? (e.pct ?? 0) / 100 : 0;
   const part = e.etape === "clips" ? 4 : e.etape === "corrections" ? 3 : 1;
   return {
     pct: Math.min(99, Math.round((100 * (faits + dedans * part)) / total)),
-    etape: e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : e.etape === "ecran" ? "animation-ecran" : "animation-bouche",
+    etape: e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : e.etape === "ecran" ? "animation-ecran" : e.etape === "musique" ? "animation-musique" : "animation-bouche",
     enFile: Boolean(e.enFile),
   };
 }
+
+const sonAPoser = (g: Reglages) => Boolean(g.musique || (g.source && !g.voix));
 
 // « Annuler » : le calcul en cours s'arrête aussi
 export async function arreterAnimation(controle: unknown) {
@@ -419,6 +444,7 @@ export async function arreterAnimation(controle: unknown) {
     ...e.corrections.map((c) => [c, SERVEURS_LOCAUX.vace] as const),
     [e.bouche, SERVEURS_LOCAUX.latentsync] as const,
     ...(e.ecran ? [[e.ecran, SERVEURS_LOCAUX.video] as const] : []),
+    ...(e.musique ? [[e.musique, SERVEURS_LOCAUX.video] as const] : []),
   ];
   await Promise.all(enCours.flatMap(([t, serveur]) => (t.job && !t.ok ? [annulerJob("photo", t.job, serveur)] : [])));
 }

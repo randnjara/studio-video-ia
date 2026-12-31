@@ -1,10 +1,10 @@
 "use client";
 
-import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader2, Lock, type LucideIcon, Mic, Monitor, PencilLine, Proportions, Settings, Sparkles, Timer, X } from "lucide-react";
+import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader2, Lock, type LucideIcon, Mic, Monitor, Music, PencilLine, Proportions, Settings, Sparkles, Timer, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Reglage } from "@/components/reglage";
-import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, lireReglages } from "@/lib/animation-types";
+import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, dureeSansVoix, lireReglages } from "@/lib/animation-types";
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 import { envoyerPhoto } from "@/lib/envoi-photo";
@@ -31,13 +31,19 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [gestes, setGestes] = useState<File | null>(null);
   const [source, setSource] = useState<File | null>(null);
   const [voix, setVoix] = useState<File | null>(null);
+  const [musique, setMusique] = useState<File | null>(null);
+  const [volumeMusique, setVolumeMusique] = useState("normal");
   const [dureeVoix, setDureeVoix] = useState<number | null>(null);
   // Longue voix découpée : « voix » est alors le morceau choisi dans « voixEntiere »
   const [voixEntiere, setVoixEntiere] = useState<File | null>(null);
   const [morceau, setMorceau] = useState<Morceau | null>(null);
   const [morceauxFaits, setMorceauxFaits] = useState<Morceau[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [cles, setCles] = useState<Cle[]>([]);
+  const [clesPosees, setCles] = useState<Cle[]>([]);
+  // Images clés = scènes différentes : chacune a sa durée, et l'image finale est la dernière scène
+  const [scenesVoulues, setScenes] = useState(true);
+  const [dDepart, setDDepart] = useState("2.5");
+  const [dFinale, setDFinale] = useState("1");
   const mouvements = useMouvements();
   const { actions } = mouvements;
   const [temps, setTemps] = useState(0);
@@ -95,15 +101,31 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
 
   const animer = mode === "animer";
   const surVoix = commeVoix && Boolean(voix);
-  const secondes = surVoix ? dureeVoix : Number(duree.replace(",", "."));
+  const scenes = animer && scenesVoulues && clesPosees.length > 0;
+  // La personne choisit la durée de chaque scène ; leurs moments en découlent
+  const plans: Cle[] = scenes && fin ? [...clesPosees, { id: "fin", image: fin, t: "", d: dFinale }] : clesPosees;
+  const durees = [dDepart, ...plans.map((c) => c.d ?? "")].map(nombre);
+  const debutScene = (n: number) => Math.round(durees.slice(0, n).reduce((a, d) => a + d, 0) * 100) / 100;
+  const cles: Cle[] = scenes ? plans.map((c, i) => ({ ...c, t: String(debutScene(i + 1)) })) : plans;
+  const scenesMalDites = scenes && durees.some((d) => !(d >= 1));
+  const finale = scenes ? null : fin;
   const ecrites = actions.filter((a) => a.texte.trim()).map((a) => ({ debut: nombre(a.debut), fin: nombre(a.fin), texte: a.texte }));
+  const voulue = Number(duree.replace(",", "."));
+  const secondes = surVoix ? dureeVoix : scenes ? debutScene(durees.length) || 0 : animer && voulue ? dureeSansVoix(voulue, cles.map((c) => nombre(c.t)), ecrites, Boolean(fin)) : voulue;
   // Mêmes règles que le serveur, avec des chemins provisoires : ce qui ne va pas est dit avant l'envoi
   const essai = animer
-    ? lireReglages({ photo: "x/photos/0", fin: fin ? "x/photos/fin" : undefined, cles: cles.map((c, i) => ({ photo: c.image ? `x/photos/${i}` : undefined, t: nombre(c.t) })), actions: ecrites, prompt, duree: secondes }, "x")
+    ? lireReglages({ photo: "x/photos/0", scenes, fin: finale ? "x/photos/fin" : undefined, cles: cles.map((c, i) => ({ photo: c.image ? `x/photos/${i}` : undefined, t: nombre(c.t) })), actions: ecrites, prompt, duree: secondes }, "x")
     : null;
-  const manque = typeof essai === "string" ? essai : null;
+  const manque = scenesMalDites ? "Écrivez la durée de chaque scène : 1 seconde au moins." : typeof essai === "string" ? essai : null;
   const sequences = essai && typeof essai !== "string" ? decouper(essai) : [];
-  const pret = !etape && !manque && (animer ? Boolean(photo || suite) : Boolean(source && voix)) && Boolean(secondes && secondes >= 1);
+  const pret = !etape && !manque && (animer ? Boolean(photo || suite) : Boolean(source)) && Boolean(secondes && secondes >= 1);
+
+  // Le bouton ne reste jamais bloqué sans dire pourquoi
+  const raison =
+    animer && !photo && !suite ? "Ajoutez l'image de départ."
+    : !animer && !source ? "Ajoutez la vidéo."
+    : surVoix && !dureeVoix ? "Lecture de la voix…"
+    : (manque ?? (secondes && secondes >= 1 ? null : "Écrivez la durée de la vidéo : 1 seconde au moins."));
 
   function choisirPhoto(f: File | null) {
     setPhoto(f);
@@ -154,17 +176,19 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
       const fichiers = animer
         ? {
             ...(suite ? { suite: suite.id } : { photo: await poser(photo!) }),
-            fin: fin ? await poser(fin) : undefined,
+            fin: finale ? await poser(finale) : undefined,
+            scenes,
             gestes: gestes ? await video(gestes, "Envoi de la vidéo de gestes") : undefined,
           }
         : { source: await video(source!, "Envoi de la vidéo") };
       const imagesCles: { photo: string; t: number }[] = [];
       if (animer) for (const c of cles) imagesCles.push({ photo: await poser(c.image!), t: nombre(c.t) });
       const cheminVoix = voix ? await envoyerVoix(projet.id, voix) : undefined;
+      const cheminMusique = musique ? await envoyerVoix(projet.id, musique) : undefined;
       setEtape("Lancement…");
       const r = await avecReprise(() =>
         lancerAnimation(projet.id, {
-          ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
+          ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, musique: cheminMusique, volumeMusique, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
           seed, mouvement, fond, etapes, guidage, etapesBouche, guidageBouche,
         }),
       );
@@ -185,7 +209,20 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
     if (m && Number.isFinite(m.duration)) m.currentTime = Math.min(t, m.duration);
     setTemps(t);
   };
-  const voixDepot = <Depot genre="audio" titre={animer ? "Voix (facultatif)" : "Voix"} aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} inactif={verrouVoix} />;
+  const voixDepot = <Depot genre="audio" titre="Voix de la personne (facultatif)" aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} inactif={verrouVoix} />;
+
+  const musiqueDepot = (
+    <Reglage Icone={Music}>
+      <Depot genre="audio" titre="Musique de fond (facultatif)" aide="MP3, WAV ou M4A" fichier={musique} choisir={setMusique} />
+      {musique ? (
+        <div className="mt-1.5">
+          <Choix titre="Volume de la musique" valeur={volumeMusique} changer={setVolumeMusique} options={[["doux", "Douce"], ["normal", "Normale"], ["fort", "Forte"]]} />
+        </div>
+      ) : (
+        <p className="text-xs text-sourdine">Personne ne la chante : elle passe derrière, et plus bas pendant la voix.</p>
+      )}
+    </Reglage>
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -228,15 +265,16 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
                 )}
               </Reglage>
               <Reglage Icone={Images}>
-                <Depot genre="image" titre="Image finale (facultatif)" aide="La vidéo se termine sur cette image" fichier={fin} choisir={setFin} />
+                <Depot genre="image" titre="Image finale (facultatif)" aide={scenes ? "Dernière scène" : "La vidéo se termine sur cette image"} fichier={fin} choisir={setFin} />
               </Reglage>
               <Reglage Icone={FileVideo}>
                 <Depot genre="video" titre="Vidéo de gestes (facultatif)" aide="Ses mouvements sont recopiés" fichier={gestes} choisir={setGestes} />
               </Reglage>
               <Reglage Icone={Layers}>
-                <ImagesCles cles={cles} changer={setCles} duree={longueur} />
+                <ImagesCles cles={clesPosees} changer={setCles} duree={longueur} scenes={scenesVoulues} changerScenes={setScenes} depart={dDepart} changerDepart={setDDepart} finale={fin ? dFinale : null} changerFinale={setDFinale} />
               </Reglage>
               <Reglage Icone={Mic}>{voixDepot}</Reglage>
+              {musiqueDepot}
               <Reglage Icone={PencilLine}>
                 <label className="block">
                   <span className="text-[15px] leading-tight font-semibold">Mouvements (Prompt)</span>
@@ -273,6 +311,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
                 />
               </Reglage>
               <Reglage Icone={Mic}>{voixDepot}</Reglage>
+              {musiqueDepot}
             </>
           )}
         </section>
@@ -309,7 +348,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
           <Reglage Icone={Timer}>
             <span className="text-[15px] leading-tight font-semibold">Durée (secondes)</span>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <input className="champ w-24! py-1!" inputMode="decimal" aria-label="Durée en secondes" disabled={surVoix} value={surVoix ? (dureeVoix?.toFixed(1) ?? "…") : duree} onChange={(e) => setDuree(e.target.value)} />
+              <input className="champ w-24! py-1!" inputMode="decimal" aria-label="Durée en secondes" disabled={surVoix || scenes} value={surVoix ? (dureeVoix?.toFixed(1) ?? "…") : scenes ? (secondes ?? 0).toFixed(1) : duree} onChange={(e) => setDuree(e.target.value)} />
               <label className="flex items-center gap-2 text-[13px]">
                 <input type="checkbox" className="size-4" checked={commeVoix} onChange={(e) => setCommeVoix(e.target.checked)} /> Même durée que la voix
               </label>
@@ -347,7 +386,9 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
           ) : null}
 
           <div className="mt-auto flex flex-col gap-2 pt-2">
-            {(photo || suite) && manque ? <p className="text-xs text-sourdine">{manque}</p> : sequences.length > 1 ? <p className="text-xs text-sourdine">{sequences.length} séquences qui s&apos;enchaînent.</p> : null}
+            {raison ? <p role="status" className="rounded-lg border border-accent/60 bg-surface-2/60 px-3 py-2 text-sm font-semibold">{raison}</p> : sequences.length > 1 ? <p className="text-xs text-sourdine">{scenes ? `${cles.length + 1} scènes, ${(secondes ?? 0).toFixed(1)} s de vidéo.` : `${sequences.length} séquences qui s'enchaînent.`}</p> : null}
+            {!raison && !surVoix && !scenes && secondes && secondes > voulue ? <p className="text-xs text-sourdine">La vidéo durera {secondes.toFixed(1)} s, pour aller jusqu&apos;à la dernière image clé ou au dernier mouvement.</p> : null}
+            {!raison && !voix ? <p className="text-xs text-sourdine">{animer ? "Sans voix : personne ne parle." : "Sans voix : la vidéo garde son propre son."}</p> : null}
             {erreur ? <p className="message-erreur">{erreur}</p> : null}
             <button type="button" className="bouton-creer w-full" disabled={!pret} onClick={creer}>
               {etape ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Sparkles className="size-6" aria-hidden />}

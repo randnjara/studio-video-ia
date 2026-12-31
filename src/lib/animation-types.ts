@@ -9,6 +9,8 @@ export const FORMATS = ["9:16", "16:9", "1:1"] as const;
 // « auto » : la cadence de la vidéo importée, ou 30 pour une image animée. Mêmes valeurs dans worker-latentsync/handler.py
 export const CADENCES = ["auto", 8, 12, 15, 16, 20, 23.976, 24, 25, 29.97, 30, 32, 48, 50, 60, 90, 120] as const;
 
+export const VOLUMES_MUSIQUE = ["doux", "normal", "fort"] as const; // worker/musique.py
+
 export type Reglages = {
   // Image de départ (et de fin), ou vidéo déjà faite dont seule la bouche est refaite
   photo?: string;
@@ -17,9 +19,12 @@ export type Reglages = {
   gestes?: string; // vidéo dont les mouvements sont recopiés
   // Images clés : la vidéo passe par chacune au moment choisi. Timeline : ce que la personne fait, et quand
   cles: { photo: string; t: number }[];
+  scenes?: boolean; // chaque image clé commence une autre scène (autre personne, autre lieu) : coupe nette, rien ne se transforme
   actions: { debut: number; fin: number; texte: string }[];
   source?: string;
   voix?: string;
+  musique?: string; // musique de fond, posée après la bouche : la personne ne la chante pas
+  volumeMusique?: (typeof VOLUMES_MUSIQUE)[number];
   synchro: boolean;
   prompt: string;
   negatif: string;
@@ -42,15 +47,21 @@ const borne = (v: unknown, min: number, max: number) => {
 };
 const entier = (n: number | undefined) => (n === undefined ? undefined : Math.round(n));
 
+// Sans voix, la vidéo dure ce qui est écrit, ou plus si une image clé ou un mouvement est placé après
+export function dureeSansVoix(duree: number, cles: number[], actions: { debut: number; fin: number }[], imageFinale: boolean): number {
+  const besoins = [...cles.map((t) => t + (imageFinale ? ECART_CLES_S : 0)), ...actions.filter((a) => a.debut >= duree).map((a) => a.fin)].filter(Number.isFinite);
+  return Math.max(duree, ...besoins);
+}
+
 // Réglages reçus du navigateur, remis dans les limites des moteurs. Une phrase si quelque chose manque.
 export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projetId: string): Reglages | string {
   const fichier = (v: unknown, dossier: string) => (typeof v === "string" && v.startsWith(`${projetId}/${dossier}/`) && !v.includes("..") ? v : undefined);
   const photo = fichier(p.photo, "photos");
   const source = fichier(p.source, "mouvements");
   const voix = fichier(p.voix, "voix");
+  const musique = fichier(p.musique, "voix");
   const prompt = String(p.prompt ?? "").trim().slice(0, 40_000);
   if (!photo && !source) return "Ajoutez l'image de la personne, ou une vidéo déjà faite.";
-  if (source && !voix) return "Ajoutez la voix à poser sur la vidéo.";
   const duree = borne(p.duree, 1, 3600);
   if (!duree) return "Choisissez la durée de la vidéo.";
   const liste = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []).slice(0, 500);
@@ -70,8 +81,10 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
   return {
     ...(source ? { source } : { photo, fin, gestes: fichier(p.gestes, "mouvements") }),
     cles: source ? [] : (cles as Reglages["cles"]).sort((a, b) => a.t - b.t),
+    ...(p.scenes === true && !source && cles.length ? { scenes: true } : {}),
     actions: source ? [] : (actions as Reglages["actions"]).sort((a, b) => a.debut - b.debut),
     voix,
+    ...(musique ? { musique, volumeMusique: parmi(VOLUMES_MUSIQUE, p.volumeMusique, "normal") } : {}),
     synchro: Boolean(voix) && p.synchro !== false,
     prompt,
     negatif: String(p.negatif ?? "").trim().slice(0, 3000),
@@ -152,7 +165,7 @@ const auPas = (t: number) => Math.round(t / PAS) * PAS;
 
 export type Sequence = { debut: number; duree: number; depart?: string; fin?: string };
 
-export function decouper(g: Pick<Reglages, "duree" | "photo" | "fin" | "cles" | "actions" | "suite">): Sequence[] {
+export function decouper(g: Pick<Reglages, "duree" | "photo" | "fin" | "cles" | "actions" | "suite" | "scenes">): Sequence[] {
   const total = Math.max(1, Math.ceil(g.duree / PAS - 1e-6) * PAS);
   const images = new Map<number, string>([[0, g.photo!]]);
   for (const c of g.cles) images.set(Math.min(total, auPas(c.t)), c.photo);
@@ -169,7 +182,7 @@ export function decouper(g: Pick<Reglages, "duree" | "photo" | "fin" | "cles" | 
     const n = Math.max(1, Math.ceil((b - a) / CLIP_MAX_S - 1e-6));
     const bords = Array.from({ length: n + 1 }, (_, k) => (k === n ? b : a + auPas(((b - a) * k) / n)));
     for (let k = 0; k < n; k++)
-      sequences.push({ debut: bords[k], duree: bords[k + 1] - bords[k], ...(k === 0 && images.has(a) ? { depart: images.get(a) } : {}), ...(k === n - 1 && images.has(b) ? { fin: images.get(b) } : {}) });
+      sequences.push({ debut: bords[k], duree: bords[k + 1] - bords[k], ...(k === 0 && images.has(a) ? { depart: images.get(a) } : {}), ...(k === n - 1 && images.has(b) && (!g.scenes || (b === total && g.fin)) ? { fin: images.get(b) } : {}) });
   }
   // Suite d'une autre vidéo : le départ est la fin de celle-ci, pas la photo
   if (g.suite) sequences[0].depart = undefined;
@@ -189,6 +202,29 @@ export function demandeTextes(g: Reglages, sequences: Sequence[]) {
   });
   const suite = g.suite && sequences[0]?.debut === 0 ? "The start picture is the last picture of the previous video: the movement goes on from this exact pose, and what is already in hand stays in hand unless the request says otherwise.\n" : "";
   return `${suite}${g.fond === "fixe" ? "Camera: strictly fixed.\n" : ""}Number of clips: ${sequences.length}.\n${lignes.join("\n")}\nRequest: ${g.prompt || "(only the movements above)"}`;
+}
+
+// Scènes différentes : la part de la demande qui revient à chacune, quand elle est écrite en autant de parts (« Plan 01 », paragraphes, lignes)
+export function partsDeLaDemande(prompt: string, n: number): string[] | null {
+  const propres = (l: string[]) => l.map((x) => x.trim()).filter(Boolean);
+  const titre = /^[ \t#*]*(?:plan|sc[èe]ne|scene|shot|image|sary|faha)[ \t]*[-–—:n°]*[ \t]*\d+/gim;
+  const titres = [...prompt.matchAll(titre)].map((m) => m.index);
+  if (titres.length > 1) {
+    const parts = titres.map((d, i) => prompt.slice(d, titres[i + 1]).trim());
+    return parts.length === n ? parts : null;
+  }
+  for (const separe of [/\n[ \t]*\n+/, /\n+/]) {
+    const parts = propres(prompt.split(separe));
+    if (parts.length === n) return parts;
+  }
+  return null;
+}
+// Beaucoup de demandes sont un texte de voix off : un slogan ne se joue pas, la personne continue ce que montre sa photo
+const ANNONCE = "A slogan, a price, an address or an opening time is an announcement, not an action. When nothing in the request tells what this person does, write a lively natural action that goes on with what the picture shows them doing (for example someone who holds a phone taps the screen, follows the game with the eyes, then smiles with joy), without any new object or person.";
+export function demandeScene(g: Reglages, sequences: Sequence[], k: number, n: number): string {
+  const part = partsDeLaDemande(g.prompt, n)?.[k];
+  if (part) return `${ANNONCE}\n${demandeTextes({ ...g, prompt: part }, sequences)}`;
+  return `This film shows ${n} different scenes one after the other, each with its own picture, its own person and its own place. You write only scene ${k + 1}, whose first image is the given picture. In the request, use only the part that fits the person, the place and the objects seen in this picture; when several parts could fit, the one whose rank is closest to scene ${k + 1} of ${n}. Leave out everything about the other scenes. ${ANNONCE}\n${demandeTextes(g, sequences)}`;
 }
 
 // Main non précisée dans la demande : l'IA texte en choisit une au hasard, et du mauvais côté Wan dessine deux bras à la fois.
