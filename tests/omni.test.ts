@@ -36,6 +36,10 @@ assert.deepEqual([s1.lieu, s1.gens.map((x) => x.id)], ["4", ["1"]]);
 const c = O.lireScenes(rep([scene({ place: "N1", action: "@1 walks on @N1 near @77." })], [{ id: "N1", role: "decor", name: "beach", look: "white sand" }]), [...refs, { id: "N1", role: "decor", creee: true, qui: "the street" }], 1)!;
 assert.deepEqual([c.creees[0].id, c.scenes[0].lieu, c.scenes[0].action], ["N2", "N2", "@1 walks on @N2 near it."]);
 
+// Un meuble déjà visible sur la photo du lieu n'est pas créé une deuxième fois ; une personne qui agit est toujours dans la scène
+const tab = O.lireScenes(rep([scene({ action: "@2 walks out of the frame. @1 sits on N1 and smiles." })], [{ id: "N1", role: "accessoire", name: "the old table", look: "wood" }]), refs, 1)!;
+assert.deepEqual([tab.creees.length, tab.scenes[0].action, tab.scenes[0].gens.map((x) => x.id)], [0, "@2 walks out of the frame. @1 sits on the old table and smiles.", ["1", "2"]]);
+
 // Mémoire : l'objet déplacé reste à sa nouvelle place, même si l'IA l'oublie ou le remet à l'ancienne
 const S = (p: Partial<O.SceneOmni>): O.SceneOmni => ({ lieu: "4", gens: [{ id: "1", pose: "stands" }], objets: [], cadre: "wide shot", action: "@1 smiles.", camera: "fixed", ...p });
 const [table, sol] = ["on the wooden table", "on the floor in front of the table"];

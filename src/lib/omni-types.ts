@@ -140,19 +140,27 @@ export function lireScenes(texte: string | null | undefined, connues: RefOmni[],
   if (!j || brutes.length !== n) return null;
   // Les créations reçoivent des numéros libres : une scène refaite plus tard ne remplace jamais une ancienne création
   const noms = new Map(connues.map((r) => [r.id, r.id]));
+  const dejaLa = new Map<string, string>(); // objet que la photo du lieu montre déjà : dit avec des mots, sinon il serait en double
+  const lieux = connues.filter((x) => x.role === "decor").map((x) => (x.look ?? "").toLowerCase()).join(" ");
   let libre = connues.filter((r) => r.creee).length;
   const creees = liste(j.new).flatMap((x): RefOmni[] => {
     const [id, role, qui, look] = [cleRef(x.id), lireRole(x.role), net(x.name, 120), net(x.look)];
     if (!id || !look || !qui || !role || !["decor", "personnage", "produit", "accessoire"].includes(role)) return [];
     // Une création déjà faite, répétée par l'IA : la même image sert encore
     if (connues.some((r) => r.id === id && (!r.creee || (r.role === role && r.qui === avecArticle(qui.replace(/[.]$/, "")))))) return [];
+    const mot = qui.toLowerCase().replace(/[.,]/g, "").split(/ (?:with|of|in|on|from|made) /)[0].split(" ").at(-1)!;
+    if ((role === "produit" || role === "accessoire") && new RegExp(`\\b${mot.replace(/[^a-z-]/g, "")}\\b`).test(lieux)) {
+      noms.delete(id);
+      dejaLa.set(id, avecArticle(qui.replace(/[.]$/, "")));
+      return [];
+    }
     noms.set(id, `N${++libre}`);
     return [{ id: `N${libre}`, role, qui: avecArticle(qui.replace(/[.]$/, "")), habits: net(x.clothes, 160).replace(/[.]$/, ""), look, gens: role === "personnage" ? 1 : 0, creee: true }];
   });
   const refs = new Map([...connues, ...creees].map((r) => [r.id, r]));
   const ref = (v: unknown) => refs.get(noms.get(cleRef(v)) ?? "");
   // Les numéros écrits dans les textes suivent le même changement ; un numéro inconnu perd son « @ »
-  const dit = (v: unknown, max?: number) => net(v, max).replace(/@(?:image\s*)?(N?\d+)/gi, (_, id: string) => { const r = noms.get(id.toUpperCase()); return r ? `@${r}` : "it"; });
+  const dit = (v: unknown, max?: number) => net(v, max).replace(/@(?:image\s*)?(N?\d+)|\bN\d+\b/gi, (tout, id?: string) => { const cle = cleRef(id ?? tout); const r = noms.get(cle); return r ? `@${r}` : (dejaLa.get(cle) ?? "it"); });
   const lieuxConnus = [...refs.values()].filter((r) => r.role === "decor");
   const scenes = brutes.map((x): SceneOmni | null => {
     const place = ref(x.place);
@@ -164,6 +172,9 @@ export function lireScenes(texte: string | null | undefined, connues: RefOmni[],
       const tenue = ref(g.outfit);
       return estPersonne(r) ? [{ id: r!.id, ...(tenue?.role === "vetement" ? { tenue: tenue.id } : {}), pose: dit(g.pose, 300) || "is in the place" }] : [];
     });
+    // Quelqu'un agit sans être dans la liste (« @2 walks out ») : il est là au début de la scène
+    for (const [, id] of action.matchAll(/(?:^|[.;,]\s*|\band |\bthen |\bwhile )@(N?\d+)\s+(?!is not|has left)/g))
+      if (estPersonne(refs.get(id)) && !gens.some((g) => g.id === id)) gens.push({ id, pose: "stands in the place, whole body visible" });
     const objets = liste(x.objects).flatMap((o): ObjetScene[] => {
       const r = ref(o.id);
       const place = (v: unknown) => dit(v, 200).replace(/[.]$/, "").replace(/@(N?\d+)/g, (m, id: string) => (refs.get(id)?.role === "decor" ? "the place" : m));
