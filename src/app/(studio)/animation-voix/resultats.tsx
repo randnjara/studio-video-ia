@@ -201,7 +201,7 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
                   )}
                 </div>
               )}
-              {r.jeuLibre ? <p className="text-xs text-alerte">Échiquier vu, mais aucune partie n&apos;est jouée : {r.jeuLibre}. Le bouton « Jeu » permet de choisir les coups.</p> : null}
+              {r.jeuLibre ? <p className="text-xs text-alerte">{r.jeuLibre} Le bouton « Jeu » permet de choisir les coups.</p> : null}
               {r.fondLibre.length ? <p className="text-xs text-alerte">Arrière-plan fixe non posé, il reste comme Wan l&apos;a fait. {r.fondLibre.join(" ; ")}.</p> : null}
             </article>
           );

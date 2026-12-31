@@ -696,7 +696,7 @@ def instants(video, l, h, places, total, fps):
 def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None):
     """coins : [[x, y]] x 4 (haut gauche, haut droite, bas droite, bas gauche) de 0 à 1 dans la première image. jeu : la vidéo du vrai
     jeu ; sinon coups : [(de, vers, t)] de 0 à 1 et case : côté d'une case, en part de la largeur. partie : échiquier lu par echecs.py
-    (coins est le bord des 64 cases) ; ses coups sont choisis ici, au moment où le doigt touche l'écran."""
+    (coins est le bord des 64 cases) ou dominos lus par dominos.py ; ses coups sont choisis ici, au moment où le doigt touche l'écran."""
     l, h, fps = _taille_cadence(entree_video)
     q0 = np.float64(coins) * (l, h)
     if not cv2.isContourConvex(q0.astype(np.float32).reshape(-1, 1, 2)) or cv2.contourArea(q0.astype(np.float32)) < 0.002 * l * h:
@@ -722,7 +722,13 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     cote = lambda a, b: np.linalg.norm(q0[a] - q0[b])
     e = 1 if jeu else 2  # les pièces sont redressées en double : l'image du plateau ne perd rien
     cl, ch = (max(16, 2 * round((x + y) * e / 4)) for x, y in ((cote(0, 1), cote(3, 2)), (cote(0, 3), cote(1, 2))))
-    if partie:  # l'échiquier, à plat : des cases carrées, assez grandes pour bien découper les pièces
+    dominos = None
+    if partie and partie.get("jeu") == "dominos":
+        import dominos
+
+        cl, ch, _ = dominos.taille_toile(partie, q0)
+        quand = instants(entree_video, l, h, places, total, fps)
+    elif partie:  # l'échiquier, à plat : des cases carrées, assez grandes pour bien découper les pièces
         import echecs
 
         cl = ch = 8 * max(40, round(max(cl, ch) / 8))
@@ -742,10 +748,15 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     else:
         toile = cv2.warpPerspective(premiere, droit, (cl, ch), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         pt = lambda p: cv2.perspectiveTransform((np.float64(p) * (l, h)).reshape(1, 1, 2), droit.astype(np.float64)).ravel()
-        n = cl // 8 if partie else int(round(case * l * e))
-        if not 12 <= n <= min(cl, ch):
+        if dominos:
+            etapes, joues, position = dominos.partie(partie, toile, quand, partie.get("texte") or "", partie.get("blancs"), partie.get("avant") or ())
+            if not etapes:
+                raise ValueError("Aucun domino ne peut être posé.")
+            jeu_pieces = dominos.Jeu(partie, toile, etapes)
+        elif not 12 <= (n := cl // 8 if partie else int(round(case * l * e))) <= min(cl, ch):
             raise ValueError("La taille d'une case ne va pas avec l'écran choisi.")
-        jeu_pieces = Pieces(toile, [(pt(a), pt(b), t) for a, b, t in coups], n, max(1, round(n / 40)) if partie else e)
+        else:
+            jeu_pieces = Pieces(toile, [(pt(a), pt(b), t) for a, b, t in coups], n, max(1, round(n / 40)) if partie else e)
         # La personne de la première image n'est pas un bout du plateau
         opaque = 1 - cv2.warpPerspective(cache0, droit, (cl, ch))
         toiles = lambda: (jeu_pieces.image(i / fps) for i in range(total))

@@ -63,6 +63,14 @@ const suite = { depart: plateau, coups: [{ de: "h1", vers: "h8" }], plateau: "x"
 assert.deepEqual(partieDe({ clips: [{ echecs: vu }], precedent: { partie: suite } }).avant, suite.coups);
 assert.deepEqual(partieDe({ clips: [{ echecs: vu }], precedent: { partie: { ...suite, depart: "autre" } } }).avant, []);
 
+// Dominos : même chemin, avec la place de chaque domino
+const { lireEchiquier } = await import("@/lib/animation-types" as string);
+const pose = { jeu: "dominos", coins, plateau: "35 55/13", taille: [10, 9], tuiles: [[1, 1, 0, 3, 5, 1, 2, 0], [3, 1, 1, 5, 5, 1, 2, 0], [2, 7, 1, 1, 3, 1, 2, 1]] };
+assert.deepEqual(lireEchiquier(pose), { ...pose, retourne: false });
+assert.equal(lireEchiquier({ ...pose, tuiles: [[1, 2]] }), null);
+assert.deepEqual(lireEchiquier({ jeu: "dominos", raison: "x" }), { jeu: "dominos", raison: "x" });
+assert.deepEqual(partieDe({ clips: [{ echecs: lireEchiquier(pose) }], precedent: { partie: { depart: "35 55/13", coups: [{ de: "13", vers: "0m" }], plateau: "35 55/13", blancs: false } } }).avant, [{ de: "13", vers: "0m" }]);
+
 const remettre = () => Object.assign(ligne, { controle: { animation: { v: 0, etape: "bouche", debut: 0, reglages: { photo: "p1/photos/a.jpg", prompt: "e1 e2", duree: 5, resolution: "1080p", seed: 1 }, clips: [{ video: "p1/v.mp4", ok: true, echecs: vu }], corrections: [], bouche: { job: "b" } } } });
 const travaux: Record<string, unknown>[] = [];
 let sortie: object = { status: "COMPLETED", output: {} };
@@ -76,6 +84,11 @@ sortie = { status: "COMPLETED", output: { partie: { coups: [{ de: "h1", vers: "h
 assert.equal(await passer(), "pret");
 assert.deepEqual([travaux[0].mode, (travaux[0].partie as { plateau: string; texte: string }).plateau, (travaux[0].partie as { texte: string }).texte], ["ecran", plateau, "e1 e2"]);
 assert.deepEqual((ligne.controle.animation.ecran as { apres?: object }).apres, { depart: plateau, coups: [{ de: "h1", vers: "h8" }], plateau: "y".repeat(64), blancs: false });
+travaux.length = 0;
+remettre();
+(ligne.controle.animation.clips[0] as unknown as { echecs: object }).echecs = lireEchiquier(pose);
+assert.equal(await passer(), "pret");
+assert.deepEqual([(travaux[0].partie as { jeu: string }).jeu, (travaux[0].partie as { tuiles: object }).tuiles], ["dominos", pose.tuiles]);
 remettre();
 sortie = { status: "FAILED", error: "panne" };
 assert.equal(await passer(), "pret");

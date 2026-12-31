@@ -61,7 +61,7 @@ export async function ContenuAnimation() {
       }),
       jeu: e?.sansEcran ? { avant: lien.get(e.sansEcran) ?? null } : null,
       fondLibre: (e?.clips ?? []).flatMap((c, k) => (c.fond && !c.fond.fait ? [`${e!.clips.length > 1 ? `Séquence ${k + 1} : ` : ""}${c.fond.raison ?? "raison inconnue"}`] : [])),
-      jeuLibre: e?.clips[0]?.echecs && "raison" in e.clips[0].echecs ? e.clips[0].echecs.raison : null,
+      jeuLibre: e?.clips[0]?.echecs && "raison" in e.clips[0].echecs ? `${e.clips[0].echecs.jeu ? "Dominos vus" : "Échiquier vu"}, mais aucune partie n'est jouée : ${e.clips[0].echecs.raison}.` : null,
       erreur: t?.error ?? null,
     };
   });

@@ -95,15 +95,23 @@ export type Point = [number, number];
 export type Ecran = { genre: "video"; coins: Point[]; jeu: string; depart: number; remplir: boolean } | { genre: "pieces"; coins: Point[]; case: number; coups: { de: Point; vers: Point; t: number }[] };
 
 // Partie d'échecs jouée toute seule : l'échiquier lu par le serveur vidéo (worker/echecs.py) sur la première image, les coups déjà
-// joués dans la vidéo continuée, et à qui le tour.
-export type Echiquier = { coins: Point[]; plateau: string; retourne: boolean };
+// joués dans la vidéo continuée, et à qui le tour. Avec jeu « dominos » (worker/dominos.py) : plateau est la chaîne et la main,
+// tuiles la place de chaque domino, blancs dit si c'est à la personne de jouer.
+export type Echiquier = { coins: Point[]; plateau: string; retourne: boolean; jeu?: "dominos"; taille?: Point; tuiles?: number[][] };
 export type Coup = { de: string; vers: string };
 export type Partie = { genre: "echecs"; avant: Coup[]; depart?: string; blancs?: boolean } & Echiquier;
 
-export function lireEchiquier(p: unknown): Echiquier | { raison: string } | null {
+export function lireEchiquier(p: unknown): Echiquier | { raison: string; jeu?: "dominos" } | null {
   const o = (p ?? {}) as Record<string, unknown>;
-  if (typeof o.raison === "string") return { raison: o.raison.slice(0, 200) };
+  const dominos = o.jeu === "dominos";
+  if (typeof o.raison === "string") return { raison: o.raison.slice(0, 200), ...(dominos ? { jeu: "dominos" as const } : {}) };
   const coins = Array.isArray(o.coins) && o.coins.length === 4 && o.coins.every((c) => Array.isArray(c) && c.length === 2 && c.every((x) => typeof x === "number" && Number.isFinite(x)));
+  if (dominos) {
+    const nombres = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
+    const tuiles = Array.isArray(o.tuiles) && o.tuiles.length >= 2 && o.tuiles.length <= 60 && o.tuiles.every((t) => nombres(t, 8));
+    if (!coins || !tuiles || !nombres(o.taille, 2) || typeof o.plateau !== "string" || o.plateau.length > 200) return null;
+    return { jeu: "dominos", coins: o.coins as Point[], plateau: o.plateau, retourne: false, taille: o.taille as Point, tuiles: o.tuiles as number[][] };
+  }
   return coins && typeof o.plateau === "string" && /^[.?KQRBNPkqrbnp]{64}$/.test(o.plateau) ? { coins: o.coins as Point[], plateau: o.plateau, retourne: o.retourne === true } : null;
 }
 
