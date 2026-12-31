@@ -311,8 +311,8 @@ export function pasImage(s: SceneOmni, refs: Refs): Pas[] {
   });
 }
 
-// Un objet posé ailleurs : VACE regarde ses images jusqu'à la fin ; Wan seul a fait apparaître un objet en trop (essai du 31/12/2026)
-export const moteurDe = (s: SceneOmni, choix: MoteurOmni): Exclude<MoteurOmni, "auto"> => (choix !== "auto" ? choix : s.objets.some((o) => deplace(o) && !tenu(o.fin) && !parti(o.fin)) ? "vace" : "i2v");
+// Un objet pris ou posé ailleurs : VACE regarde ses images jusqu'à la fin ; Wan seul a fait apparaître un objet en trop, deux fois sur deux (essais du 31/12/2026)
+export const moteurDe = (s: SceneOmni, choix: MoteurOmni): Exclude<MoteurOmni, "auto"> => (choix !== "auto" ? choix : s.objets.some((o) => deplace(o) && !(tenu(o.debut) && tenu(o.fin))) ? "vace" : "i2v");
 export const refsVace = (s: SceneOmni, refs: Refs) => [
   ...s.gens.map((g) => cleFiche(g, refs) ?? `@${g.id}`), ...[...s.objets].sort((a, b) => Number(deplace(b)) - Number(deplace(a))).map((o) => `@${o.id}`),
 ].slice(0, 3);
@@ -324,7 +324,7 @@ export function promptVideo(s: SceneOmni, refs: Refs) {
   const camera = /fixed|static|still/i.test(s.camera) ? "The camera is fixed." : `Camera: ${point(s.camera)}`;
   return [
     point(nommer(s.action, refs, s.gens)),
-    ...bouge.map((o) => (parti(o.fin) ? "" : `At the end, ${nomRef(refs, o.id)} is ${nommer(o.fin, refs, s.gens)}.`)),
+    ...bouge.map((o) => (parti(o.fin) ? "" : `At the end, ${nomRef(refs, o.id)} is ${nommer(o.fin, refs, s.gens)}.${tenu(o.debut) ? "" : " The spot where it stood before is empty."}`)),
     "Same people, same faces, same clothes, same objects and same place throughout.", bouge.some((o) => parti(o.fin)) || s.foule || passage(s.action) ? "" : "Nobody and nothing appears or disappears.", camera, styleDe(refs) ? rendu(refs) : "",
   ].filter(Boolean).join(" ");
 }

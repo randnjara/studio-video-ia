@@ -74,6 +74,9 @@ assert.match(O.promptVideo(h, R), /the young woman in the yellow coat smiles/i);
 
 // Moteur : objet posé ailleurs = VACE, sauf choix de la personne
 assert.deepEqual([O.moteurDe(pose, "auto"), O.moteurDe(h, "auto"), O.moteurDe(pose, "i2v")], ["vace", "i2v", "i2v"]);
+const pris = { ...pose, objets: [{ id: "3", debut: table, fin: "in the hands of @1" }] };
+assert.equal(O.moteurDe(pris, "auto"), "vace");
+assert.match(O.promptVideo(pris, R), /spot where it stood before is empty/);
 assert.deepEqual(O.refsVace(pose, R), ["@1", "@2", "@3"]);
 assert.doesNotMatch(O.promptVideo({ ...h, action: "@1 walks out of the frame." }, R), /disappears/);
 assert.match(O.promptVideo(pose, R), /At the end, the woven basket is on the floor/);
