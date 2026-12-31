@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto } from "@/lib/envoi-photo";
-import { DUREE_MAX, DUREE_MIN, FORMATS_OMNI, MOTEURS_OMNI, PREFIXE_OMNI, ROLES, dureeValable, lireReglagesOmni, minutesOmni } from "@/lib/omni-types";
+import { DUREE_MAX, DUREE_MIN, FORMATS_OMNI, MOTEURS_OMNI, PREFIXE_OMNI, ROLES, dureeValable, lireMoteur, lireReglagesOmni, minutesOmni } from "@/lib/omni-types";
 import { avecReprise } from "@/lib/renvoi-site";
 import { Choix } from "../action-combat/champs";
 import { Depot } from "../animation-voix/depot";
@@ -100,7 +100,7 @@ export function FormulaireOmni() {
           {etape ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Sparkles className="size-5" aria-hidden />} {etape ?? "Créer la vidéo"}
         </button>
         <p className="-mt-2 text-center text-xs text-sourdine">
-          {manque ?? `Vidéo de ${total.toFixed(1).replace(".0", "")} s en ${durees.length} scène${durees.length > 1 ? "s" : ""}, 1080p et 30 images/s. Calcul sur le PC : environ ${heures(minutesOmni(durees.map((d) => dureeValable(d) ?? 0)))}.`}
+          {manque ?? `Vidéo de ${total.toFixed(1).replace(".0", "")} s en ${durees.length} scène${durees.length > 1 ? "s" : ""}, 1080p et 30 images/s. Calcul sur le PC : environ ${heures(minutesOmni(durees.map((d) => dureeValable(d) ?? 0), lireMoteur(moteur)))}.`}
         </p>
       </div>
     </div>

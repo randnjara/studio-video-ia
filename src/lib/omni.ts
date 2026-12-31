@@ -3,7 +3,7 @@ import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import {
   CONSIGNE_ANALYSE, CONSIGNE_CONTROLE, CONSIGNE_REALISATEUR, type MoteurOmni, NEGATIF_OMNI, type Pas, type RefOmni, type ReglagesOmni, type Role, type SceneOmni, cleFiche, clePlaque, continuite, demandeAnalyse,
-  demandeControle, demandeRealisateur, demandeUneScene, lireAnalyse, lireControle, lireScenes, moteurDe, parId, pasFiche, pasImage, pasPlaque, promptCreation, promptVideo, refsVace,
+  demandeControle, demandeRealisateur, demandeUneScene, lireAnalyse, lireControle, lireScenes, moteurDe, parId, pasFiche, pasImage, pasPlaque, promptCreation, promptVideo, refsVace, demandeSky, TAILLES_SKY,
 } from "@/lib/omni-types";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
@@ -33,7 +33,7 @@ const TEXTE_MAX_MS = 8 * 60_000;
 const EN_MEME_TEMPS = 2; // le suivant attend déjà dans la file du PC quand un calcul finit
 const IMAGE_ESSAIS = 2; // images de départ refaites au plus quand le contrôle voit un défaut
 const VIDEO_ESSAIS = 1;
-const SERVEUR = { i2v: SERVEURS_LOCAUX.video, vace: SERVEURS_LOCAUX.vace } as const;
+const SERVEUR = { i2v: SERVEURS_LOCAUX.video, vace: SERVEURS_LOCAUX.vace, sky: SERVEURS_LOCAUX.action } as const;
 
 export const etatOmni = (controle: unknown) => ((controle ?? {}) as { omni?: EtatOmni }).omni;
 export const nouvelEtatOmni = (reglages: ReglagesOmni): EtatOmni => ({
@@ -293,6 +293,7 @@ export async function avancerOmni(supabase: SupabaseClient, projectId: string, p
               prompt: promptVideo(x.plan!, R), negative_prompt: NEGATIF_OMNI, image_url: await lien(x.image.chemin!), format: g.format, resolution: moteur === "vace" ? "480p" : "720p", duration: x.duree,
               seed: ((x.seed ?? g.seed) + k + 7919 * (x.essai ?? 0)) % 2_147_483_647, video_path: video, upload_url: await depot(video), last_frame_path: fin, last_frame_upload_url: await depot(fin), sans_finition: true,
               ...(moteur === "vace" ? { mode: "vace", reference_urls: await Promise.all(refsVace(x.plan!, R).map((r) => lien(chemins(r)))) } : {}),
+              ...(moteur === "sky" ? { mode: "r2v", prompt: demandeSky(x.plan!, R).prompt, width: TAILLES_SKY[g.format][0], height: TAILLES_SKY[g.format][1], reference_urls: await Promise.all(demandeSky(x.plan!, R).refs.map((r) => lien(chemins(r)))) } : {}),
             }));
             if (fini) Object.assign(x, { video, fin });
           },
