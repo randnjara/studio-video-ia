@@ -25,8 +25,12 @@ export const estCombatStudio = (job: string | null | undefined): job is string =
 export const CLIP = "clip-musical";
 export const estClipMusical = (job: string | null | undefined): job is string => job === CLIP;
 
+// Menu « Omni Reference » : suivi dans takes.controle.omni (voir omni.ts)
+export const OMNI = "omni-reference";
+export const estOmni = (job: string | null | undefined): job is string => job === OMNI;
+
 // Un vrai numéro de travail serveur (ni vide, ni marque d'envoi, ni vidéo en plusieurs travaux)
-export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job) && !estAnimation(job) && !estCombatStudio(job) && !estClipMusical(job);
+export const estTravail = (job: string | null | undefined): job is string => Boolean(job) && !estEnvoi(job) && !estObjets(job) && !estAnimation(job) && !estCombatStudio(job) && !estClipMusical(job) && !estOmni(job);
 
 // Temps écoulé depuis la prise pour l'envoi ; « secours » pour l'ancienne marque sans heure
 export function depuisEnvoi(job: string, secours: number, maintenant = Date.now()) {
