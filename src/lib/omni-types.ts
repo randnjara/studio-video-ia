@@ -107,15 +107,15 @@ export const CONSIGNE_REALISATEUR = `You are the director of a film made by AI. 
 {"new": [{"id": "N1", "role": "decor", "name": "the beach", "clothes": "", "look": "..."}],
  "scenes": [{"place": "3", "people": [{"id": "1", "outfit": "", "pose": "..."}], "crowd": "", "objects": [{"id": "4", "start": "...", "end": "..."}], "framing": "...", "action": "...", "camera": "..."}]}
 Rules:
-- Exactly the requested number of scenes, in the order of the story. The whole script is shared between them; each scene has only the action that fits its length: about one clear action for 5 seconds.
+- Exactly the requested number of scenes, in the order of the story. The whole script is shared between them; a scene shorter than 8 seconds shows ONE single action done by ONE person, a scene of 8 seconds or more shows at most two. When the script has more, keep in the scene the action that matters most (first of all an object being moved), and let the rest happen BETWEEN two scenes: the next scene simply starts with the result (the person is already seated, the other one has already left).
 - Use the reference pictures whenever they fit. Write a picture inside a text as @1, @2, @N1 and never describe its face, clothes, colours or shape again.
 - "new": only what the story really needs and no picture shows: a place (role "decor"), a person ("personnage"), an object ("produit" or "accessoire"). One entry each, reused in every scene. "look" is a full precise description. People of a Malagasy story are written "Black Malagasy ... with medium brown skin and curly black hair" with their age and precise clothes. If no picture is a place, you MUST create one. Never create something that the picture of the place already contains (furniture, windows, shelves): name it with plain words.
 - "place": the id of ONE place. The same place keeps the same id in every scene.
 - "people": ONLY the people visible in this scene. Someone who left, or who is not in this moment of the story, is not listed. "pose": where the person is in the place, the posture and where they look at the FIRST instant of the scene, before the action, as a sentence that starts with a verb ("stands on the left of the table and looks at @2"). "outfit": the id of a garment picture they wear, "" otherwise; the same outfit in all scenes unless the script changes it.
 - "crowd": "" unless the script wants unnamed people in the background.
 - "objects": every referenced or new object present in this place, even when nobody touches it. "start" and "end": its exact position at the first and at the last instant, short, starting with a preposition ("on the middle of the table", "on the floor in front of the table", "in the right hand of @1"). An object that nobody holds is placed relative to the furniture and the walls, never relative to a person. When nobody moves it, both are identical. An object that was moved STAYS at its new position in all later scenes. "end" is "gone" only when it leaves the place for good.
-- "framing": size of the shot, camera height and side, light ("medium shot at eye level, morning light"). Vary it from scene to scene, but the people and the objects of the scene must be visible.
-- "action": what visibly happens, in order, with present-tense verbs, only movements a camera can see. Nobody speaks on screen. Do not add an action that the script does not want.
+- "framing": size of the shot, camera height and side, light ("medium shot at eye level, morning light"). Vary it from scene to scene, but the people and the objects of the scene must be visible, and so must the spot where an object is put down: use a wide shot that shows the floor when it goes to the floor.
+- "action": the one action of the scene in ONE sentence (two sentences from 8 seconds), with present-tense verbs, only movements a camera can see. Nobody speaks on screen. Do not add an action that the script does not want.
 - "camera": one simple movement ("slow push-in", "slow pan to the right") or "fixed". Use "fixed" when an object is moved.`;
 
 const ficheRef = (r: RefOmni) =>
@@ -133,8 +133,18 @@ export function demandeUneScene(idee: string, script: string, refs: RefOmni[], s
     s ? `Before this change it was at @${s.lieu} with ${s.gens.map((g) => `@${g.id}`).join(", ") || "nobody"}: ${s.action}\n` : ""}${avant.length ? `What happened before:\n${avant.join("\n")}` : ""}`;
 }
 
+// Essais du 31/12/2026, même image, même graine : trois actions en 5 secondes font apparaître des gens en double (VACE et Wan) ;
+// une seule action reste propre. Ce que l'IA écrit en trop est retiré, en gardant d'abord ce qui touche un objet déplacé.
+export const actionsMax = (duree: number) => (duree >= 8 ? 2 : 1);
+export function garderActions(action: string, duree: number, bouges: string[]) {
+  const phrases = action.split(/(?<=[.;!])\s+|,?\s+(?:and then|then)\s+(?=@)/).map((x) => x.trim()).filter(Boolean);
+  const touche = (x: string) => bouges.some((id) => new RegExp(`@${id}\\b`).test(x));
+  const gardees = new Set([...phrases].sort((a, b) => Number(touche(b)) - Number(touche(a))).slice(0, actionsMax(duree)));
+  return phrases.filter((x) => gardees.has(x)).map((x) => x.replace(/[;,]$/, ".")).join(" ");
+}
+
 // Réponse incomplète : null (elle est redemandée). « connues » : images données et déjà créées
-export function lireScenes(texte: string | null | undefined, connues: RefOmni[], n: number): { creees: RefOmni[]; scenes: SceneOmni[] } | null {
+export function lireScenes(texte: string | null | undefined, connues: RefOmni[], n: number, durees: number[] = []): { creees: RefOmni[]; scenes: SceneOmni[] } | null {
   const j = json(texte);
   const brutes = liste(j?.scenes);
   if (!j || brutes.length !== n) return null;
@@ -162,10 +172,11 @@ export function lireScenes(texte: string | null | undefined, connues: RefOmni[],
   // Les numéros écrits dans les textes suivent le même changement ; un numéro inconnu perd son « @ »
   const dit = (v: unknown, max?: number) => net(v, max).replace(/@(?:image\s*)?(N?\d+)|\bN\d+\b/gi, (tout, id?: string) => { const cle = cleRef(id ?? tout); const r = noms.get(cle); return r ? `@${r}` : (dejaLa.get(cle) ?? "it"); });
   const lieuxConnus = [...refs.values()].filter((r) => r.role === "decor");
-  const scenes = brutes.map((x): SceneOmni | null => {
+  const scenes = brutes.map((x, k): SceneOmni | null => {
     const place = ref(x.place);
     const lieu = place?.role === "decor" ? place : lieuxConnus.length === 1 ? lieuxConnus[0] : undefined;
-    const action = dit(x.action);
+    const bouges = liste(x.objects).flatMap((o) => (net(o.start) !== net(o.end) && ref(o.id) ? [ref(o.id)!.id] : []));
+    const action = garderActions(dit(x.action), durees[k] ?? 10, bouges);
     if (!lieu || !action) return null;
     const gens = liste(x.people).flatMap((g): GensScene[] => {
       const r = ref(g.id);
@@ -181,8 +192,11 @@ export function lireScenes(texte: string | null | undefined, connues: RefOmni[],
       const debut = place(o.start);
       return estObjet(r) && debut ? [{ id: r!.id, debut, fin: place(o.end) || debut }] : [];
     });
+    // Un objet posé par terre : le sol doit être dans l'image, sinon l'objet reste sur la table
+    const parTerre = objets.some((o) => deplace(o) && /\b(floor|ground|sand|grass)\b/i.test(o.fin));
+    const cadre = dit(x.framing, 300) || "medium shot at eye level";
     const unique = <T extends { id: string }>(l: T[]) => l.filter((a, i) => l.findIndex((b) => b.id === a.id) === i);
-    return { lieu: lieu.id, gens: unique(gens), foule: dit(x.crowd, 200) || undefined, objets: unique(objets), cadre: dit(x.framing, 300) || "medium shot at eye level", action, camera: dit(x.camera, 160) || "fixed" };
+    return { lieu: lieu.id, gens: unique(gens), foule: dit(x.crowd, 200) || undefined, objets: unique(objets), cadre: parTerre && !/wide/i.test(cadre) ? "wide shot at eye level, whole bodies and the floor visible" : cadre, action, camera: dit(x.camera, 160) || "fixed" };
   });
   return scenes.every((s) => s) ? { creees, scenes: scenes as SceneOmni[] } : null;
 }

@@ -139,7 +139,7 @@ function Scenes({ durees, changer, total }: { durees: string[]; changer: (d: str
           <Plus className="size-4" aria-hidden /> Scène
         </button>
       </div>
-      <span className="text-xs text-sourdine">Vous choisissez les secondes de chaque scène, de {DUREE_MIN} à {DUREE_MAX}. Le réalisateur IA y répartit l&apos;histoire.</span>
+      <span className="text-xs text-sourdine">Vous choisissez les secondes de chaque scène, de {DUREE_MIN} à {DUREE_MAX}. Le réalisateur IA y répartit l&apos;histoire : une seule action par scène, deux à partir de 8 secondes. Pour en montrer plus, ajoutez des scènes.</span>
     </div>
   );
 }
