@@ -94,6 +94,8 @@ assert.equal(O.moteurDe(pris, "sky"), "sky");
 assert.match(O.promptVideo(pris, R), /spot where it stood before is empty/);
 assert.deepEqual(O.refsVace(pose, R), ["@1", "@2", "@3"]);
 assert.doesNotMatch(O.promptVideo({ ...h, action: "@1 walks out of the frame." }, R), /disappears/);
+assert.match(O.promptVideo({ ...h, action: "@1 walks out of the kitchen." }, R), /until the edge of the picture/);
+assert.doesNotMatch(O.promptVideo(h, R), /edge of the picture/);
 assert.match(O.promptVideo(pose, R), /At the end, the woven basket is on the floor/);
 
 // Contrôle : ce que l'IA voit est comparé à ce qui est voulu

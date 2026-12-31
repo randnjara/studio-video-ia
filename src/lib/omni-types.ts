@@ -115,7 +115,7 @@ Rules:
 - "crowd": "" unless the script wants unnamed people in the background.
 - "objects": every referenced or new object present in this place, even when nobody touches it. "start" and "end": its exact position at the first and at the last instant, short, starting with a preposition ("on the middle of the table", "on the floor in front of the table", "in the right hand of @1"). An object that nobody holds is placed relative to the furniture and the walls, never relative to a person. When nobody moves it, both are identical. An object that was moved STAYS at its new position in all later scenes. "end" is "gone" only when it leaves the place for good.
 - "framing": size of the shot, camera height and side, light ("medium shot at eye level, morning light"). Vary it from scene to scene, but the people and the objects of the scene must be visible, and so must the spot where an object is put down: use a wide shot that shows the floor when it goes to the floor.
-- "action": the one action of the scene in ONE sentence (two sentences from 8 seconds), with present-tense verbs, only movements a camera can see. Nobody speaks on screen. Do not add an action that the script does not want.
+- "action": the one action of the scene in ONE sentence (two sentences from 8 seconds), with present-tense verbs, only movements a camera can see. Nobody speaks on screen. Someone who leaves walks sideways and crosses the left or the right edge of the picture; someone who arrives is listed with the pose "stands at the right edge of the picture, just coming in" (or left), never as already in the middle of the place. Name a door only if the look of the place shows one. Do not add an action that the script does not want.
 - "camera": one simple movement ("slow push-in", "slow pan to the right") or "fixed". Use "fixed" when an object is moved.`;
 
 const ficheRef = (r: RefOmni) =>
@@ -348,6 +348,7 @@ export function demandeSky(s: SceneOmni, refs: Refs) {
 export const TAILLES_SKY = { "16:9": [1280, 720], "9:16": [720, 1280], "1:1": [960, 960] } as const;
 
 export const NEGATIF_OMNI = "extra people, duplicated person, duplicated object, object appearing, object disappearing, changing clothes, changing face, deformed hands, extra fingers, text, watermark, blurry";
+const sortie = (action: string) => /\b(exits?|leaves?|walks? (away|out)|goes? (out|away)|out of (the )?(frame|room|picture|shot|view|kitchen|house))\b/i.test(action);
 const passage = (action: string) => /\b(out of|into) (the )?(frame|room|picture|shot|view)|\b(enters?|exits?|leaves?|walks? (away|back|in|out)|arrives?|comes? (in|back)|goes? (out|away))\b/i.test(action);
 export function promptVideo(s: SceneOmni, refs: Refs) {
   const bouge = s.objets.filter(deplace);
@@ -355,6 +356,8 @@ export function promptVideo(s: SceneOmni, refs: Refs) {
   return [
     point(nommer(s.action, refs, s.gens)),
     ...bouge.map((o) => (parti(o.fin) ? "" : `At the end, ${nomRef(refs, o.id)} is ${nommer(o.fin, refs, s.gens)}.${tenu(o.debut) ? "" : " The spot where it stood before is empty."}`)),
+    // Sans bord nommé, la personne s'effaçait comme un fantôme (essai du 31/12/2026)
+    sortie(s.action) ? "The person who leaves keeps walking, solid and fully visible, until the edge of the picture hides them completely." : "",
     "Same people, same faces, same clothes, same objects and same place throughout.", bouge.some((o) => parti(o.fin)) || s.foule || passage(s.action) ? "" : "Nobody and nothing appears or disappears.", camera, styleDe(refs) ? rendu(refs) : "",
   ].filter(Boolean).join(" ");
 }
