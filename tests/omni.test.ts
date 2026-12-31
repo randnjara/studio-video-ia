@@ -58,10 +58,12 @@ assert.notEqual(O.clePlaque(pose, R), O.clePlaque({ ...pose, objets: [{ id: "3",
 assert.deepEqual(O.pasPlaque(pose, R).map((x) => x.refs), [["@4", "@3"]]);
 const im = O.pasImage(pose, R);
 assert.deepEqual(im.map((x) => x.refs), [[O.clePlaque(pose, R), "@1", "@2"]]);
-assert.match(im[0].prompt, /The young woman in a turquoise dress from picture 2 stands on the left and looks at the bearded man in a red checked shirt from picture 3\..*exactly 2 people/);
+assert.match(im[0].prompt, /The young woman from picture 2, dressed exactly as in picture 2, stands on the left and looks at the bearded man from picture 3\..*exactly 2 people.*the one and only woven basket, on the wooden table/);
 // Trois ajouts et plus : au plus trois images par pas, le second part du premier
 const porte = O.pasImage({ ...pose, objets: [{ id: "3", debut: "in the hands of @1", fin: "in the hands of @1" }] }, R);
-assert.deepEqual(porte.map((x) => x.refs), [["@4", "@1", "@2"], ["-", "@3"]]);
+assert.deepEqual(porte.map((x) => x.refs), [["@4", "@1", "@3"], ["-", "@2"]]);
+assert.match(porte[0].prompt, /The woven basket from picture 3 is in the hands of the young woman from picture 2.*only person/);
+assert.doesNotMatch(porte[0].prompt, /bearded/);
 for (const x of [...im, ...porte]) assert.ok(x.refs.length <= 3 && !/@/.test(x.prompt), x.prompt);
 // Vêtement donné : une fiche unique, reprise dans l'image et la vidéo
 const h = S({ gens: [{ id: "1", tenue: "5", pose: "stands" }] });
@@ -83,5 +85,6 @@ assert.equal(O.lireControle(vu({ people: 3, twice: true }), pose, R)!.length, 2)
 assert.equal(O.lireControle(vu({ people: 1 }), pose, R, true)!.length, 0);
 assert.match(O.lireControle(vu({ objects: [{ n: 1, count: 2, position: true }] }), pose, R)![0], /2 fois/);
 assert.match(O.lireControle(vu({ objects: [{ n: 1, count: 1, position: false }] }), pose, R, true)![0], /place/);
+assert.deepEqual(O.lireControle(vu({ persons: [{ n: 2, clothes_ok: false }], objects: [{ n: 1, count: 1, same: false, position: true }] }), pose, R)!.length, 2);
 assert.equal(O.lireControle(vu({ people: 9 }), { ...pose, foule: "customers" }, R)!.length, 0);
 console.log("Omni Reference : rôles, scènes, mémoire des objets, images, contrôle · OK");

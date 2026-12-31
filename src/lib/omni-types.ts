@@ -269,23 +269,40 @@ export function pasPlaque(s: SceneOmni, refs: Refs): Pas[] {
 const maj = (t: string) => t[0].toUpperCase() + t.slice(1);
 const combien = (n: number) => (n === 0 ? "There is nobody in the picture." : n === 1 ? "This is the only person in the picture." : `There are exactly ${n} people in the picture, each one only once.`);
 
-// Image de départ : la plaque, puis les personnes et ce qu'elles tiennent, deux images à la fois (le moteur en lit trois)
+// Image de départ : la plaque, puis les personnes et ce qu'elles tiennent, deux images à la fois (le moteur en lit trois).
+// Essais du 31/12/2026 : dire les vêtements de l'une pendant qu'on place l'autre mélangeait les tenues ; un objet tenu,
+// cité avant que son image soit donnée, était inventé ; un objet regardé mais déjà posé apparaissait une deuxième fois.
 export function pasImage(s: SceneOmni, refs: Refs): Pas[] {
-  const ajouts = [
-    ...s.gens.map((g) => ({ ref: cleFiche(g, refs) ?? `@${g.id}`, id: g.id, dire: (nom: string, img: (id: string) => string) => `${maj(nom)} ${nommer(g.pose, refs, s.gens, img)}`, tenue: g.tenue })),
-    ...s.objets.filter((o) => tenu(o.debut)).map((o) => ({ ref: `@${o.id}`, id: o.id, dire: (nom: string, img: (id: string) => string) => `${maj(nom)} is ${nommer(o.debut, refs, s.gens, img)}. There is exactly one`, tenue: undefined })),
-  ];
+  type Ajout = { ref: string; id: string; pose?: string };
+  const tenus = s.objets.filter((o) => tenu(o.debut) && !parti(o.debut));
+  const deQui = (o: ObjetScene) => s.gens.find((g) => o.debut.includes(`@${g.id}`))?.id ?? s.gens[0]?.id;
+  // Chacun est suivi de ce qu'il tient ; celui qui tient quelque chose passe en premier : l'objet arrive avec lui
+  const porteurs = [...s.gens].sort((a, b) => Number(tenus.some((o) => deQui(o) === b.id)) - Number(tenus.some((o) => deQui(o) === a.id)));
+  const ajouts: Ajout[] = porteurs.flatMap((g) => [{ ref: cleFiche(g, refs) ?? `@${g.id}`, id: g.id, pose: g.pose }, ...tenus.filter((o) => deQui(o) === g.id).map((o) => ({ ref: `@${o.id}`, id: o.id }))]);
+  for (const o of tenus) if (!ajouts.some((a) => a.id === o.id)) ajouts.push({ ref: `@${o.id}`, id: o.id });
   const lots = ajouts.length ? Array.from({ length: Math.ceil(ajouts.length / 2) }, (_, i) => ajouts.slice(i * 2, i * 2 + 2)) : [[]];
   const la = poses(s);
+  const court = (id: string) => refs.get(id)?.qui ?? "it";
   return lots.map((lot, i) => {
-    const img = (id: string) => (lot.some((a) => a.id === id) ? ` from picture ${lot.findIndex((a) => a.id === id) + 2}` : "");
-    const gens = s.gens.filter((g) => lots.slice(0, i + 1).flat().some((a) => a.id === g.id)).length;
+    const faits = lots.slice(0, i + 1).flat().map((a) => a.id);
+    // Chacun par son nom court et le numéro de son image ; ce qui est déjà dans l'image 1 est dit « de l'image 1 »
+    const dire = (texte: string) => texte.replace(/@(N?\d+)/g, (_, id: string) => {
+      const k = lot.findIndex((a) => a.id === id);
+      if (k >= 0) return `${court(id)} from picture ${k + 2}`;
+      return faits.includes(id) || la.some((o) => o.id === id) ? `${court(id)} already in picture 1` : estPersonne(refs.get(id)) ? "the other side" : court(id);
+    });
+    const gens = s.gens.filter((g) => faits.includes(g.id)).length;
     return {
       prompt: [
-        i ? "Add to picture 1, without changing anything already there:" : `In the place of picture 1. ${maj(point(s.cadre))}`,
-        ...lot.map((a) => point(a.dire(`${nomRef(refs, a.id, a.tenue)} from picture ${lot.indexOf(a) + 2}`, img))),
+        i ? "Add to picture 1, without changing anything already there:" : `In the place of picture 1. ${maj(point(dire(s.cadre)))}`,
+        ...lot.map((a, k) => {
+          const nom = `${maj(court(a.id))} from picture ${k + 2}`;
+          const o = tenus.find((x) => x.id === a.id);
+          return o ? `${nom} is ${dire(o.debut)}: exactly the object of picture ${k + 2}, only one.` : `${nom}, dressed exactly as in picture ${k + 2}, ${point(dire(a.pose!))}`;
+        }),
         s.foule ? `In the background: ${point(nommer(s.foule, refs, s.gens))}` : combien(gens),
-        !i && la.length ? `Everything already in picture 1 stays at its place: ${la.map((o) => `${nomRef(refs, o.id)} ${nommer(o.debut, refs, s.gens)}`).join("; ")}.` : "",
+        gens > 1 ? "Each person keeps only their own clothes." : "",
+        la.length ? `Already in picture 1, not moved and not added again: ${la.map((o) => `the one and only ${court(o.id).replace(/^the /i, "")}, ${nommer(o.debut, refs, s.gens)}`).join("; ")}.` : "",
         GARDER, rendu(refs), FIN_IMAGE,
       ].filter(Boolean).join(" "),
       refs: [i ? "-" : (clePlaque(s, refs) ?? `@${s.lieu}`), ...lot.map((a) => a.ref)],
@@ -313,14 +330,15 @@ export function promptVideo(s: SceneOmni, refs: Refs) {
 
 // --- 5. Contrôle : l'IA regarde l'image et compte ---
 export const CONSIGNE_CONTROLE = `You check ONE picture of a film. Look at it carefully and count what is REALLY there, not what should be there. Reply with ONE JSON object only:
-{"people": 0, "twice": false, "objects": [{"n": 1, "count": 1, "position": true}], "problem": ""}
+{"people": 0, "twice": false, "persons": [{"n": 1, "clothes_seen": "...", "clothes_ok": true}], "objects": [{"n": 1, "count": 1, "seen": "...", "same": true, "position": true}], "problem": ""}
 - "people": number of people visible, even partly. Pictures on a wall or a label do not count.
 - "twice": true if the same person is visible two times.
-- "objects": one entry per object of the list, with its number "n": "count" = how many of it are visible, "position" = true if it is where the list says.
+- "persons": one entry per expected person who is visible, with the number "n". First write in "clothes_seen" the clothes really visible on that body, from neck to feet, then "clothes_ok": false if a garment is missing, has another colour, or if part of the body wears the clothes of someone else.
+- "objects": one entry per object of the list, with its number "n". "count" = how many of it are visible anywhere: look on the furniture AND on the floor. "seen" = its real shape and colours; "same" = false if they do not match the list; "position" = true if it is where the list says.
 - "problem": one short sentence in French about a clear visible defect (deformed body, missing hand, object floating in the air), "" if none.`;
 export const demandeControle = (s: SceneOmni, refs: Refs, fin = false) => {
   const objets = objetsVus(s, fin);
-  return `Objects to look for:\n${objets.map((o, k) => `${k + 1}. ${nomRef(refs, o.id)}: expected ${nommer(fin ? o.fin : o.debut, refs, s.gens)}`).join("\n") || "none"}`;
+  return `People expected:\n${s.gens.map((g, k) => `${k + 1}. ${nomRef(refs, g.id, g.tenue)}`).join("\n") || "none"}\nObjects to look for:\n${objets.map((o, k) => `${k + 1}. ${nomRef(refs, o.id)} (${refs.get(o.id)?.look ?? ""}): expected ${nommer(fin ? o.fin : o.debut, refs, s.gens)}`).join("\n") || "none"}`;
 };
 const objetsVus = (s: SceneOmni, fin: boolean) => s.objets.filter((o) => !parti(fin ? o.fin : o.debut));
 
@@ -333,6 +351,8 @@ export function lireControle(texte: string | null | undefined, s: SceneOmni, ref
   const defauts: string[] = [];
   if (j.twice === true) defauts.push("la même personne est visible deux fois");
   if (!s.foule && (fin ? vus > voulus : vus !== voulus)) defauts.push(`${vus} personne(s) au lieu de ${voulus}`);
+  const gens = liste(j.persons);
+  s.gens.forEach((q, k) => { if (gens.find((x) => nombre(x.n) === k + 1)?.clothes_ok === false) defauts.push(`les vêtements de ${refs.get(q.id)?.creee ? (refs.get(q.id)?.qui ?? "quelqu'un") : `@Image${q.id}`} ont changé`); });
   const objets = liste(j.objects);
   objetsVus(s, fin).forEach((o, k) => {
     const vu = objets.find((x) => nombre(x.n) === k + 1);
@@ -341,6 +361,7 @@ export function lireControle(texte: string | null | undefined, s: SceneOmni, ref
     if (n === undefined) return;
     if (n > 1) defauts.push(`${nom} est visible ${n} fois`);
     else if (n === 0 && !fin) defauts.push(`${nom} manque`);
+    else if (vu?.same === false) defauts.push(`${nom} a changé d'aspect`);
     else if (n === 1 && vu?.position === false) defauts.push(`${nom} n'est pas à sa place`);
   });
   const autre = net(j.problem, 160);
