@@ -42,7 +42,8 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [clesPosees, setCles] = useState<Cle[]>([]);
   // Images clés = scènes différentes : chacune a sa durée, et l'image finale est la dernière scène
   const [scenesVoulues, setScenes] = useState(true);
-  const [parScene, setParScene] = useState("");
+  const [dDepart, setDDepart] = useState("2.5");
+  const [dFinale, setDFinale] = useState("1");
   const mouvements = useMouvements();
   const { actions } = mouvements;
   const [temps, setTemps] = useState(0);
@@ -101,22 +102,21 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const animer = mode === "animer";
   const surVoix = commeVoix && Boolean(voix);
   const scenes = animer && scenesVoulues && clesPosees.length > 0;
-  // Sans « s par scène », les moments écrits sous les images donnent le rythme ; la dernière scène dure comme celle d'avant
-  const pas = scenes && nombre(parScene) > 0 ? nombre(parScene) : 0;
-  const rond = (t: number) => Math.round(t * 100) / 100;
-  const dernier = Math.max(0, ...clesPosees.map((c) => nombre(c.t) || 0));
-  const plans: Cle[] = scenes && fin ? [...clesPosees, { id: "fin", image: fin, t: String(rond(dernier + 1.25)) }] : clesPosees;
-  const cles: Cle[] = pas ? plans.map((c, i) => ({ ...c, t: String(rond(pas * (i + 1))) })) : plans;
-  const finScenes = pas ? rond(pas * (plans.length + 1)) : Math.max(...plans.map((c) => nombre(c.t) || 0)) + 1.25;
+  // La personne choisit la durée de chaque scène ; leurs moments en découlent
+  const plans: Cle[] = scenes && fin ? [...clesPosees, { id: "fin", image: fin, t: "", d: dFinale }] : clesPosees;
+  const durees = [dDepart, ...plans.map((c) => c.d ?? "")].map(nombre);
+  const debutScene = (n: number) => Math.round(durees.slice(0, n).reduce((a, d) => a + d, 0) * 100) / 100;
+  const cles: Cle[] = scenes ? plans.map((c, i) => ({ ...c, t: String(debutScene(i + 1)) })) : plans;
+  const scenesMalDites = scenes && durees.some((d) => !(d >= 1));
   const finale = scenes ? null : fin;
   const ecrites = actions.filter((a) => a.texte.trim()).map((a) => ({ debut: nombre(a.debut), fin: nombre(a.fin), texte: a.texte }));
   const voulue = Number(duree.replace(",", "."));
-  const secondes = surVoix ? dureeVoix : pas ? finScenes : scenes ? Math.max(voulue || 0, finScenes) : animer && voulue ? dureeSansVoix(voulue, cles.map((c) => nombre(c.t)), ecrites, Boolean(fin)) : voulue;
+  const secondes = surVoix ? dureeVoix : scenes ? debutScene(durees.length) || 0 : animer && voulue ? dureeSansVoix(voulue, cles.map((c) => nombre(c.t)), ecrites, Boolean(fin)) : voulue;
   // Mêmes règles que le serveur, avec des chemins provisoires : ce qui ne va pas est dit avant l'envoi
   const essai = animer
     ? lireReglages({ photo: "x/photos/0", scenes, fin: finale ? "x/photos/fin" : undefined, cles: cles.map((c, i) => ({ photo: c.image ? `x/photos/${i}` : undefined, t: nombre(c.t) })), actions: ecrites, prompt, duree: secondes }, "x")
     : null;
-  const manque = typeof essai === "string" ? essai : null;
+  const manque = scenesMalDites ? "Écrivez la durée de chaque scène : 1 seconde au moins." : typeof essai === "string" ? essai : null;
   const sequences = essai && typeof essai !== "string" ? decouper(essai) : [];
   const pret = !etape && !manque && (animer ? Boolean(photo || suite) : Boolean(source)) && Boolean(secondes && secondes >= 1);
 
@@ -271,7 +271,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
                 <Depot genre="video" titre="Vidéo de gestes (facultatif)" aide="Ses mouvements sont recopiés" fichier={gestes} choisir={setGestes} />
               </Reglage>
               <Reglage Icone={Layers}>
-                <ImagesCles cles={clesPosees} changer={setCles} duree={longueur} scenes={scenesVoulues} changerScenes={setScenes} parScene={parScene} changerParScene={setParScene} moments={pas ? cles.map((c) => c.t) : null} />
+                <ImagesCles cles={clesPosees} changer={setCles} duree={longueur} scenes={scenesVoulues} changerScenes={setScenes} depart={dDepart} changerDepart={setDDepart} finale={fin ? dFinale : null} changerFinale={setDFinale} />
               </Reglage>
               <Reglage Icone={Mic}>{voixDepot}</Reglage>
               {musiqueDepot}
@@ -348,7 +348,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
           <Reglage Icone={Timer}>
             <span className="text-[15px] leading-tight font-semibold">Durée (secondes)</span>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <input className="champ w-24! py-1!" inputMode="decimal" aria-label="Durée en secondes" disabled={surVoix || pas > 0} value={surVoix ? (dureeVoix?.toFixed(1) ?? "…") : pas ? (secondes ?? 0).toFixed(1) : duree} onChange={(e) => setDuree(e.target.value)} />
+              <input className="champ w-24! py-1!" inputMode="decimal" aria-label="Durée en secondes" disabled={surVoix || scenes} value={surVoix ? (dureeVoix?.toFixed(1) ?? "…") : scenes ? (secondes ?? 0).toFixed(1) : duree} onChange={(e) => setDuree(e.target.value)} />
               <label className="flex items-center gap-2 text-[13px]">
                 <input type="checkbox" className="size-4" checked={commeVoix} onChange={(e) => setCommeVoix(e.target.checked)} /> Même durée que la voix
               </label>
