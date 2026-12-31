@@ -80,7 +80,9 @@ assert.equal(sansCoteInvente("Manaova veloma", "He raises his right arm and wave
 const montre = sansCoteInvente("Manondro", invente);
 assert.ok(brasSansCote(montre) && !brasSansCote(invente) && !brasSansCote("He raises one arm and waves."));
 const cote = lireBras('{"personne":[300,300,480,500],"cible":[600,200,800,300],"face":true}');
-assert.deepEqual([cote, lireBras('{"personne":[300,0,480,500],"cible":[370,0,420,99]}'), lireBras('{"personne":null}'), lireBras("rien")], [{ cote: "right", face: true }, "aucun", "aucun", null]);
+assert.deepEqual([cote, lireBras('{"personne":[300,0,480,500],"cible":[370,0,420,99]}'), lireBras('{"personne":null}'), lireBras("rien")], [{ cote: "right", face: true }, "aucun", null, null]);
+assert.deepEqual(lireBras('```json [ {"bbox_2d": [217, 358, 590, 1000], "label": "personne"}, {"bbox_2d": [692, 264, 770, 312], "label": "cible"} ] ```'), { cote: "right", face: true });
+assert.deepEqual(lireBras('[{"label":"personne","bbox":[600,0,900,900],"face":false},{"label":"cible","bbox":[100,0,200,90]}]'), { cote: "left", face: false });
 assert.equal(brasDuBonCote(montre, cote!), "She raises her left arm, the one on the right side of the picture, and points at the screen behind her. Her other arm hangs still.");
 assert.match(brasDuBonCote("She raises one arm, and points.", { cote: "right", face: false }), /raises the right arm, the one on the right side of the picture, and points/);
 

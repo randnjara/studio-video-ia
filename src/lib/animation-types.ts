@@ -210,14 +210,18 @@ export const CONSIGNE_BRAS = `You look at one photo, taken before the action. Yo
 - "cible": the thing that will be pointed at. It is often drawn on a screen, a board or a poster of the photo (tiles, cards, bars of a chart, a word of a menu): look at the picture shown on that screen and box this part. If you cannot find that exact part, box the closest thing that contains it.
 Each is a bounding box [x0, y0, x1, y1], integers from 0 to 1000 (0,0 = top left of the photo, 1000,1000 = bottom right). Always give both.
 - "face": true if the front of the person is towards the camera, false if we see the back.
-Reply with ONE JSON object only, with these three keys: "personne", "cible", "face".`;
+Reply with ONE JSON object only, not a list, in exactly this form: {"personne": [x0, y0, x1, y1], "cible": [x0, y0, x1, y1], "face": true}`;
 
 export type Bras = { cote: "right" | "left"; face: boolean } | "aucun";
 export function lireBras(texte: string | null | undefined): Bras | null {
-  const brut = (texte ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/)?.[0];
+  const brut = (texte ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").match(/[[{][\s\S]*[\]}]/)?.[0];
   if (!brut) return null;
   try {
-    const { personne, cible, face } = JSON.parse(brut) as { personne?: unknown; cible?: unknown; face?: unknown };
+    let lu = JSON.parse(brut) as Record<string, unknown> | Record<string, unknown>[];
+    // L'IA texte répond parfois à sa façon : [{"bbox_2d": [...], "label": "personne"}, ...]
+    if (Array.isArray(lu)) lu = Object.assign({}, ...lu.map((o) => (typeof o?.label === "string" ? { ...(o.face === undefined ? {} : { face: o.face }), [o.label]: o.bbox_2d ?? o.bbox ?? o.box } : o))) as Record<string, unknown>;
+    const { personne, cible, face } = lu;
+    if (personne === undefined || cible === undefined) return null; // redemandé
     const milieu = (b: unknown) => (Array.isArray(b) && b.length === 4 && b.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) ? (b[0] + b[2]) / 2 : null);
     const [a, b] = [milieu(personne), milieu(cible)];
     // Juste devant ou au-dessus d'elle : les deux bras se valent, rien n'est imposé
