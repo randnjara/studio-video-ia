@@ -7,7 +7,7 @@ export const ROLES = {
   personnage: "Personnage", visage: "Visage", vetement: "Vêtement", decor: "Décor", produit: "Produit", accessoire: "Accessoire", style: "Style visuel", storyboard: "Storyboard",
 } as const;
 export type Role = keyof typeof ROLES;
-export const MOTEURS_OMNI = { auto: "Automatique", i2v: "Wan 2.2 (720p)", vace: "VACE (480p, suit les images)" } as const;
+export const MOTEURS_OMNI = { auto: "Automatique", i2v: "Wan 2.2 (720p)", vace: "VACE (480p, suit les images)", sky: "SkyReels R2V (720p, plus lent)" } as const;
 export type MoteurOmni = keyof typeof MOTEURS_OMNI;
 export const FORMATS_OMNI = ["16:9", "9:16", "1:1"] as const;
 export const DUREE_MIN = 1;
@@ -331,6 +331,22 @@ export const refsVace = (s: SceneOmni, refs: Refs) => [
   ...s.gens.map((g) => cleFiche(g, refs) ?? `@${g.id}`), ...[...s.objets].sort((a, b) => Number(deplace(b)) - Number(deplace(a))).map((o) => `@${o.id}`),
 ].slice(0, 3);
 
+// SkyReels part des images de référence, sans image de départ : tout est redit, et le lieu (déjà meublé) vient en dernier
+export function demandeSky(s: SceneOmni, refs: Refs) {
+  const la = new Set(poses(s).map((o) => o.id));
+  const quoi = (id: string) => nomRef(refs, id);
+  return {
+    refs: [...s.gens.map((g) => cleFiche(g, refs) ?? `@${g.id}`), ...s.objets.filter((o) => !la.has(o.id) && !parti(o.debut)).map((o) => `@${o.id}`)].slice(0, 3).concat(clePlaque(s, refs) ?? `@${s.lieu}`),
+    prompt: [
+      `${maj(quoi(s.lieu))}, ${point(nommer(s.cadre, refs, s.gens))}`,
+      ...s.gens.map((g) => `${maj(nomRef(refs, g.id, g.tenue))} ${point(nommer(g.pose, refs, []))}`),
+      ...s.objets.filter((o) => !parti(o.debut)).map((o) => `There is only one ${quoi(o.id).replace(/^the /i, "")}, ${point(nommer(o.debut, refs, s.gens))}`),
+      s.foule ? `In the background: ${point(nommer(s.foule, refs, s.gens))}` : combien(s.gens.length), promptVideo(s, refs),
+    ].filter(Boolean).join(" "),
+  };
+}
+export const TAILLES_SKY = { "16:9": [1280, 720], "9:16": [720, 1280], "1:1": [960, 960] } as const;
+
 export const NEGATIF_OMNI = "extra people, duplicated person, duplicated object, object appearing, object disappearing, changing clothes, changing face, deformed hands, extra fingers, text, watermark, blurry";
 const passage = (action: string) => /\b(out of|into) (the )?(frame|room|picture|shot|view)|\b(enters?|exits?|leaves?|walks? (away|back|in|out)|arrives?|comes? (in|back)|goes? (out|away))\b/i.test(action);
 export function promptVideo(s: SceneOmni, refs: Refs) {
@@ -385,4 +401,4 @@ export function lireControle(texte: string | null | undefined, s: SceneOmni, ref
 }
 
 // Minutes de calcul mesurées le 31/12/2026 : image 20 s, 5 s de Wan 720p 3 à 4 min, 5 s de VACE 4 min ; chargements en plus
-export const minutesOmni = (durees: number[]) => Math.round(3 + durees.reduce((s, d) => s + 1 + 0.75 * d, 0));
+export const minutesOmni = (durees: number[], moteur: MoteurOmni = "auto") => Math.round(3 + durees.reduce((s, d) => s + 1 + (moteur === "sky" ? 3 : 0.75) * d, 0));
