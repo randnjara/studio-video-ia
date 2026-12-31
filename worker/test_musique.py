@@ -37,6 +37,16 @@ with tempfile.TemporaryDirectory() as d:
     assert abs(tranche(p("b.mp4"), 0.5, 2.5) - tranche(p("voix.mp4"), 0.5, 2.5)) < 0.7
     apres = tranche(p("b.mp4"), 3.6, 4.4)
     assert apres is not None and -36 < apres < -22, apres
+    # Vidéo importée sans voix : son propre son revient, avec ou sans musique ; muette, elle reste comme elle est
+    propre = tranche(p("voix.mp4"), 0.5, 2.5)
+    for m in (None, p("m.mp3")):
+        M.poser(p("muet.mp4"), m, p("d.mp4"), False, "normal", p("voix.mp4"))
+        assert abs(tranche(p("d.mp4"), 0.5, 2.5) - propre) < 0.7 and image(p("d.mp4")) == image(p("muet.mp4"))
+        assert (tranche(p("d.mp4"), 3.6, 4.4) is None) == (m is None)
+    M.poser(p("muet.mp4"), None, p("e.mp4"), False, "normal", p("muet.mp4"))
+    assert image(p("e.mp4")) == image(p("muet.mp4"))
+    M.poser(p("muet.mp4"), p("m.mp3"), p("e.mp4"), False, "normal", p("muet.mp4"))
+    assert abs(tranche(p("e.mp4"), 0.5, 3.9) - M.NIVEAUX["normal"][0]) < 2.5
     for mauvais in ("rien.mp3", "absent.mp3"):
         try:
             M.poser(p("muet.mp4"), p(mauvais), p("c.mp4"), False)

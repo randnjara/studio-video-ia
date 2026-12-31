@@ -30,8 +30,23 @@ def niveau(fichier, duree=None):
     return n if n > -69 else None
 
 
-def poser(video, musique, sortie, voix, volume="normal"):
+def _entend(fichier):
+    try:
+        return niveau(fichier) is not None
+    except RuntimeError:  # vidéo muette
+        return False
+
+
+def poser(video, musique, sortie, voix, volume="normal", son=None):
+    """son : fichier dont le son est remis sur la vidéo (vidéo importée sans voix) ; musique : None pour lui seul."""
     import cv2
+
+    if son and not _entend(son):
+        son = None
+    voix = voix or bool(son)
+    parole = f"[{1 if son else 0}:a:0]"
+    piste = 2 if son else 1
+    entrees = ["-i", video, *(("-i", son) if son else ())]
 
     v = cv2.VideoCapture(video)
     images, fps = v.get(cv2.CAP_PROP_FRAME_COUNT), v.get(cv2.CAP_PROP_FPS)
@@ -39,6 +54,13 @@ def poser(video, musique, sortie, voix, volume="normal"):
     if not images or not fps:
         raise RuntimeError("La vidéo ne peut pas être lue.")
     d = images / fps
+    fin_commande = ["-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{d:.3f}", "-movflags", "+faststart", sortie]
+    if not musique:
+        if son:
+            _lancer(*entrees, "-filter_complex", f"{parole}aresample=48000,apad[a]", *fin_commande)
+        else:
+            _lancer(*entrees, "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart", sortie)
+        return
     try:
         n = niveau(musique, d)
     except RuntimeError as x:
@@ -48,13 +70,13 @@ def poser(video, musique, sortie, voix, volume="normal"):
     but = NIVEAUX.get(volume, NIVEAUX["normal"])[1 if voix else 0]
     fin = min(2.0, d / 4)
     stereo = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
-    fond = f"[1:a:0]{stereo},volume={min(30.0, but - n):.2f}dB,afade=t=in:d=0.3,afade=t=out:st={d - fin:.3f}:d={fin:.3f}"
+    fond = f"[{piste}:a:0]{stereo},volume={min(30.0, but - n):.2f}dB,afade=t=in:d=0.3,afade=t=out:st={d - fin:.3f}:d={fin:.3f}"
     if voix:
-        filtre = (f"{fond}[m];[0:a:0]{stereo},apad,asplit=2[v][cle];[m][cle]sidechaincompress=threshold=0.03:ratio=4:attack=30:release=500[bas];"
+        filtre = (f"{fond}[m];{parole}{stereo},apad,asplit=2[v][cle];[m][cle]sidechaincompress=threshold=0.03:ratio=4:attack=30:release=500[bas];"
                   "[v][bas]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95:level=disabled[a]")
     else:
         filtre = f"{fond},alimiter=limit=0.95:level=disabled[a]"
-    _lancer("-i", video, "-stream_loop", "-1", "-i", musique, "-filter_complex", filtre, "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{d:.3f}", "-movflags", "+faststart", sortie)
+    _lancer(*entrees, "-stream_loop", "-1", "-i", musique, "-filter_complex", filtre, *fin_commande)
 
 
 def travail(entree):
@@ -65,12 +87,14 @@ def travail(entree):
     from progression import signaler
 
     with tempfile.TemporaryDirectory() as t:
-        video, musique, sortie = (os.path.join(t, n) for n in ("video.mp4", "musique", "sortie.mp4"))
+        video, musique, son, sortie = (os.path.join(t, n) for n in ("video.mp4", "musique", "son", "sortie.mp4"))
         signaler("calcul", 0, "musique de fond", forcer=True)
         prendre(entree["video_url"], video)
-        prendre(entree["musique_url"], musique)
+        for url, fichier in (("musique_url", musique), ("son_url", son)):
+            if entree.get(url):
+                prendre(entree[url], fichier)
         try:
-            poser(video, musique, sortie, bool(entree.get("voix")), entree.get("volume") or "normal")
+            poser(video, musique if entree.get("musique_url") else None, sortie, bool(entree.get("voix")), entree.get("volume") or "normal", son if entree.get("son_url") else None)
         except ValueError as x:  # le refaire donnerait la même réponse
             return {"error": str(x)}
         with open(sortie, "rb") as f:

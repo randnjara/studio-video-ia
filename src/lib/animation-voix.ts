@@ -384,7 +384,8 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         if (fini) s.etape = "pret";
       }
     }
-    if (s.etape === "pret" && g.musique && !s.musique?.ok) s.etape = "musique";
+    // Une vidéo importée sans voix garde son propre son
+    if (s.etape === "pret" && sonAPoser(g) && !s.musique?.ok) s.etape = "musique";
     if (s.etape === "musique") {
       if (!s.sansMusique) {
         const copie = `${base}-sans-musique.mp4`;
@@ -393,7 +394,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         s.sansMusique = copie;
       }
       const fini = await faire((s.musique ??= {}), SERVEURS_LOCAUX.video, async () => ({
-        mode: "musique", video_url: await lien(s.sansMusique!), musique_url: await lien(g.musique!), voix: Boolean(g.voix), volume: g.volumeMusique,
+        mode: "musique", video_url: await lien(s.sansMusique!), ...(g.musique ? { musique_url: await lien(g.musique) } : {}), ...(g.source && !g.voix ? { son_url: await lien(g.source) } : {}), voix: Boolean(g.voix), volume: g.volumeMusique,
         video_path: p.video, upload_url: await depot(p.video), sans_finition: true,
       }));
       if (fini) s.etape = "pret";
@@ -416,7 +417,7 @@ export function avancementAnimation(controle: unknown): { pct: number | null; et
   if (!e || e.etape === "texte") return { pct: null, etape: "animation-texte", enFile: false };
   const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
   const seul = Boolean(e.bouche.ok && (e.etape === "ecran" || (e.etape === "musique" && e.ecran)) && !clips.length); // seul l'écran change
-  const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0) + (e.reglages.musique ? 1 : 0);
+  const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0) + (sonAPoser(e.reglages) ? 1 : 0);
   const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3 + (e.etape === "ecran" && !seul ? 1 : 0) + (e.etape === "musique" ? (seul ? 0 : 1) + (e.ecran ? 1 : 0) : 0);
   const dedans = e.detail === "calcul" || e.detail === "bouche" ? (e.pct ?? 0) / 100 : 0;
   const part = e.etape === "clips" ? 4 : e.etape === "corrections" ? 3 : 1;
@@ -426,6 +427,8 @@ export function avancementAnimation(controle: unknown): { pct: number | null; et
     enFile: Boolean(e.enFile),
   };
 }
+
+const sonAPoser = (g: Reglages) => Boolean(g.musique || (g.source && !g.voix));
 
 // « Annuler » : le calcul en cours s'arrête aussi
 export async function arreterAnimation(controle: unknown) {

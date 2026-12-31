@@ -4,7 +4,7 @@ import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Reglage } from "@/components/reglage";
-import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, lireReglages } from "@/lib/animation-types";
+import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, dureeSansVoix, lireReglages } from "@/lib/animation-types";
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 import { envoyerPhoto } from "@/lib/envoi-photo";
@@ -97,15 +97,23 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
 
   const animer = mode === "animer";
   const surVoix = commeVoix && Boolean(voix);
-  const secondes = surVoix ? dureeVoix : Number(duree.replace(",", "."));
   const ecrites = actions.filter((a) => a.texte.trim()).map((a) => ({ debut: nombre(a.debut), fin: nombre(a.fin), texte: a.texte }));
+  const voulue = Number(duree.replace(",", "."));
+  const secondes = surVoix ? dureeVoix : animer && voulue ? dureeSansVoix(voulue, cles.map((c) => nombre(c.t)), ecrites, Boolean(fin)) : voulue;
   // Mêmes règles que le serveur, avec des chemins provisoires : ce qui ne va pas est dit avant l'envoi
   const essai = animer
     ? lireReglages({ photo: "x/photos/0", fin: fin ? "x/photos/fin" : undefined, cles: cles.map((c, i) => ({ photo: c.image ? `x/photos/${i}` : undefined, t: nombre(c.t) })), actions: ecrites, prompt, duree: secondes }, "x")
     : null;
   const manque = typeof essai === "string" ? essai : null;
   const sequences = essai && typeof essai !== "string" ? decouper(essai) : [];
-  const pret = !etape && !manque && (animer ? Boolean(photo || suite) : Boolean(source && voix)) && Boolean(secondes && secondes >= 1);
+  const pret = !etape && !manque && (animer ? Boolean(photo || suite) : Boolean(source)) && Boolean(secondes && secondes >= 1);
+
+  // Le bouton ne reste jamais bloqué sans dire pourquoi
+  const raison =
+    animer && !photo && !suite ? "Ajoutez l'image de départ."
+    : !animer && !source ? "Ajoutez la vidéo."
+    : surVoix && !dureeVoix ? "Lecture de la voix…"
+    : (manque ?? (secondes && secondes >= 1 ? null : "Écrivez la durée de la vidéo : 1 seconde au moins."));
 
   function choisirPhoto(f: File | null) {
     setPhoto(f);
@@ -188,7 +196,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
     if (m && Number.isFinite(m.duration)) m.currentTime = Math.min(t, m.duration);
     setTemps(t);
   };
-  const voixDepot = <Depot genre="audio" titre={animer ? "Voix de la personne (facultatif)" : "Voix"} aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} inactif={verrouVoix} />;
+  const voixDepot = <Depot genre="audio" titre="Voix de la personne (facultatif)" aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} inactif={verrouVoix} />;
 
   const musiqueDepot = (
     <Reglage Icone={Music}>
@@ -365,7 +373,9 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
           ) : null}
 
           <div className="mt-auto flex flex-col gap-2 pt-2">
-            {(photo || suite) && manque ? <p className="text-xs text-sourdine">{manque}</p> : sequences.length > 1 ? <p className="text-xs text-sourdine">{sequences.length} séquences qui s&apos;enchaînent.</p> : null}
+            {raison ? <p role="status" className="rounded-lg border border-accent/60 bg-surface-2/60 px-3 py-2 text-sm font-semibold">{raison}</p> : sequences.length > 1 ? <p className="text-xs text-sourdine">{sequences.length} séquences qui s&apos;enchaînent.</p> : null}
+            {!raison && !surVoix && secondes && secondes > voulue ? <p className="text-xs text-sourdine">La vidéo durera {secondes.toFixed(1)} s, pour aller jusqu&apos;à la dernière image clé ou au dernier mouvement.</p> : null}
+            {!raison && !voix ? <p className="text-xs text-sourdine">{animer ? "Sans voix : personne ne parle." : "Sans voix : la vidéo garde son propre son."}</p> : null}
             {erreur ? <p className="message-erreur">{erreur}</p> : null}
             <button type="button" className="bouton-creer w-full" disabled={!pret} onClick={creer}>
               {etape ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Sparkles className="size-6" aria-hidden />}

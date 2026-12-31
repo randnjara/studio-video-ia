@@ -46,6 +46,12 @@ const borne = (v: unknown, min: number, max: number) => {
 };
 const entier = (n: number | undefined) => (n === undefined ? undefined : Math.round(n));
 
+// Sans voix, la vidéo dure ce qui est écrit, ou plus si une image clé ou un mouvement est placé après
+export function dureeSansVoix(duree: number, cles: number[], actions: { debut: number; fin: number }[], imageFinale: boolean): number {
+  const besoins = [...cles.map((t) => t + (imageFinale ? ECART_CLES_S : 0)), ...actions.filter((a) => a.debut >= duree).map((a) => a.fin)].filter(Number.isFinite);
+  return Math.max(duree, ...besoins);
+}
+
 // Réglages reçus du navigateur, remis dans les limites des moteurs. Une phrase si quelque chose manque.
 export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projetId: string): Reglages | string {
   const fichier = (v: unknown, dossier: string) => (typeof v === "string" && v.startsWith(`${projetId}/${dossier}/`) && !v.includes("..") ? v : undefined);
@@ -55,7 +61,6 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
   const musique = fichier(p.musique, "voix");
   const prompt = String(p.prompt ?? "").trim().slice(0, 40_000);
   if (!photo && !source) return "Ajoutez l'image de la personne, ou une vidéo déjà faite.";
-  if (source && !voix) return "Ajoutez la voix à poser sur la vidéo.";
   const duree = borne(p.duree, 1, 3600);
   if (!duree) return "Choisissez la durée de la vidéo.";
   const liste = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []).slice(0, 500);
