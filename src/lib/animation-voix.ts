@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireEchiquier, lireImprimes, promptDuClip, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
+import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireEchiquier, lireImprimes, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -14,7 +14,7 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" } };
+export type Clip = Travail & Sequence & { texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
@@ -207,6 +207,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 
   // Dernière image clé passée : elle donne les couleurs et les textes des objets, qui ne dérivent pas de séquence en séquence
   const cleDe = (k: number) => s.clips.slice(0, k + 1).findLast((x) => x.depart)?.depart ?? g.photo!;
+  const brasALire = () => s.clips.find((x) => !x.ok && x.texte && !x.bras && brasSansCote(x.texte));
   const photoALire = () => s.clips.map((c, k) => (c.ok ? null : cleDe(k))).find((p) => p && !s.objets?.[p]);
 
   // Le travail est lancé s'il ne l'est pas, puis suivi ; raté une fois, il est refait. false : pas encore fini
@@ -269,7 +270,11 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         if (r) c.texte = sansCoteInvente(c.demande!, r[0]);
       } else {
         const c = s.corrections.find((x) => !x.ok && !x.texte);
-        if (c) {
+        const montre = brasALire();
+        if (montre) {
+          const r = await lireAvecIA(CONSIGNE_BRAS, `What happens: ${montre.texte}`, cleDe(s.clips.indexOf(montre)), lireBras, () => "aucun" as const);
+          if (r) [montre.texte, montre.bras] = [brasDuBonCote(montre.texte!, r), true];
+        } else if (c) {
           const r = await ecrireTexte(CONSIGNE_CORRECTION, `Request: ${c.demande}`, g.source ? undefined : avantDe(c.clip), 1, () => [c.demande]);
           if (r) c.texte = r[0];
         } else {
@@ -280,7 +285,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           }
         }
       }
-      if (!photoALire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "clips";
+      if (!photoALire() && !brasALire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "clips";
     }
 
     if (s.etape === "clips") {
