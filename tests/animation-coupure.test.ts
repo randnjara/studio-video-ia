@@ -52,7 +52,7 @@ assert.equal(await passer(), "attendre");
 assert.equal(lances, 1, "le calcul n'est lancé qu'une fois");
 
 // Échecs : la partie se lance seule après la bouche quand l'échiquier est lu ; si elle échoue, la vidéo sort quand même
-const { partieDe } = await import("@/lib/animation-voix" as string);
+const { partieDe, surTelephone, mainsNommees } = await import("@/lib/animation-voix" as string);
 const coins = [[0.2, 0.1], [0.8, 0.1], [0.8, 0.5], [0.2, 0.5]];
 const plateau = `....k...${".".repeat(48)}....K..R`;
 const vu = { coins, plateau, retourne: false };
@@ -62,6 +62,20 @@ assert.deepEqual(partieDe({ clips: [{ echecs: vu }] }), { genre: "echecs", ...vu
 const suite = { depart: plateau, coups: [{ de: "h1", vers: "h8" }], plateau: "x", blancs: false };
 assert.deepEqual(partieDe({ clips: [{ echecs: vu }], precedent: { partie: suite } }).avant, suite.coups);
 assert.deepEqual(partieDe({ clips: [{ echecs: vu }], precedent: { partie: { ...suite, depart: "autre" } } }).avant, []);
+
+assert.deepEqual(["Milalao amin'ny finday izy", "She taps her smartphone", "sur son téléphone", "The woman clicks with the mouse", "microphone à la main"].map(surTelephone), [true, true, true, false, false]);
+
+assert.equal(mainsNommees("manondro amin'ny tanany havanana"), "manondro amin'ny tanany (the person's own RIGHT one)");
+assert.equal(mainsNommees("ny sandriny ankavia"), "ny sandriny (the person's own LEFT one)");
+assert.equal(mainsNommees("ny tanany ankavanana"), "ny tanany (the person's own RIGHT one)");
+assert.match(mainsNommees("hanao veloma"), /wave goodbye/);
+assert.equal(mainsNommees("Mandeha miankavanana ilay fiara"), "Mandeha miankavanana ilay fiara");
+
+const { sansCoteInvente } = await import("../src/lib/animation-types.ts");
+const invente = "She raises her right arm, which is on the left side of the picture, and points at the screen behind her to her right. Her other arm hangs still.";
+assert.equal(sansCoteInvente("Manondro ny écran ilay vehivavy", invente), "She raises her nearest arm and points at the screen behind her. Her other arm hangs still.");
+assert.equal(sansCoteInvente("Manondro amin'ny tanany havanana", invente), invente);
+assert.equal(sansCoteInvente("Manaova veloma", "He raises his right arm and waves."), "He raises his right arm and waves.");
 
 // Dominos : même chemin, avec la place de chaque domino
 const { lireEchiquier } = await import("@/lib/animation-types" as string);

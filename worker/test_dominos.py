@@ -75,6 +75,18 @@ jeu = d.Jeu(vu, toile, d.partie(vu, toile, [1])[0])
 fin = d.analyser(cv2.copyMakeBorder(jeu.image(5), 30, 30, 30, 30, cv2.BORDER_REPLICATE))
 assert fin and "raison" not in fin and len(fin["plateau"].split("/")[0].split()) == 4 and len(fin["plateau"].split("/")[1].split()) == 3, fin
 assert jeu.image(0) is toile and np.abs(jeu.image(1.3).astype(int) - toile).max() > 50
+# La souris arrive sur le domino, le mène à sa place et y reste ; celui d'en face joue sans elle
+import ecran
+
+e, _, _ = d.partie(vu, toile, [1, 3, 5])
+jeu = d.Jeu(vu, toile, e)
+assert [t[0] for t in jeu.trajets()] == [x[0] for x in e if x[3]]
+s = ecran.Souris(jeu, jeu.trajets(), 0.7 * jeu.n)
+_, duree, de, vers = jeu.trajets()[0]
+assert np.allclose(s.ou(1), de) and np.allclose(s.ou(1 + duree), vers) and np.allclose(s.ou(2.5), vers) and np.linalg.norm(s.ou(0) - de) > jeu.n
+ecart = np.abs(s.image(3.3).astype(int) - jeu.image(3.3)).max(2) > 30
+yy, xx = np.where(ecart)
+assert 20 < ecart.sum() < jeu.n ** 2 and np.hypot(xx.min() - vers[0], yy.min() - vers[1]) < 6
 # Rien n'est joué dans le doute
 assert d.analyser(table()) is None
 seuls = table()

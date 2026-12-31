@@ -73,6 +73,6 @@ def main(ou):
 
 
 arrive = main(lambda i: (max(200, 500 - 5 * i), 200) if i < 96 else (500, 200))
-assert 1.9 < arrive[0] < 3.3 and len(arrive) == 1, arrive
-assert main(lambda i: (500, 200))[0] == main(lambda i: (200, 200))[0] == 1.2
+assert 1.9 < arrive[0][0] < 3.3 and len(arrive[0]) == 1 and arrive[1], arrive
+assert main(lambda i: (500, 200)) == main(lambda i: (200, 200)) and main(lambda i: (500, 200))[0][0] == 1.2 and not main(lambda i: (500, 200))[1]
 print("échecs : ok")
