@@ -1085,6 +1085,10 @@ def handler(job):
             import ecran
 
             return ecran.travail(entree)
+        if entree.get("mode") == "musique":  # musique de fond d'une vidéo finie : aucun modèle à charger
+            import musique
+
+            return musique.travail(entree)
         metier = entree.get("mode", "video")
         if entree.get("mouvement") == "fort" and MODE_LOCAL and f"{metier}-fort" in METIERS:
             metier = f"{metier}-fort"

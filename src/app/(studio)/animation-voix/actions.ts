@@ -59,7 +59,7 @@ export async function lancerAnimation(projectId: string, p: Partial<Record<keyof
   if (!sceneId) {
     const { data: plan, error } = await supabase
       .from("scenes")
-      .insert({ project_id: projectId, position: 1, motion_prompt: reglages.prompt || reglages.actions.map((a) => a.texte).join(" ") || "Bouche d'après la voix", image_path: reglages.photo ?? null, duration_s: 5, consent_confirmed: true, voiceover_text: reglages.voix ? "(voix importée)" : null })
+      .insert({ project_id: projectId, position: 1, motion_prompt: reglages.prompt || reglages.actions.map((a) => a.texte).join(" ") || "Bouche d'après la voix", image_path: reglages.photo ?? null, duration_s: 5, consent_confirmed: true, voiceover_text: reglages.voix ? "(voix importée)" : "" })
       .select("id")
       .single();
     if (error || !plan) return { erreur: "La vidéo n'a pas pu être créée." };

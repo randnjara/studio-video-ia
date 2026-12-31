@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader2, Lock, type LucideIcon, Mic, Monitor, PencilLine, Proportions, Settings, Sparkles, Timer, X } from "lucide-react";
+import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader2, Lock, type LucideIcon, Mic, Monitor, Music, PencilLine, Proportions, Settings, Sparkles, Timer, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Reglage } from "@/components/reglage";
@@ -31,6 +31,8 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [gestes, setGestes] = useState<File | null>(null);
   const [source, setSource] = useState<File | null>(null);
   const [voix, setVoix] = useState<File | null>(null);
+  const [musique, setMusique] = useState<File | null>(null);
+  const [volumeMusique, setVolumeMusique] = useState("normal");
   const [dureeVoix, setDureeVoix] = useState<number | null>(null);
   // Longue voix découpée : « voix » est alors le morceau choisi dans « voixEntiere »
   const [voixEntiere, setVoixEntiere] = useState<File | null>(null);
@@ -161,10 +163,11 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
       const imagesCles: { photo: string; t: number }[] = [];
       if (animer) for (const c of cles) imagesCles.push({ photo: await poser(c.image!), t: nombre(c.t) });
       const cheminVoix = voix ? await envoyerVoix(projet.id, voix) : undefined;
+      const cheminMusique = musique ? await envoyerVoix(projet.id, musique) : undefined;
       setEtape("Lancement…");
       const r = await avecReprise(() =>
         lancerAnimation(projet.id, {
-          ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
+          ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, musique: cheminMusique, volumeMusique, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
           seed, mouvement, fond, etapes, guidage, etapesBouche, guidageBouche,
         }),
       );
@@ -185,7 +188,20 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
     if (m && Number.isFinite(m.duration)) m.currentTime = Math.min(t, m.duration);
     setTemps(t);
   };
-  const voixDepot = <Depot genre="audio" titre={animer ? "Voix (facultatif)" : "Voix"} aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} inactif={verrouVoix} />;
+  const voixDepot = <Depot genre="audio" titre={animer ? "Voix de la personne (facultatif)" : "Voix"} aide="MP3, WAV ou M4A" fichier={voix} choisir={choisirVoix} inactif={verrouVoix} />;
+
+  const musiqueDepot = (
+    <Reglage Icone={Music}>
+      <Depot genre="audio" titre="Musique de fond (facultatif)" aide="MP3, WAV ou M4A" fichier={musique} choisir={setMusique} />
+      {musique ? (
+        <div className="mt-1.5">
+          <Choix titre="Volume de la musique" valeur={volumeMusique} changer={setVolumeMusique} options={[["doux", "Douce"], ["normal", "Normale"], ["fort", "Forte"]]} />
+        </div>
+      ) : (
+        <p className="text-xs text-sourdine">Personne ne la chante : elle passe derrière, et plus bas pendant la voix.</p>
+      )}
+    </Reglage>
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -237,6 +253,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
                 <ImagesCles cles={cles} changer={setCles} duree={longueur} />
               </Reglage>
               <Reglage Icone={Mic}>{voixDepot}</Reglage>
+              {musiqueDepot}
               <Reglage Icone={PencilLine}>
                 <label className="block">
                   <span className="text-[15px] leading-tight font-semibold">Mouvements (Prompt)</span>
@@ -273,6 +290,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
                 />
               </Reglage>
               <Reglage Icone={Mic}>{voixDepot}</Reglage>
+              {musiqueDepot}
             </>
           )}
         </section>
