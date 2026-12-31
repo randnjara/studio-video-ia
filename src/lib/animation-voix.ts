@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireEchiquier, lireImprimes, promptDuClip, textesDeSecours } from "@/lib/animation-types";
+import { CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireEchiquier, lireImprimes, promptDuClip, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -109,6 +109,13 @@ export function partieDe(e: Pick<Etat, "clips" | "precedent">): Partie | undefin
   return avant?.depart === vu.plateau ? { genre: "echecs", ...vu, plateau: avant.plateau, depart: avant.depart, avant: avant.coups, blancs: avant.blancs } : { genre: "echecs", ...vu, avant: [] };
 }
 
+// « tanana havanana » est la main droite de la personne : sans cela, « havanana » seul est traduit « à droite de l'image » et c'est l'autre main qui bouge
+const MEMBRE = String.raw`\b((?:tanana?|tanany|tànana|tànany|sandry|sandriny|rantsantanana|rantsantanany|tongotra|tongony|ratsan-tanana)(?:\s+(?:ny|ilay|an'ny))?)\s+(?:h|ank)?`;
+export const mainsNommees = (texte: string) => texte.replace(new RegExp(`${MEMBRE}avanana\\b`, "gi"), "$1 (the person's own RIGHT one)").replace(new RegExp(`${MEMBRE}avia\\b`, "gi"), "$1 (the person's own LEFT one)").replace(/\b(manao|hanao|manaova) veloma\b/gi, "$& (wave goodbye with an open hand)");
+
+// Un téléphone se touche du doigt ; ailleurs, une souris joue les coups (worker/ecran.py)
+export const surTelephone = (texte: string) => /t[ée]l[ée]phone|\b(smart|i)?phones?\b|tablett?e?\b|ipad|finday|telefa?onina/i.test(texte);
+
 function suiteDe(p: Partie, sortie: unknown): Suite | undefined {
   const o = (sortie ?? {}) as { coups?: Coup[]; plateau?: string; blancs?: boolean };
   if (!Array.isArray(o.coups) || typeof o.plateau !== "string") return undefined;
@@ -133,7 +140,7 @@ async function demanderTexte<T>(systeme: string, demande: string, imageUrl: stri
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.GPU_LOCAL_TOKEN}`, "Content-Type": "application/json" },
       // Mots malgaches des couleurs et des gestes : leur sens est ajouté (« manga » était lu « rouge »)
-      body: JSON.stringify({ systeme, demande: motsMalgaches(demande), max_tokens: 8000, limite: 60000, delai: 300, attendre: true, image_url: imageUrl }),
+      body: JSON.stringify({ systeme, demande: motsMalgaches(mainsNommees(demande)), max_tokens: 8000, limite: 60000, delai: 300, attendre: true, image_url: imageUrl }),
       signal: AbortSignal.timeout(25_000),
     });
     if (r.ok) return lire(((await r.json()) as { texte?: string }).texte);
@@ -254,12 +261,12 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       if (sansTexte.length && !sansTexte.some((c) => c.demande)) {
         // Première fois : toutes les séquences ensemble, pour que chaque geste ne soit fait qu'une fois
         const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips), avantDe(0), s.clips.length, () => textesDeSecours(g, s.clips));
-        r?.forEach((t, k) => (s.clips[k].texte ??= t));
+        r?.forEach((t, k) => (s.clips[k].texte ??= sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, t)));
       } else if (sansTexte.length) {
         const c = sansTexte.find((x) => x.demande)!;
         const seul = { ...g, prompt: c.demande!, actions: [] };
         const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(seul, [{ ...c, debut: 0 }]), avantDe(s.clips.indexOf(c)), 1, () => [c.demande!]);
-        if (r) c.texte = r[0];
+        if (r) c.texte = sansCoteInvente(c.demande!, r[0]);
       } else {
         const c = s.corrections.find((x) => !x.ok && !x.texte);
         if (c) {
@@ -362,7 +369,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       } else {
         const fini = await faire(x, SERVEURS_LOCAUX.video, async () => ({
           mode: "ecran", video_url: await lien(s.sansEcran!), coins: x.coins,
-          ...(x.genre === "echecs" ? { partie: { ...(x.jeu ? { jeu: x.jeu, taille: x.taille, tuiles: x.tuiles } : {}), plateau: x.plateau, retourne: x.retourne, avant: x.avant, blancs: x.blancs, texte: g.prompt } }
+          ...(x.genre === "echecs" ? { partie: { ...(x.jeu ? { jeu: x.jeu, taille: x.taille, tuiles: x.tuiles } : {}), plateau: x.plateau, retourne: x.retourne, avant: x.avant, blancs: x.blancs, texte: g.prompt, tactile: surTelephone(`${g.prompt} ${s.clips[0].texte ?? ""}`) } }
             : x.genre === "video" ? { jeu_url: await lien(x.jeu), depart: x.depart, remplir: x.remplir } : { coups: x.coups, case: x.case }),
           video_path: p.video, upload_url: await depot(p.video), sans_finition: true,
         }));

@@ -691,6 +691,10 @@ class Jeu:
         out[Y0:Y1, X0:X1] = (out[Y0:Y1, X0:X1] * (1 - v) + p * v).clip(0, 255).round()
         return out
 
+    def trajets(self):
+        """Les coups de la personne, pour la souris : (instant, durée, départ, arrivée) en pixels."""
+        return [(e[0], GLISSE_S, np.float64(e[4][:2]) * self.n, np.float64([e[5]["x"], e[5]["y"]]) * self.n) for e in self.etapes if e[6] and e[0] >= 0]
+
     def image(self, t):
         fond = self.debut
         for debut, sans, apres, face, (x, y, sens, large), place, main in self.etapes:

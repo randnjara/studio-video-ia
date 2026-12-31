@@ -670,7 +670,8 @@ class Pieces:
 
 
 def instants(video, l, h, places, total, fps):
-    """Quand jouer : au moment où un doigt touche l'échiquier, sinon après un court temps ; puis un coup à la fois jusqu'à la fin."""
+    """Quand jouer : au moment où un doigt touche l'échiquier, sinon après un court temps ; puis un coup à la fois jusqu'à la fin.
+    Rend aussi si un doigt a vraiment touché."""
     import devant
 
     pas, vus = max(1, round(fps / 5)), []
@@ -681,16 +682,68 @@ def instants(video, l, h, places, total, fps):
         d = [(cv2.pointPolygonTest(q, (float(x), float(y)), True), float(x), float(y)) for pts, conf in devant.gens(image) for k in (95, 99, 116, 120) for x, y, s in [(*pts[k], conf[k])] if s > 0.4]
         vus.append((i / fps, max(d, default=(-1.0, 0.0, 0.0))))
     dedans = [k for k, (_, d) in enumerate(vus) if d[0] > 0]
-    fin, premier = total / fps, None
+    fin, premier, doigt = total / fps, None, False
     if dedans and len(dedans) < 0.7 * len(vus):  # une main toujours là ne montre rien
         suite = [k for n, k in enumerate(dedans) if all(b - a == 1 for a, b in zip(dedans[:n], dedans[1: n + 1]))]
         if len(suite) > 1 or len(dedans) == 1:
             # Le doigt appuie quand il s'arrête
             vite = lambda k: min(np.hypot(vus[k][1][1] - vus[j][1][1], vus[k][1][2] - vus[j][1][2]) for j in (k - 1, k + 1) if 0 <= j < len(vus))
-            premier = vus[min(suite, key=vite)][0] + 0.1
+            premier, doigt = vus[min(suite, key=vite)][0] + 0.1, True
     if premier is None or premier > fin - GLISSE_S - 0.2:
-        premier = min(1.2, 0.3 * fin)
-    return [float(t) for t in (premier, *np.arange(premier + 2.0, fin - GLISSE_S - 0.5, 2.0))]
+        premier, doigt = min(1.2, 0.3 * fin), False
+    return [float(t) for t in (premier, *np.arange(premier + 2.0, fin - GLISSE_S - 0.5, 2.0))], doigt
+
+
+class Souris:
+    """Le même jeu avec la flèche de la souris : elle va à la pièce, la prend et la pose. Pour un ordinateur ; un téléphone se touche."""
+
+    def __init__(self, jeu, trajets, haut):
+        """trajets : [(instant, durée, départ, arrivée)] des coups de la personne, en pixels de l'image à plat ; haut : taille de la flèche."""
+        self.jeu, self.debut, self.trajets = jeu, jeu.debut, trajets
+        h, l = jeu.debut.shape[:2]
+        # Au repos, elle attend un peu à côté de la première pièce, dans l'image
+        (x, y), k = trajets[0][2], 2.2 * haut
+        self.repos = np.float64([x + k if x + 2 * k < l else x - k, y + k if y + 2 * k < h else y - k])
+        dessin = np.float64([[0, 0], [0, 0.80], [0.19, 0.63], [0.31, 0.93], [0.44, 0.87], [0.32, 0.58], [0.57, 0.58]])
+        c, S = int(np.ceil(1.15 * haut)) + 4, 4
+        p = ((dessin * haut + 2) * S * 16).round().astype(np.int32)
+        plein, bord = np.zeros((c * S, c * S), np.uint8), np.zeros((c * S, c * S), np.uint8)
+        cv2.fillPoly(plein, [p], 255, cv2.LINE_AA, 4)
+        cv2.polylines(bord, [p], True, 255, max(2, round(0.07 * haut * S)), cv2.LINE_AA, 4)
+        plein, bord = (cv2.resize(m, (c, c), interpolation=cv2.INTER_AREA).astype(np.float32) / 255 for m in (plein, bord))
+        self.voile = np.maximum(plein, bord)[..., None]
+        self.fleche = (255.0 * (1 - bord))[..., None].repeat(3, 2)
+
+    def ou(self, t):
+        """La pointe de la flèche à l'instant t."""
+        doux = lambda k: k * k * (3 - 2 * k)
+        avant, fin = self.repos, -1e6
+        for debut, duree, de, vers in self.trajets:
+            de, vers = np.float64(de), np.float64(vers)
+            part = max(fin, debut - 0.75)  # elle part, arrive juste avant de prendre
+            if t < part:
+                return avant
+            if t < debut:
+                return avant + (de - avant) * doux(min(1.0, (t - part) / max(0.05, debut - 0.08 - part)))
+            if t < debut + duree:
+                return de + (vers - de) * doux((t - debut) / duree)
+            avant, fin = vers, debut + duree
+        return avant
+
+    def image(self, t):
+        fond = self.jeu.image(t)
+        x, y = self.ou(t) - 2
+        c, (h, l) = self.voile.shape[0], fond.shape[:2]
+        X, Y = int(np.floor(x)), int(np.floor(y))
+        M = np.float64([[1, 0, x - X], [0, 1, y - Y]])
+        f, v = cv2.warpAffine(self.fleche, M, (c + 1, c + 1), borderMode=cv2.BORDER_REPLICATE), cv2.warpAffine(self.voile, M, (c + 1, c + 1))[..., None]
+        x0, y0, x1, y1 = max(X, 0), max(Y, 0), min(X + c + 1, l), min(Y + c + 1, h)
+        if x1 <= x0 or y1 <= y0:
+            return fond
+        z = (slice(y0 - Y, y1 - Y), slice(x0 - X, x1 - X))
+        out = fond.copy()
+        out[y0:y1, x0:x1] = (fond[y0:y1, x0:x1] * (1 - v[z]) + f[z] * v[z]).round()
+        return out
 
 
 def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None):
@@ -727,12 +780,13 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
         import dominos
 
         cl, ch, _ = dominos.taille_toile(partie, q0)
-        quand = instants(entree_video, l, h, places, total, fps)
+        quand, doigt = instants(entree_video, l, h, places, total, fps)
     elif partie:  # l'échiquier, à plat : des cases carrées, assez grandes pour bien découper les pièces
         import echecs
 
         cl = ch = 8 * max(40, round(max(cl, ch) / 8))
-        joues, position = echecs.partie(partie["plateau"], instants(entree_video, l, h, places, total, fps), partie.get("texte") or "", partie.get("blancs"))
+        quand, doigt = instants(entree_video, l, h, places, total, fps)
+        joues, position = echecs.partie(partie["plateau"], quand, partie.get("texte") or "", partie.get("blancs"))
         ou = lambda c: echecs.place(c, coins, partie.get("retourne"))
         coups = [(ou(c["de"]), ou(c["vers"]), c["t"]) for c in [*({**c, "t": -1e3} for c in partie.get("avant") or []), *joues]]
         if not coups:  # partie finie : la position reste montrée
@@ -757,6 +811,15 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
             raise ValueError("La taille d'une case ne va pas avec l'écran choisi.")
         else:
             jeu_pieces = Pieces(toile, [(pt(a), pt(b), t) for a, b, t in coups], n, max(1, round(n / 40)) if partie else e)
+        # Sur un ordinateur, la souris joue les coups de la personne ; un téléphone, ou un écran vraiment touché, se passe d'elle
+        if partie and not (mains or doigt or partie.get("tactile")):
+            if dominos:
+                trajets, haut = jeu_pieces.trajets(), 0.7 * jeu_pieces.n
+            else:  # chacun son tour ; dans une vidéo continuée, c'est peut-être à l'autre
+                faits = [x for x in jeu_pieces.etapes if x[0] >= 0][len(partie.get("avant") or []) % 2:: 2]
+                trajets, haut = [(x[0], GLISSE_S, np.float64(x[6]) + n / 2, np.float64(x[7]) + n / 2) for x in faits], 0.55 * n
+            if trajets:
+                jeu_pieces = Souris(jeu_pieces, trajets, haut)
         # La personne de la première image n'est pas un bout du plateau
         opaque = 1 - cv2.warpPerspective(cache0, droit, (cl, ch))
         toiles = lambda: (jeu_pieces.image(i / fps) for i in range(total))

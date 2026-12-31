@@ -191,10 +191,22 @@ export function demandeTextes(g: Reglages, sequences: Sequence[]) {
   return `${suite}${g.fond === "fixe" ? "Camera: strictly fixed.\n" : ""}Number of clips: ${sequences.length}.\n${lignes.join("\n")}\nRequest: ${g.prompt || "(only the movements above)"}`;
 }
 
+// Main non précisée dans la demande : l'IA texte en choisit une au hasard, et du mauvais côté Wan dessine deux bras à la fois.
+// Quand la personne montre quelque chose, le côté est donc retiré : Wan prend le bras le plus proche.
+export function sansCoteInvente(demande: string, texte: string) {
+  if (/\b(right|left|droite?|gauche|(h|ank)avanana|(h|ank)?avia)\b/i.test(demande) || !/\bpoint(s|ing)?\b/i.test(texte)) return texte;
+  return texte
+    .replace(/\b(his|her|their|the|that) (?:right|left) (arm|hand|index finger|forearm)\b(?:,? (?:which is |the one |positioned )?on (?:the|his|her|their) (?:right|left) side of the (?:picture|image),?)?/gi, (_, qui: string, membre: string) => `${qui} ${/arm|hand/i.test(membre) ? "nearest " : ""}${membre}`)
+    .replace(/,? \b(?:to|on) (?:his|her|their) (?:right|left)(?: side)?\b/gi, "");
+}
+
 export const CONSIGNE_MOUVEMENT = `You write prompts for Wan 2.2 image-to-video. You receive the start picture, the list of consecutive clips with their times, sometimes the movement wanted at each moment, and a request. They are written in any language (often Malagasy or French).
 Reply with ONE JSON object only: {"clips": ["...", "..."]} with exactly the requested number of English texts, in time order.
 Rules:
 - Translate faithfully. Every action asked for appears once, in the asked order, in the clip where it happens. Keep every detail given: left or right, which hand, which object, how many times; what the person points at, touches or looks at is exactly the thing named in the request, never another one (in Malagasy, "tsanganana" on a screen means the bars of a chart). A movement listed for a clip belongs to that clip; times written in the request decide the clip too.
+- Sides: the left and right of the picture are not those of the person. For someone who faces the camera, what is on the right side of the picture is on their LEFT, and their left hand is the one on the right side of the picture. So for a place always write "on the right side of the picture" (or left), never "to her right" or "behind him to his left". When the request names a hand, keep that hand and name it both ways: "his right arm, the one on the left side of the picture". When it does not, write only "raises one arm".
+- When only one hand acts, say once what the other arm does: "Her other arm hangs still beside her body", or that it keeps holding what it already holds. Not for walking, running or dancing: there both arms swing and no arm or leg is named.
+- Playing, clicking or choosing something on a screen: on a computer (laptop, monitor), it is done with the mouse, or with the touchpad when no mouse is seen: the hand on it (the right hand, unless the picture shows the other) moves a little and the index finger clicks, the eyes follow the screen, and no finger touches the screen. On a phone or a tablet, the fingertip touches the screen. In front of a big screen on a stand or a wall, the person points at it from a short distance, and touches it only if the request says touch. A game named in the request (dominos, chess, cards) that is seen on a screen is played on that screen: "puts down a domino" is a tap or a click there, and the phone stays in the hand. Do not describe what moves on the screen itself: the studio adds it.
 - Inside a clip, keep the order and the rhythm: "first", "then", "in the last second".
 - Never add an action, an object or a person that is not requested. If a clip has nothing to do, the person only keeps natural small movements.
 - Name objects by what is seen in the picture: colour, shape, place in the row, readable text.
