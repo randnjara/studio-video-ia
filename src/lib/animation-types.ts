@@ -192,12 +192,47 @@ export function demandeTextes(g: Reglages, sequences: Sequence[]) {
 }
 
 // Main non précisée dans la demande : l'IA texte en choisit une au hasard, et du mauvais côté Wan dessine deux bras à la fois.
-// Quand la personne montre quelque chose, le côté est donc retiré : Wan prend le bras le plus proche.
+// Quand la personne montre quelque chose, le côté est donc retiré, puis le vrai est mis par brasDuBonCote.
 export function sansCoteInvente(demande: string, texte: string) {
   if (/\b(right|left|droite?|gauche|(h|ank)avanana|(h|ank)?avia)\b/i.test(demande) || !/\bpoint(s|ing)?\b/i.test(texte)) return texte;
   return texte
     .replace(/\b(his|her|their|the|that) (?:right|left) (arm|hand|index finger|forearm)\b(?:,? (?:which is |the one |positioned )?on (?:the|his|her|their) (?:right|left) side of the (?:picture|image),?)?/gi, (_, qui: string, membre: string) => `${qui} ${/arm|hand/i.test(membre) ? "nearest " : ""}${membre}`)
+    .replace(/\b(arm|hand),? (?:which is |the one |positioned )?on the (?:right|left) side of the (?:picture|image),?/gi, "$1")
     .replace(/,? \b(?:to|on) (?:his|her|their) (?:right|left)(?: side)?\b/gi, "");
+}
+
+// Le bras sans côté (« her nearest arm », « one arm ») d'une personne qui montre quelque chose
+const BRAS = /\b(his|her|their|the|one) (?:nearest )?(arm|hand)\b(?! side)/i;
+export const brasSansCote = (texte: string) => /\bpoint(s|ing)?\b/i.test(texte) && !/\b(right|left) (arm|hand|index)/i.test(texte) && BRAS.test(texte);
+
+export const CONSIGNE_BRAS = `You look at one photo, taken before the action. You are told what the person in it will point at. Locate two things already visible in this photo:
+- "personne": the head and shoulders of that person.
+- "cible": the thing that will be pointed at. It is often drawn on a screen, a board or a poster of the photo (tiles, cards, bars of a chart, a word of a menu): look at the picture shown on that screen and box this part. If you cannot find that exact part, box the closest thing that contains it.
+Each is a bounding box [x0, y0, x1, y1], integers from 0 to 1000 (0,0 = top left of the photo, 1000,1000 = bottom right). Always give both.
+- "face": true if the front of the person is towards the camera, false if we see the back.
+Reply with ONE JSON object only, with these three keys: "personne", "cible", "face".`;
+
+export type Bras = { cote: "right" | "left"; face: boolean } | "aucun";
+export function lireBras(texte: string | null | undefined): Bras | null {
+  const brut = (texte ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/)?.[0];
+  if (!brut) return null;
+  try {
+    const { personne, cible, face } = JSON.parse(brut) as { personne?: unknown; cible?: unknown; face?: unknown };
+    const milieu = (b: unknown) => (Array.isArray(b) && b.length === 4 && b.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) ? (b[0] + b[2]) / 2 : null);
+    const [a, b] = [milieu(personne), milieu(cible)];
+    // Juste devant ou au-dessus d'elle : les deux bras se valent, rien n'est imposé
+    if (a === null || b === null || Math.abs(b - a) < 40) return "aucun";
+    return { cote: b > a ? "right" : "left", face: face !== false };
+  } catch {
+    return null;
+  }
+}
+
+// Le côté vrai, calculé d'après la photo : Wan ne lève alors qu'un seul bras, le bon
+export function brasDuBonCote(texte: string, bras: Bras) {
+  if (bras === "aucun") return texte;
+  const main = bras.face ? (bras.cote === "right" ? "left" : "right") : bras.cote;
+  return texte.replace(BRAS, (_, qui: string, membre: string) => `${qui.toLowerCase() === "one" ? "the" : qui} ${main} ${membre}, the one on the ${bras.cote} side of the picture,`).replace(/,\s*([,.;])/g, "$1");
 }
 
 export const CONSIGNE_MOUVEMENT = `You write prompts for Wan 2.2 image-to-video. You receive the start picture, the list of consecutive clips with their times, sometimes the movement wanted at each moment, and a request. They are written in any language (often Malagasy or French).

@@ -71,11 +71,18 @@ assert.equal(mainsNommees("ny tanany ankavanana"), "ny tanany (the person's own 
 assert.match(mainsNommees("hanao veloma"), /wave goodbye/);
 assert.equal(mainsNommees("Mandeha miankavanana ilay fiara"), "Mandeha miankavanana ilay fiara");
 
-const { sansCoteInvente } = await import("../src/lib/animation-types.ts");
+const { sansCoteInvente, brasSansCote, lireBras, brasDuBonCote } = await import("../src/lib/animation-types.ts");
 const invente = "She raises her right arm, which is on the left side of the picture, and points at the screen behind her to her right. Her other arm hangs still.";
 assert.equal(sansCoteInvente("Manondro ny écran ilay vehivavy", invente), "She raises her nearest arm and points at the screen behind her. Her other arm hangs still.");
 assert.equal(sansCoteInvente("Manondro amin'ny tanany havanana", invente), invente);
 assert.equal(sansCoteInvente("Manaova veloma", "He raises his right arm and waves."), "He raises his right arm and waves.");
+
+const montre = sansCoteInvente("Manondro", invente);
+assert.ok(brasSansCote(montre) && !brasSansCote(invente) && !brasSansCote("He raises one arm and waves."));
+const cote = lireBras('{"personne":[300,300,480,500],"cible":[600,200,800,300],"face":true}');
+assert.deepEqual([cote, lireBras('{"personne":[300,0,480,500],"cible":[370,0,420,99]}'), lireBras('{"personne":null}'), lireBras("rien")], [{ cote: "right", face: true }, "aucun", "aucun", null]);
+assert.equal(brasDuBonCote(montre, cote!), "She raises her left arm, the one on the right side of the picture, and points at the screen behind her. Her other arm hangs still.");
+assert.match(brasDuBonCote("She raises one arm, and points.", { cote: "right", face: false }), /raises the right arm, the one on the right side of the picture, and points/);
 
 // Dominos : même chemin, avec la place de chaque domino
 const { lireEchiquier } = await import("@/lib/animation-types" as string);
