@@ -4,6 +4,7 @@ Entrée :
 - mode « t2v » : prompt, negative_prompt, width, height, duration (s), seed, qualite (« rapide » 4 étapes, « haute » 20) ;
 - mode « animate » : image_url (la personne), reference_video_url (les gestes), personne (« gauche », « droite » ou rien :
   la plus grande), prompt, negative_prompt, width, height, duration, debut (s dans la référence), seed ;
+- mode « r2v » : reference_urls (1 à 4 images : personnes, objets, lieu), prompt, width, height, duration, seed, etapes ;
 - mode « montage » : clips [{url, vitesse, texte, combat, coupe}], format, hauteur, fps, bruitage, son_url (montage.py) ;
 - upload_url, video_path, last_frame_upload_url, last_frame_path.
 ComfyUI charge et décharge lui-même les modèles selon la mémoire de la carte ; tout est lu dans /hf/comfyui, sans Internet.
@@ -153,6 +154,16 @@ def remplir(im, l, h):
     return np.ascontiguousarray(im[y : y + h, x : x + l])
 
 
+def sur_blanc(im, l, h):
+    """Image entière, centrée sur fond blanc à la taille l × h : ce que SkyReels attend pour ses références."""
+    e = min(l / im.shape[1], h / im.shape[0])
+    im = cv2.resize(im, (max(1, round(im.shape[1] * e)), max(1, round(im.shape[0] * e))), interpolation=cv2.INTER_AREA if e < 1 else cv2.INTER_CUBIC)
+    toile = np.full((h, l, 3), 255, np.uint8)
+    y, x = (h - im.shape[0]) // 2, (l - im.shape[1]) // 2
+    toile[y : y + im.shape[0], x : x + im.shape[1]] = im
+    return toile
+
+
 def controles(video, l, h, debut, secondes, personne, dossier, photo):
     """Squelette et visage de la personne choisie, image par image à 16 images/s. Les gestes partent de sa place sur la photo. Rend le nombre d'images."""
     import pose
@@ -259,6 +270,18 @@ def travail(e):
             # Au-delà de 81 images, Wan rend les premières trop contrastées (essai du 26/12/2026) : calculées en plus, puis ôtées
             tete = TETE if graphes.longueur(secondes * rythme) > 81 else 0
             g = graphes.t2v(e.get("prompt") or "", e.get("negative_prompt") or "", l, h, secondes, seed, rapide=e.get("qualite") != "haute", rythme=rythme, marge=tete + (raccord.MARGE if e.get("raccord") else 0))
+        elif mode == "r2v":
+            d, noms = os.path.basename(entrees), []
+            for k, url in enumerate((e.get("reference_urls") or [])[:4]):
+                im = cv2.imdecode(np.frombuffer(requests.get(url, timeout=60).content, np.uint8), cv2.IMREAD_COLOR)
+                if im is None:
+                    return {"error": f"Image de référence {k + 1} illisible."}
+                cv2.imwrite(os.path.join(entrees, f"ref{k}.png"), sur_blanc(im, l, h))
+                noms.append(f"{d}/ref{k}.png")
+            if not noms:
+                return {"error": "Aucune image de référence."}
+            rythme = 24 / graphes.IPS  # 24 images par seconde : le rythme propre de ce modèle
+            g = graphes.r2v(e.get("prompt") or "", l, h, min(secondes, 10), seed, noms, max(4, min(50, int(e.get("etapes") or 8))))
         else:
             photo = cv2.imdecode(np.frombuffer(requests.get(e["image_url"], timeout=60).content, np.uint8), cv2.IMREAD_COLOR)
             if photo is None:

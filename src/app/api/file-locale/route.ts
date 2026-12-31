@@ -1,7 +1,7 @@
 import { memeJeton } from "@/lib/file-vide";
 import { estMoteur } from "@/lib/runpod";
 import { jetonServeur, modeLocal } from "@/lib/gpu-local";
-import { estClipMusical } from "@/lib/envoi";
+import { estClipMusical, estOmni } from "@/lib/envoi";
 import { type EssaiEnCours, suivreEssais } from "@/lib/production";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lancerFilm } from "@/lib/film";
@@ -59,8 +59,8 @@ export async function POST(request: Request) {
       const reste = await suivreEssais(supabase, projectId, essais, true);
       restants += reste;
       // Dernière vidéo du projet terminée : le PC en fait le film fini (vidéos bout à bout, voix comprises)
-      // (un clip musical est déjà monté sur sa chanson)
-      if (reste === 0 && !essais.some((e) => estClipMusical(e.runpod_job_id))) await lancerFilm(supabase, projectId).catch(() => undefined);
+      // (un clip musical et une vidéo Omni sont déjà montés)
+      if (reste === 0 && !essais.some((e) => estClipMusical(e.runpod_job_id) || estOmni(e.runpod_job_id))) await lancerFilm(supabase, projectId).catch(() => undefined);
     } catch {
       restants += essais.length;
     }

@@ -10,6 +10,7 @@ import {
   GraduationCap,
   History,
   House,
+  Images,
   KeyRound,
   Languages,
   ListOrdered,
@@ -78,6 +79,7 @@ const sections = (equipe: boolean): Section[] => [
     entrees: [
       { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
       { href: "/voix", libelle: "Studio d'enregistrement", Icone: Mic },
+      { href: "/omni", libelle: "Omni Reference", Icone: Images },
       { href: "/animation-voix", libelle: "Animation & Voix", Icone: PersonStanding },
       { href: "/action-combat", libelle: "Action & Combat Studio", Icone: Swords },
       { href: "/clip-musical", libelle: "Clip musical", Icone: Disc3 },
