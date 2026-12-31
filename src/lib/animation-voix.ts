@@ -14,7 +14,7 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string } };
+export type Clip = Travail & Sequence & { texte?: string; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
@@ -227,7 +227,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     // Une demande impossible (aucun visage, masque vide…) donnerait la même réponse
     if (t === s.ecran && s.ecran.genre === "echecs") {
       // Le jeu automatique est un plus : la vidéo sort quand même, sans lui
-      s.clips[0].echecs = { raison: (r.erreur || "le calcul a échoué").slice(0, 200) };
+      s.clips[0].echecs = { raison: (r.erreur || "le calcul a échoué").slice(0, 200), ...(s.ecran.jeu ? { jeu: s.ecran.jeu } : {}) };
       s.ecran = s.sansEcran = undefined;
       return true;
     }
@@ -362,7 +362,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       } else {
         const fini = await faire(x, SERVEURS_LOCAUX.video, async () => ({
           mode: "ecran", video_url: await lien(s.sansEcran!), coins: x.coins,
-          ...(x.genre === "echecs" ? { partie: { plateau: x.plateau, retourne: x.retourne, avant: x.avant, blancs: x.blancs, texte: g.prompt } }
+          ...(x.genre === "echecs" ? { partie: { ...(x.jeu ? { jeu: x.jeu, taille: x.taille, tuiles: x.tuiles } : {}), plateau: x.plateau, retourne: x.retourne, avant: x.avant, blancs: x.blancs, texte: g.prompt } }
             : x.genre === "video" ? { jeu_url: await lien(x.jeu), depart: x.depart, remplir: x.remplir } : { coups: x.coups, case: x.case }),
           video_path: p.video, upload_url: await depot(p.video), sans_finition: true,
         }));
