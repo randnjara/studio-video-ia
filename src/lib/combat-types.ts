@@ -1,6 +1,6 @@
 // Menu « Action & Combat Studio » : réglages, choix du moteur de chaque séquence et consignes de l'IA texte.
 // Testable seul (tests/combat-studio.test.ts), utilisable dans le navigateur comme sur le serveur.
-import { estCombat } from "./combat.ts";
+import { estCombat, parleDeCombat } from "./combat.ts";
 import { consigneMouvements, enMotsClairs } from "./mouvements.ts";
 import { sangPossible } from "./sang.ts";
 
@@ -12,8 +12,18 @@ export const FORMATS_COMBAT = ["16:9", "9:16", "1:1"] as const;
 export const CADENCES_COMBAT = [24, 25, 30, 50, 60] as const;
 export const VITESSES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
-// combat : la choréographie suit les règles de combat ; style : ce que l'image doit montrer
+// combat : la choréographie suit les règles de combat ; style : ce que l'image doit montrer ;
+// scene : tout scénario, les règles de combat ne servent que si la demande parle d'un combat
 export const CATEGORIES = {
+  auto: { nom: "Automatique (tout scénario)", combat: false, scene: true, style: "" },
+  publicite: { nom: "Publicité", combat: false, scene: true, style: "High-end TV commercial, clean composition, flattering soft light, the product sharp and true to its real colours and label, realistic live action." },
+  histoire: { nom: "Histoire, vie quotidienne", combat: false, scene: true, style: "Realistic live-action film scene, natural light, true-to-life gestures and expressions, cinematic framing." },
+  emotion: { nom: "Émotion, romance", combat: false, scene: true, style: "Tender film scene, warm soft light, shallow depth of field, sincere subtle expressions, realistic live action." },
+  comedie: { nom: "Comédie", combat: false, scene: true, style: "Comedy film scene, bright lively light, expressive faces and clear readable gestures, realistic live action." },
+  suspense: { nom: "Suspense, horreur", combat: false, scene: true, style: "Suspense film scene, low-key contrasted light, deep shadows, tense atmosphere, realistic live action." },
+  reportage: { nom: "Reportage, documentaire", combat: false, scene: true, style: "Documentary footage, available light, authentic people and places, realistic live action." },
+  sport: { nom: "Sport, danse", combat: false, scene: true, style: "Sports and dance film, athletic precise full-body movement, crisp light, realistic live action." },
+  nature: { nom: "Nature, animaux, voyage", combat: false, scene: true, style: "Nature and travel film, vast detailed landscape, natural animal behaviour, golden natural light, photorealistic." },
   realiste: { nom: "Combat réaliste", combat: true, style: "Realistic live-action fight, compact believable strikes, real weight and balance, natural light, documentary realism." },
   rue: { nom: "Combat de rue (fiction)", combat: true, style: "Fictional street fight from an action movie, rough direct strikes, urban place, natural light, realistic live action." },
   martial: { nom: "Kung-fu, karaté, arts martiaux", combat: true, style: "Martial arts movie, clear stances, precise readable techniques, each strike answered, realistic live action." },
@@ -26,7 +36,7 @@ export const CATEGORIES = {
   groupe: { nom: "Plusieurs personnages", combat: true, style: "Action scene with several fighters, everyone stays clearly separated and readable, nobody appears or disappears, realistic live action." },
   poursuite: { nom: "Cascades et poursuites automobiles", combat: false, style: "Car chase and stunt scene from an action movie, tyres smoke, correct vehicle physics and weight, realistic live action." },
   explosion: { nom: "Explosions et effets spéciaux", combat: false, style: "Action movie scene with practical-looking special effects, fire, smoke and debris that follow gravity, realistic live action." },
-  libre: { nom: "Personnalisé", combat: false, style: "" },
+  libre: { nom: "Personnalisé", combat: false, scene: true, style: "" },
 } as const;
 export type Categorie = keyof typeof CATEGORIES;
 
@@ -78,15 +88,19 @@ export type MoteurCombat = Exclude<ChoixMoteur, "auto">;
 export const INTENSITES = {
   1: { nom: "Faible", aide: "Petits gestes légers", rythme: 1, ltx: 0.7, toutes: 2.5,
     action: "Low. Few, small, light and controlled gestures: strikes only touch lightly, the bodies barely react, nobody falls, nobody jumps.",
+    scene: "Low. Few, small, calm and controlled gestures.",
     gestes: "Light, gentle, controlled movements: small gestures, little force, a calm pace." },
   2: { nom: "Modérée", aide: "Gestes naturels", rythme: 1.25, ltx: 0.85, toutes: 1.25,
     action: "Moderate. Natural gestures with normal human force and believable reactions, at the pace of everyday life.",
+    scene: "Moderate. Natural gestures and expressions, at the pace of everyday life.",
     gestes: "Natural movements at the real pace of everyday life, with normal human force." },
   3: { nom: "Intense", aide: "Gestes énergiques", rythme: 1.5, ltx: 1, toutes: 0.83,
     action: "High. Energetic, forceful, wide full-body gestures driven by the legs and hips, and clear physical reactions: the hit person is pushed back.",
+    scene: "High. Energetic, wide full-body gestures full of drive, driven by the legs and hips.",
     gestes: "Energetic, forceful movements: big full-body gestures driven by the legs and hips, clear physical reactions." },
   4: { nom: "Intense et rapide", aide: "Gestes rapides et puissants", rythme: 2, ltx: 1.2, toutes: 0.62,
     action: "Extreme. Very fast and powerful: explosive steps, quick combinations without any pause between actions, wide full-body gestures, sudden accelerations, violent instant reactions: the hit person is thrown back.",
+    scene: "Extreme. Very fast and powerful: quick actions without any pause between them, wide full-body gestures, sudden accelerations.",
     gestes: "Very fast, explosive, powerful movements: lightning-quick gestures and steps, sudden accelerations, full-body power, strong instant reactions, high-speed action." },
 } as const;
 export type Intensite = keyof typeof INTENSITES;
@@ -171,7 +185,7 @@ export function lireReglagesCombat(p: Partial<Record<keyof ReglagesCombat, unkno
   const transformer = p.transformer === true;
   if (transformer && !(reference && photo)) return "Ajoutez la vidéo à transformer.";
   const g: ReglagesCombat = {
-    demande, categorie: cleDe(CATEGORIES, p.categorie, "realiste"),
+    demande, categorie: cleDe(CATEGORIES, p.categorie, "auto"),
     effets: [...new Set((Array.isArray(p.effets) ? p.effets : []).filter((x): x is Effet => typeof x === "string" && Object.hasOwn(EFFETS, x)))],
     camera: cleDe(CAMERAS, p.camera, "auto"), intensite: ([1, 2, 3, 4] as const).find((n) => n === Number(p.intensite)) ?? intensiteDuTexte([demande, ...sequences.map((s) => s.demande)].join("\n")),
     negatif: String(p.negatif ?? "").trim().slice(0, 3000), photo, personnages, reference, ...(transformer ? { transformer } : {}),
@@ -251,6 +265,25 @@ export function planifierCombat(g: ReglagesCombat): Plan[] {
 
 export const dureeFinale = (plans: { duree: number; vitesse: number }[]) => plans.reduce((t, p) => t + p.duree / p.vitesse, 0);
 
+// Tout ce qui n'est pas un combat : publicité, histoire, nature… (les règles de combat y ajoutaient des coups)
+export const CONSIGNE_SCENE = `You write the shots of a film for AI video models: any kind of scene, such as a commercial, a story, daily life, a report, sport, nature. You receive a request in any language (often Malagasy or French), the list of consecutive clips with their length, and sometimes a picture.
+Reply with ONE JSON object only: {"image": "...", "people": "...", "clips": ["...", "..."]} with exactly the requested number of English clip texts, in time order.
+Rules for the clips:
+- Translate faithfully. Everything asked for appears once, in the asked order: the people, the place, the objects, their colours, what each one does. A movement listed for a clip belongs to that clip.
+- The scene is exactly the one requested, with its own mood. Never add a fight, a strike, a threat, a fall, an accident or an effect that the request does not name. When the request gives only an idea, imagine a simple believable scene for it: who, where, what they do, one clear action after another.
+- Each clip gives its largest number of actions. Use fewer when the request asks for fewer: a clear, complete gesture is better than many.
+- Name each person the same way in every clip, by sex, age and clothes ("the young woman in the yellow dress"). Write left or right only when the request does.
+- A product or an object keeps its shape, colour, label and size. It is held or placed so that it is well seen, never in front of the face, and it never appears from nowhere: say where it is at the start.
+- When somebody speaks, say that they talk, to whom, and with which expression. Never quote the words and never ask for written text, a title or a logo in the picture.
+- Describe the movement itself: which part of the body or which thing moves, where to, and what it touches. Without people, say what moves in the scene and that it goes on until the end. When somebody or something travels, say the direction and that the whole body advances past the things around.
+- Nobody and nothing appears, disappears or changes clothes or colour. Each clip starts exactly where the previous one ends, with the same people and objects at the same places.
+- If a clip says "new shot", describe the place, the people and their clothes again from the start.
+- A clip that is followed by another one (not "new shot") ends with the faces visible to the camera.
+- The surroundings are alive: people, leaves, cloth, water or light move a little.
+- One paragraph per clip, at most 110 words, present tense, plain action sentences.
+Rule for "people": who is seen, one short sentence per person, at most 60 words in all: "the man in the grey hoodie: short black hair, open grey hoodie over a white T-shirt, black trousers, black shoes". Name every garment that the picture shows, and only what is seen. No action, no position. "" when there is nobody.
+Rule for "image": the start picture, just before the first action: the place, the light, the framing that suits the subject, the objects and where they are, each person with clothes, position and expression. At most 90 words. With numbered pictures of characters, write "the person from picture 1", "the person from picture 2".`;
+
 export const CONSIGNE_COMBAT = `You write the shots of a fictional action movie for AI video models. You receive a request in any language (often Malagasy or French), the list of consecutive clips with their length, and sometimes a picture.
 Reply with ONE JSON object only: {"image": "...", "people": "...", "clips": ["...", "..."]} with exactly the requested number of English clip texts, in time order.
 Rules for the clips:
@@ -268,33 +301,49 @@ Rules for the clips:
 Rule for "people": who is seen, one short sentence per person, at most 60 words in all: "the man in the grey hoodie: short black hair, open grey hoodie over a white T-shirt, black trousers, black shoes". Name every garment that the picture shows, also the one worn under an open jacket, and only what is seen. No action, no position. "" when there is nobody.
 Rule for "image": the start picture, just before the first action: the place, the light, each person with clothes, position and stance, full bodies visible. At most 90 words. With numbered pictures of characters, write "the person from picture 1", "the person from picture 2".`;
 
+const histoire = (g: Pick<ReglagesCombat, "demande" | "sequences">) => [g.demande, ...g.sequences.map((s) => s.demande)].join("\n");
+// Le combat est reconnu dans la demande, en malgache, en français ou en anglais
+type Sujet = Pick<ReglagesCombat, "categorie" | "demande" | "sequences">;
+export const sansCombat = (g: Sujet) => "scene" in CATEGORIES[g.categorie] && !parleDeCombat(histoire(g));
+// « Automatique » devant un combat : le combat réaliste, comme avant
+export const categorieReelle = (g: Sujet) => CATEGORIES[g.categorie === "auto" && !sansCombat(g) ? "realiste" : g.categorie];
+const cadrage = (g: Sujet, camera: Camera) => (sansCombat(g) ? CAMERAS[camera].texte.replace(/, full bodies (?:stay )?in the frame/, "") : CAMERAS[camera].texte);
+
+// Sans image, les moteurs dessinent des Européens. Les personnes sont malgaches, sauf si la demande nomme une autre origine.
+const AUTRE_ORIGINE =
+  /(?<![\p{L}])(?:vazaha|sinoa|karana|(?:frantsay|anglisy|amerikan[ao]|japoney|indian[ao]|afrikan[ao]|eoropean[ao]|arabo)|europ[ée]en\w*|european\w*|fran[çc]ais(?:es?)?(?!\s+(?:parl|dans le texte))|french|anglais(?:es?)?|english|allemande?s?|german|italien\w*|italian|espagnole?s?|spanish|russes?|russian|am[ée]ricaine?s?|american|chinoise?s?|chinese|japonaise?s?|japanese|cor[ée]en\w*|korean|asiatiques?|asian|indien\w*|indian|arabes?|arab|africaine?s?|african|s[ée]n[ée]galaise?s?|br[ée]silien\w*|brazilian|mexican|mexicaine?s?|occidenta\w+|caucasien\w*|caucasian|foreigners?|[ée]trang(?:er|ère)s?|blonde?s?|rou(?:x|sses?)|redhead|(?:white|pale|black|fair)[\s-]skin\w*|peau (?:blanche|claire|noire))(?![\p{L}])/iu;
+export const personnesMalgaches = (g: Pick<ReglagesCombat, "demande" | "sequences" | "photo" | "personnages" | "transformer">) => !avecImage(g) && !g.transformer && !AUTRE_ORIGINE.test(histoire(g));
+const TRAITS = "Malagasy people from Madagascar, brown skin, dark brown eyes, black hair, mixed Southeast Asian and East African facial features";
+
 export function demandeCombat(g: ReglagesCombat, plans: Plan[]) {
-  const c = CATEGORIES[g.categorie];
+  const c = categorieReelle(g);
+  const scene = sansCombat(g);
   const lignes = plans.map((p, k) => {
     const meme = plans.filter((x) => x.demandee === p.demandee);
     const partie = meme.length > 1 ? ` (part ${meme.indexOf(p) + 1} of ${meme.length} of this movement)` : "";
     const actions = Math.max(1, Math.round(p.duree / INTENSITES[g.intensite].toutes));
-    return `Clip ${k + 1}: ${p.duree.toFixed(1)} s, ${actions} action${actions > 1 ? "s" : ""}${p.coupe ? ", new shot" : ""}.${g.sequences.length ? ` Movement${partie}: ${g.sequences[p.demandee].demande}` : ""}`;
+    return `Clip ${k + 1}: ${p.duree.toFixed(1)} s, ${scene ? "at most " : ""}${actions} action${actions > 1 ? "s" : ""}${p.coupe ? ", new shot" : ""}.${g.sequences.length ? ` Movement${partie}: ${g.sequences[p.demandee].demande}` : ""}`;
   });
   return [
     `Number of clips: ${plans.length}.`,
     ...lignes,
     c.style ? `Style: ${c.style}` : "",
-    `Intensity of the action: ${INTENSITES[g.intensite].action}`,
+    `Intensity of the action: ${INTENSITES[g.intensite][scene ? "scene" : "action"]}`,
     g.effets.length ? `Effects to include where they fit: ${g.effets.map((e) => EFFETS[e].texte).join("; ")}.` : "",
     // En mode rapide les moteurs ne lisent pas le texte négatif : l'IA texte tient ces éléments hors de l'action
     g.negatif ? `Must not be seen: ${g.negatif}. Write the clips so that none of it happens, without naming it.` : "",
     ...g.personnages.map((p, k) => `Picture ${k + 1}: ${[p.nom, p.description].filter(Boolean).join(", ") || "a character"}.`),
+    personnesMalgaches(g) ? `People: every human being is Malagasy, from Madagascar, unless the request names another origin. In "image" and in "people", write it for each one ("a young Malagasy woman") with brown skin, from light to dark, dark brown eyes and black hair, straight, wavy or curly (grey only for old people); give each person a different face and hair. Never add a person for this.` : "",
     g.reference ? "The body movements are copied from a reference video: describe the people, the place and the light, and only the movements that the request names." : "",
     g.transformer ? "The picture is the first image of an existing video. \"image\" must describe the same picture with every change asked, same poses and same framing. What the request names (place, weather, clothes, people) REPLACES what the picture shows: in \"image\" and in the clips, describe the new clothes and the new place, never the old ones they replace." : "",
     `Request: ${g.demande || "(only the movements above)"}`,
   ].filter(Boolean).join("\n");
 }
 
-const histoire = (g: ReglagesCombat) => [g.demande, ...g.sequences.map((s) => s.demande)].join("\n");
 export const consigneCombat = (g: ReglagesCombat, n: number) => {
-  const moves = consigneMouvements(histoire(g), CATEGORIES[g.categorie].combat || estCombat(histoire(g)), n);
-  return moves ? `${CONSIGNE_COMBAT}\n${moves}` : CONSIGNE_COMBAT;
+  const base = sansCombat(g) ? CONSIGNE_SCENE : CONSIGNE_COMBAT;
+  const moves = consigneMouvements(histoire(g), !sansCombat(g) && (categorieReelle(g).combat || estCombat(histoire(g))), n);
+  return moves ? `${base}\n${moves}` : base;
 };
 
 // Réponse illisible ou incomplète : null
@@ -342,7 +391,7 @@ export function promptCombat(g: ReglagesCombat, p: Pick<Plan, "camera">, texte: 
   const action = sangPossible(enMotsClairs(sansRalentiRefuse(texte))).trim().replace(/([^.!?])$/, "$1.");
   return [
     // Au début : c'est là que le texte pèse le plus sur les gestes
-    ralentir(g.intensite, action) ? "" : gestes, action, effetsOublies(g, texte), CATEGORIES[g.categorie].style, CAMERAS[p.camera].texte,
+    ralentir(g.intensite, action) ? "" : gestes, gens && personnesMalgaches(g) ? `${TRAITS}.` : "", action, effetsOublies(g, texte), categorieReelle(g).style, cadrage(g, p.camera),
     // Un vêtement caché sur l'image d'où part la séquence serait oublié (essai du 26/12/2026 : le T-shirt blanc disparu)
     gens ? `The people, dressed like this from start to end: ${gens.replace(/([^.!?])$/, "$1.")}` : "",
     "Same people, same faces, same clothes and same place throughout. Correct anatomy, natural weight, fluid movement.",
@@ -351,8 +400,8 @@ export function promptCombat(g: ReglagesCombat, p: Pick<Plan, "camera">, texte: 
 
 export const promptImageCombat = (g: ReglagesCombat, texte: string) =>
   g.transformer
-    ? `Change this picture into: ${texte} Change the clothes and the place as described. Keep exactly the same poses, positions, framing and camera angle as the picture. ${CATEGORIES[g.categorie].style}`.trim()
-    : `${texte} Keep the exact face, hair, body shape and clothes of each person in the pictures. Full bodies visible, a single photo, not a collage. ${CATEGORIES[g.categorie].style}`.trim();
+    ? `Change this picture into: ${texte} Change the clothes and the place as described. Keep exactly the same poses, positions, framing and camera angle as the picture. ${categorieReelle(g).style}`.trim()
+    : `${texte} Keep the exact face, hair, body shape and clothes of each person in the pictures. ${sansCombat(g) ? "A" : "Full bodies visible, a"} single photo, not a collage. ${categorieReelle(g).style}`.trim();
 
 export const NEGATIF_COMBAT =
   "slow motion, static, frozen people, blurry, deformed body, extra arms, extra legs, extra fingers, fused bodies, limbs passing through bodies, morphing, changing faces, changing clothes, people appearing, people disappearing, floating, cut, flickering, text, watermark";

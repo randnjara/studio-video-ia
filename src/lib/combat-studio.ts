@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  CAMERAS, CATEGORIES, INTENSITES, type MoteurCombat, type Plan, type ReglagesCombat, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
-  planifierCombat, promptCombat, promptImageCombat, effetsOublies, rythmeCombat, sansRalentiRefuse, textesSansIA, vitesseLtxCombat,
+  CAMERAS, INTENSITES, type MoteurCombat, type Plan, type ReglagesCombat, categorieReelle, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
+  planifierCombat, promptCombat, promptImageCombat, effetsOublies, rythmeCombat, sansCombat, sansRalentiRefuse, textesSansIA, vitesseLtxCombat,
 } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
@@ -187,7 +187,9 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         }
       } else if (refaite) {
         const k = s.clips.indexOf(refaite);
-        const seule = { ...g, demande: refaite.demande!, sequences: [], personnages: [], transformer: undefined };
+        // Une seule séquence d'un combat (« il se relève ») garde les règles du combat
+        const categorie = g.categorie === "auto" && !sansCombat(g) ? ("realiste" as const) : g.categorie;
+        const seule = { ...g, categorie, demande: refaite.demande!, sequences: [], personnages: [], transformer: undefined };
         const r = await ecrireTextes(seule, [{ ...refaite, demandee: 0 }], refaite.coupe ? undefined : (s.clips[k - 1]?.image ?? s.depart.chemin));
         if (r) refaite.texte = r.clips[0];
       }
@@ -260,7 +262,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
     if (s.etape === "montage") {
       const fini = await faire(s.montage, SERVEURS_LOCAUX.action, async () => ({
         mode: "montage",
-        clips: await Promise.all(s.clips.map(async (c, k) => ({ url: await lien(c.video!), vitesse: c.vitesse, texte: c.texte, combat: estUnCombat(c.texte ?? "") || CATEGORIES[g.categorie].combat, coupe: k === 0 || Boolean(c.coupe) }))),
+        clips: await Promise.all(s.clips.map(async (c, k) => ({ url: await lien(c.video!), vitesse: c.vitesse, texte: c.texte, combat: estUnCombat(c.texte ?? "") || categorieReelle(g).combat, coupe: k === 0 || Boolean(c.coupe) }))),
         format: g.format, hauteur: Number.parseInt(g.resolution, 10), fps: g.fps, bruitage: g.bruitage, seed: g.seed,
         ...(g.son ? { son_url: await lien(g.son) } : {}), video_path: p.video, upload_url: await depot(p.video),
       }));
