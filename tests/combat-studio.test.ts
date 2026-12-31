@@ -20,7 +20,7 @@ refuse({ demande, reference: "p1/mouvements/a.mp4" }, /image de départ ou un pe
 refuse({ demande, transformer: true, reference: "p1/mouvements/a.mp4" }, /vidéo à transformer/);
 // Valeurs par défaut, et hors des limites
 const d = ok({ demande, fps: 7, vitesse: 9, duree: "", categorie: "toString", effets: ["pluie", "pluie", "x"], intensite: 8 });
-assert.deepEqual([d.fps, d.vitesse, d.duree, d.categorie, d.effets, d.intensite, d.resolution], [30, 2, 5, "realiste", ["pluie"], 3, "1080p"]);
+assert.deepEqual([d.fps, d.vitesse, d.duree, d.categorie, d.effets, d.intensite, d.resolution], [30, 2, 5, "auto", ["pluie"], 3, "1080p"]);
 assert.equal(ok({ demande, seed: "0" }).seed, 0);
 // Moteur automatique et enchaînement
 const m = (p: object) => C.planifierCombat(ok({ intensite: 1, ...p })).map((x) => x.moteur);
@@ -43,6 +43,31 @@ for (const duree of [1, 5.5, 5.6, 7.3, 11, 23.4, 61]) {
   const p = C.planifierCombat(ok({ demande, duree, intensite: 1 }));
   assert.ok(Math.abs(p.reduce((t, x) => t + x.duree, 0) - duree) <= 0.13 && p.every((x) => x.duree <= 5.75 && x.duree >= 1), `${duree} : ${p.map((x) => x.duree)}`);
 }
+// Tout scénario : les règles de combat ne servent que si la demande parle d'un combat
+const consigne = (p: object) => { const x = ok(p); return C.consigneCombat(x, 1) + C.demandeCombat(x, C.planifierCombat(x)); };
+for (const x of ["Mitsiky ilay tovovavy ary mampiseho ny tavoahangy.", "Publicité pour un savon : une femme se lave les mains.", "A boy kicks the ball to his sister.", "Mandaka baolina ny zaza."])
+  for (const categorie of ["auto", "publicite", "libre", undefined]) {
+    const t = consigne({ demande: x, categorie });
+    assert.ok(t.includes("any kind of scene") && !/fictional action movie|After each strike|the hit person|Realistic live-action fight/.test(t), `${x} ${categorie}`);
+  }
+// Un combat demandé sans choisir de catégorie : exactement les mêmes textes qu'avec « Combat réaliste »
+for (const x of [demande, "Miady anaty lalana ny lehilahy roa. Mandaka ilay mena akanjo.", "Deux boxeurs se battent."]) {
+  const [a, r] = [ok({ demande: x, seed: 1 }), ok({ demande: x, seed: 1, categorie: "realiste" })];
+  assert.equal(consigne({ demande: x, seed: 1 }), consigne({ demande: x, seed: 1, categorie: "realiste" }), x);
+  assert.equal(C.promptCombat(a, { camera: "fixe" }, "He runs."), C.promptCombat(r, { camera: "fixe" }, "He runs."));
+  assert.equal(C.promptImageCombat(a, "Two men."), C.promptImageCombat(r, "Two men."));
+}
+assert.doesNotMatch(C.promptCombat(ok({ demande: "Une tasse de thé" }), { camera: "fixe" }, "Steam rises."), /full bodies|fight/i);
+// Sans image, les personnes sont malgaches, sauf si la demande dit autre chose ou s'il n'y a personne
+const malgache = (p: object, gens = "a young woman: yellow dress") => C.promptCombat(ok(p), { camera: "auto" }, "She smiles.", gens).includes("Black Malagasy");
+assert.deepEqual([{ demande: "Mitsiky ilay tovovavy." }, { demande }, { demande: "Une femme boit un café." }].map((p) => malgache(p)), [true, true, true]);
+assert.deepEqual([{ demande: "Mitsiky ilay vazaha." }, { demande: "A blonde woman smiles." }, { demande: "Un touriste français marche." }, { demande, photo: "p1/photos/a.jpg" }].map((p) => malgache(p)), [false, false, false, false]);
+assert.equal(malgache({ demande: "Une baleine saute." }, ""), false);
+// Une seule personne : pas de « All the people », qui en dessinait plusieurs ; chacune porte sa peau et son origine
+const gensMg = (gens: string, texte = "A young Malagasy woman in a Malagasy house smiles.") => C.promptCombat(ok({ demande: "Mitsiky izy." }), { camera: "auto" }, texte, gens);
+assert.ok(!gensMg("Malagasy, light brown skin: red dress").includes("All the people"));
+assert.ok(gensMg("Malagasy, light brown skin: red dress. Malagasy, dark brown skin: blue shirt").includes("All the people are Black Malagasy people"));
+assert.match(gensMg("Malagasy, brown skin: red dress"), /A young Black Malagasy woman in a Malagasy house smiles.*Black Malagasy, medium brown skin: red dress/);
 // Textes
 const g = ok({ demande, intensite: 1, sequences: [{ demande: "jab" }, { demande: "low kick", moteur: "t2v" }], effets: ["fumee"], personnages: [{ photo: "p1/photos/a.jpg", nom: "Rado" }] });
 // Le nombre d'actions par clip monte avec l'intensité

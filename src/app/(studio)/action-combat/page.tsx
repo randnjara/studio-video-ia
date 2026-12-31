@@ -12,7 +12,7 @@ export default async function PageActionCombat() {
   return (
     <div className="flex flex-col gap-6">
       <EnTete Icone={Swords} titre="Action &amp; Combat" dore="Studio">
-        Combats, cascades et effets spéciaux de fiction, à partir d&apos;un texte, d&apos;une image ou d&apos;une vidéo. Tout est calculé sur le PC du
+        Tout scénario : publicité, histoire, sport, nature, combats et cascades de fiction, à partir d&apos;un texte, d&apos;une image ou d&apos;une vidéo. Tout est calculé sur le PC du
           studio. Écrivez en malgache, en français ou en anglais.
       </EnTete>
       <ContenuCombat bibliotheque={bibliotheque} responsable={profile.role === "responsable" || Boolean(profile.super_admin)} />

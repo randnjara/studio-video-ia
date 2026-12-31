@@ -52,7 +52,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("texte");
   const [demande, setDemande] = useState("");
-  const [categorie, setCategorie] = useState<Categorie>("realiste");
+  const [categorie, setCategorie] = useState<Categorie>("auto");
   const [effets, setEffets] = useState<Effet[]>([]);
   const [camera, setCamera] = useState<Camera>("auto");
   const [intensite, setIntensite] = useState("auto");
@@ -215,7 +215,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
           id="demande-combat"
           rows={4}
           className="champ max-h-96 min-h-28 resize-y [field-sizing:content]"
-          placeholder="Ex. : Miady anaty lalana misy orana ny lehilahy roa. Mandaka ilay mena akanjo, dia mihemotra ilay mainty akanjo."
+          placeholder="Publicité, tantara, ady… Ex. : Mitsiky ilay tovovavy ao an-dakozia, maka ny tavoahangy ranom-boankazo eo ambony latabatra, dia mampiseho azy amin'ny caméra."
           value={demande}
           onFocus={() => (cible.current = null)}
           onChange={(e) => setDemande(e.target.value)}
@@ -263,7 +263,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
                 <X className="size-4" aria-hidden />
               </button>
             </div>
-            <textarea rows={2} className="champ resize-y text-sm" aria-label={`Action de la séquence ${k + 1}`} placeholder="Qui fait quoi, et comment l'autre réagit" value={s.demande} onFocus={() => (cible.current = s.cle)} onChange={(e) => changerSequence(s.cle, { demande: e.target.value })} />
+            <textarea rows={2} className="champ resize-y text-sm" aria-label={`Action de la séquence ${k + 1}`} placeholder="Qui fait quoi, où, et comment" value={s.demande} onFocus={() => (cible.current = s.cle)} onChange={(e) => changerSequence(s.cle, { demande: e.target.value })} />
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               <Nombre titre="Durée (secondes)" valeur={s.duree} changer={(v) => changerSequence(s.cle, { duree: v })} />
               <Choix titre="Vitesse" valeur={s.vitesse} changer={(v) => changerSequence(s.cle, { vitesse: v })} options={VITESSES_CHOIX} />
