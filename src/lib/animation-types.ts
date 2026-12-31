@@ -9,6 +9,8 @@ export const FORMATS = ["9:16", "16:9", "1:1"] as const;
 // « auto » : la cadence de la vidéo importée, ou 30 pour une image animée. Mêmes valeurs dans worker-latentsync/handler.py
 export const CADENCES = ["auto", 8, 12, 15, 16, 20, 23.976, 24, 25, 29.97, 30, 32, 48, 50, 60, 90, 120] as const;
 
+export const VOLUMES_MUSIQUE = ["doux", "normal", "fort"] as const; // worker/musique.py
+
 export type Reglages = {
   // Image de départ (et de fin), ou vidéo déjà faite dont seule la bouche est refaite
   photo?: string;
@@ -20,6 +22,8 @@ export type Reglages = {
   actions: { debut: number; fin: number; texte: string }[];
   source?: string;
   voix?: string;
+  musique?: string; // musique de fond, posée après la bouche : la personne ne la chante pas
+  volumeMusique?: (typeof VOLUMES_MUSIQUE)[number];
   synchro: boolean;
   prompt: string;
   negatif: string;
@@ -48,6 +52,7 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
   const photo = fichier(p.photo, "photos");
   const source = fichier(p.source, "mouvements");
   const voix = fichier(p.voix, "voix");
+  const musique = fichier(p.musique, "voix");
   const prompt = String(p.prompt ?? "").trim().slice(0, 40_000);
   if (!photo && !source) return "Ajoutez l'image de la personne, ou une vidéo déjà faite.";
   if (source && !voix) return "Ajoutez la voix à poser sur la vidéo.";
@@ -72,6 +77,7 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
     cles: source ? [] : (cles as Reglages["cles"]).sort((a, b) => a.t - b.t),
     actions: source ? [] : (actions as Reglages["actions"]).sort((a, b) => a.debut - b.debut),
     voix,
+    ...(musique ? { musique, volumeMusique: parmi(VOLUMES_MUSIQUE, p.volumeMusique, "normal") } : {}),
     synchro: Boolean(voix) && p.synchro !== false,
     prompt,
     negatif: String(p.negatif ?? "").trim().slice(0, 3000),

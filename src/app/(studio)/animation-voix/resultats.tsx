@@ -19,6 +19,7 @@ const ETAPES: Record<string, string> = {
   "animation-zone": "Correction de la zone peinte",
   "animation-bouche": "La bouche suit la voix",
   "animation-ecran": "Le jeu est posé sur l'écran",
+  "animation-musique": "La musique de fond est posée",
 };
 
 export type ResultatAnimation = {

@@ -84,6 +84,8 @@ export const TYPES: Record<string, { menu: string; champs: Champs }> = {
       video: video("Vidéo déjà faite : seule la bouche est refaite sur la voix"),
       suite: { genre: "suite", aide: "Numéro d'une animation : celle-ci la continue" },
       audio: audio("Voix ; sans « duree », la vidéo dure autant qu'elle"),
+      musique: audio("Musique de fond : personne ne la chante, elle passe sous la voix"),
+      volume_musique: choix(["doux", "normal", "fort"], "normal si absent"),
       synchro: vrai("Bouche calée sur la voix (oui si absent)"),
       texte: texte(40_000, "Les mouvements"),
       negatif: texte(3000, "Ce qu'il ne faut pas voir"),
