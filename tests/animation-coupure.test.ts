@@ -144,4 +144,25 @@ Object.assign(ligne.controle.animation, { reglages: importee, bouche: {}, clips:
 assert.equal(await passer(), "pret");
 assert.deepEqual(travaux.map((t) => [t.mode, Boolean(t.son_url), Boolean(t.musique_url)]), [[undefined, false, false], ["musique", true, false]]);
 assert.deepEqual([dureeSansVoix(5, [], [], true), dureeSansVoix(5, [2.5, 3.8], [], true), dureeSansVoix(5, [5], [], true), dureeSansVoix(5, [7, NaN], [], false), dureeSansVoix(5, [], [{ debut: 3, fin: 9 }, { debut: 6, fin: 8 }], false)], [5, 5, 6, 7, 8]);
+// Scènes différentes : chaque image ouvre la sienne par une coupe, écrite d'après sa photo et sa part de la demande
+const { decouper, partsDeLaDemande } = await import("@/lib/animation-types" as string);
+const film = lireReglages({ photo: "p1/photos/a.jpg", cles: [{ photo: "p1/photos/b.jpg", t: 5 }, { photo: "p1/photos/c.jpg", t: 10 }], scenes: true, prompt: "Plan 01 — Prisca\nElle rit.\n\nPlan 02 — Mario\nIl joue.\n\nPlan 03 — Sylvia\nElle dort.", duree: 17 }, "p1");
+const plansFilm = decouper(film) as { debut: number; duree: number; depart?: string; fin?: string }[];
+assert.deepEqual(plansFilm.map((x) => [x.debut, x.duree, x.depart?.slice(-5), x.fin]), [[0, 5, "a.jpg", undefined], [5, 5, "b.jpg", undefined], [10, 3.5, "c.jpg", undefined], [13.5, 3.5, undefined, undefined]]);
+assert.deepEqual((decouper({ ...film, scenes: undefined }) as { fin?: string }[]).map((x) => x.fin?.slice(-5)), ["b.jpg", "c.jpg", undefined, undefined]);
+assert.equal(partsDeLaDemande(film.prompt, 3)![1], "Plan 02 — Mario\nIl joue.");
+assert.deepEqual([partsDeLaDemande(film.prompt, 2), partsDeLaDemande("a\nb\nc", 3), partsDeLaDemande("a b", 2)], [null, ["a", "b", "c"], null]);
+const demandes: string[] = [];
+globalThis.fetch = (async (url: string, o?: { body?: string }) => {
+  if (!String(url).endsWith("/texte")) return Response.json(String(url).endsWith("/run") ? { id: "x" } : { status: "IN_QUEUE" });
+  const { demande } = JSON.parse(o!.body!) as { demande: string };
+  const n = Number(demande.match(/Number of clips: (\d+)/)?.[1] ?? 0);
+  if (n) demandes.push(demande);
+  return Response.json({ texte: n ? JSON.stringify({ clips: Array.from({ length: n }, (_, k) => `texte ${demandes.length}.${k}`) }) : '{"objets":[]}' });
+}) as typeof fetch;
+remettre();
+Object.assign(ligne.controle.animation, { etape: "texte", reglages: film, bouche: {}, clips: plansFilm });
+for (let i = 0; i < 6; i++) await passer();
+assert.deepEqual((ligne.controle.animation as unknown as { clips: { texte: string }[] }).clips.map((c) => c.texte), ["texte 1.0", "texte 2.0", "texte 3.0", "texte 3.1"]);
+assert.ok(demandes[1].includes("Il joue.") && !/Elle rit|Elle dort/.test(demandes[1]));
 console.log("animation coupée, échecs automatiques : ok");

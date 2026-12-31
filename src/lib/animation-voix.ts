@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeTextes, lireClips, lireEchiquier, lireImprimes, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
+import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeScene, demandeTextes, lireClips, lireEchiquier, lireImprimes, partagerPhrases, partsDeLaDemande, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -79,7 +79,7 @@ export function refaireSequence(e: Etat, k: number, demande: string, seed: numbe
   const s = reprendre(e);
   s.clips[k] = {
     debut: c.debut, duree: c.duree, depart: c.depart, seed,
-    fin: c.fin ?? (k < e.clips.length - 1 ? c.image : undefined),
+    fin: c.fin ?? (k < e.clips.length - 1 && !e.clips[k + 1].depart ? c.image : undefined),
     ...(demande ? { demande } : { texte: c.texte }),
   };
   return s;
@@ -263,9 +263,14 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     if (s.etape === "texte") {
       const sansTexte = s.clips.filter((c) => !c.ok && !c.texte);
       if (sansTexte.length && !sansTexte.some((c) => c.demande)) {
+        // Scènes différentes : chacune est écrite d'après sa propre photo
+        const debuts = s.clips.flatMap((c, k) => (k === 0 || c.depart ? [k] : []));
+        const i = g.scenes ? debuts.findLastIndex((k) => k <= s.clips.indexOf(sansTexte[0])) : -1;
+        const groupe = i < 0 ? s.clips : s.clips.slice(debuts[i], debuts[i + 1]);
         // Première fois : toutes les séquences ensemble, pour que chaque geste ne soit fait qu'une fois
-        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips), avantDe(0), s.clips.length, () => textesDeSecours(g, s.clips));
-        r?.forEach((t, k) => (s.clips[k].texte ??= sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, t)));
+        const r = await ecrireTexte(CONSIGNE_MOUVEMENT, i < 0 ? demandeTextes(g, groupe) : demandeScene(g, groupe, i, debuts.length), avantDe(i < 0 ? 0 : debuts[i]), groupe.length, () =>
+          i < 0 ? textesDeSecours(g, groupe) : textesDeSecours({ ...g, prompt: partsDeLaDemande(g.prompt, debuts.length)?.[i] ?? partagerPhrases(g.prompt, debuts.length)[i] }, groupe));
+        r?.forEach((t, k) => (groupe[k].texte ??= sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, t)));
       } else if (sansTexte.length) {
         const c = sansTexte.find((x) => x.demande)!;
         const seul = { ...g, prompt: c.demande!, actions: [] };

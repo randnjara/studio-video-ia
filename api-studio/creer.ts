@@ -211,13 +211,13 @@ async function lipsync(v: Lipsync, dire: Dire): Promise<Phase> {
 }
 
 // ------------------------------------------------------------------ Animation & Voix
-type Animation = Lu & { image?: Fichier; image_fin?: Fichier; images_cles?: { image: Fichier; t: number }[]; actions?: unknown[]; video_gestes?: Fichier; video?: Fichier; suite?: Autre; audio?: Fichier; musique?: Fichier; volume_musique?: string; texte?: string; duree?: number; format?: string };
+type Animation = Lu & { image?: Fichier; image_fin?: Fichier; images_cles?: { image: Fichier; t: number }[]; scenes?: boolean; actions?: unknown[]; video_gestes?: Fichier; video?: Fichier; suite?: Autre; audio?: Fichier; musique?: Fichier; volume_musique?: string; texte?: string; duree?: number; format?: string };
 async function reglagesAnimation(v: Animation, p: Poser, format: string) {
   const cles: { photo: string; t: number }[] = [];
   for (const c of v.images_cles ?? []) cles.push({ photo: await p.photo(c.image), t: c.t });
   return {
     ...(v.video ? { source: await p.video(v.video) } : { photo: v.image && (await p.photo(v.image)), fin: v.image_fin && (await p.photo(v.image_fin)), gestes: v.video_gestes && (await p.video(v.video_gestes)) }),
-    cles, actions: v.actions ?? [], voix: v.audio && (await p.son(v.audio)), musique: v.musique && (await p.son(v.musique)), volumeMusique: v.volume_musique, synchro: v.synchro, prompt: v.texte, negatif: v.negatif,
+    cles, scenes: v.scenes, actions: v.actions ?? [], voix: v.audio && (await p.son(v.audio)), musique: v.musique && (await p.son(v.musique)), volumeMusique: v.volume_musique, synchro: v.synchro, prompt: v.texte, negatif: v.negatif,
     duree: v.duree ?? v.audio?.duree, resolution: v.resolution, format, fps: v.fps, seed: v.graine, mouvement: v.mouvement,
     etapes: v.etapes, guidage: v.guidage, etapesBouche: v.etapes_bouche, guidageBouche: v.guidage_bouche,
   };
