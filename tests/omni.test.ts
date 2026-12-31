@@ -41,6 +41,15 @@ const tab = O.lireScenes(rep([scene({ action: "@2 walks out of the frame. @1 sit
 assert.deepEqual([tab.creees.length, tab.scenes[0].action, tab.scenes[0].gens.map((x) => x.id)], [0, "@2 walks out of the frame. @1 sits on the old table and smiles.", ["1", "2"]]);
 
 // Mémoire : l'objet déplacé reste à sa nouvelle place, même si l'IA l'oublie ou le remet à l'ancienne
+// Une action par scène courte : celle qui déplace l'objet d'abord ; deux dès 8 secondes
+const trois = "@1 lowers @3 and places it on the floor. @2 walks out of the frame. @1 sits down on the stool.";
+assert.equal(O.garderActions(trois, 5, ["3"]), "@1 lowers @3 and places it on the floor.");
+assert.equal(O.garderActions(trois, 8, ["3"]), "@1 lowers @3 and places it on the floor. @2 walks out of the frame.");
+assert.equal(O.garderActions("@2 sits down. @1 puts @3 on the floor.", 5, ["3"]), "@1 puts @3 on the floor.");
+const parTerre = O.lireScenes(rep([scene({ action: trois, framing: "medium close-up", objects: [{ id: "3", start: "in the hands of @1", end: "on the floor near the table" }] })]), refs, 1, [5])!.scenes[0];
+assert.equal(parTerre.action, "@1 lowers @3 and places it on the floor.");
+assert.match(parTerre.cadre, /wide shot.*floor/);
+
 const S = (p: Partial<O.SceneOmni>): O.SceneOmni => ({ lieu: "4", gens: [{ id: "1", pose: "stands" }], objets: [], cadre: "wide shot", action: "@1 smiles.", camera: "fixed", ...p });
 const [table, sol] = ["on the wooden table", "on the floor in front of the table"];
 const m = O.continuite([

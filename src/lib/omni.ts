@@ -201,7 +201,7 @@ export async function avancerOmni(supabase: SupabaseClient, projectId: string, p
       const refaite = s.scenes.findIndex((x) => x.demande);
       if (s.scenes.some((x) => !x.plan)) {
         const n = s.scenes.length;
-        const r = await questionner(CONSIGNE_REALISATEUR, motsMalgaches(demandeRealisateur(g.script, s.refs, s.scenes.map((x) => x.duree))), (t) => lireScenes(t, s.refs, n));
+        const r = await questionner(CONSIGNE_REALISATEUR, motsMalgaches(demandeRealisateur(g.script, s.refs, s.scenes.map((x) => x.duree))), (t) => lireScenes(t, s.refs, n, s.scenes.map((x) => x.duree)));
         if (r === null) throw new Error("L'IA du PC n'a pas pu partager l'histoire en scènes. Réessayez, ou écrivez-la plus simplement.");
         if (r) {
           s.refs.push(...r.creees);
@@ -209,7 +209,7 @@ export async function avancerOmni(supabase: SupabaseClient, projectId: string, p
         }
       } else if (refaite >= 0) {
         const x = s.scenes[refaite];
-        const r = await questionner(CONSIGNE_REALISATEUR, motsMalgaches(demandeUneScene(x.demande!, g.script, s.refs, s.scenes.map((y) => y.plan), refaite, x.duree)), (t) => lireScenes(t, s.refs, 1));
+        const r = await questionner(CONSIGNE_REALISATEUR, motsMalgaches(demandeUneScene(x.demande!, g.script, s.refs, s.scenes.map((y) => y.plan), refaite, x.duree)), (t) => lireScenes(t, s.refs, 1, [x.duree]));
         if (r === null) throw new Error(`L'IA du PC n'a pas pu réécrire la scène ${refaite + 1}. Réessayez.`);
         if (r) {
           s.refs.push(...r.creees);
