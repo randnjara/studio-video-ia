@@ -17,10 +17,12 @@ FICHIERS = {
     "animate_lora": ("loras", "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors"),
     "animate_lumiere": ("loras", "wan2.2_animate_14B_relight_lora_bf16.safetensors"),
     "vision": ("clip_vision", "clip_vision_h.safetensors"),
+    "r2v": ("diffusion_models", "Wan21_SkyReelsV3-R2V_fp8_scaled_mixed.safetensors"),
 }
 BESOINS = {
     "t2v": ["texte", "vae", "t2v_haut", "t2v_bas", "t2v_lora_haut", "t2v_lora_bas"],
     "animate": ["texte", "vae", "animate", "animate_lora", "animate_lumiere", "vision"],
+    "r2v": ["texte", "vae", "r2v"],
 }
 
 
@@ -73,6 +75,21 @@ def t2v(prompt, negatif, largeur, hauteur, secondes, seed, rapide=True, rythme=1
     un = g.ajouter("KSamplerAdvanced", model=haut(), add_noise="enable", latent_image=vide(), start_at_step=0, end_at_step=coupe, return_with_leftover_noise="enable", **commun)
     deux = g.ajouter("KSamplerAdvanced", model=bas(), add_noise="disable", latent_image=un(), start_at_step=coupe, end_at_step=pas, return_with_leftover_noise="disable", **commun)
     enregistrer(g, g.ajouter("VAEDecode", samples=deux(), vae=vae())(), rythme)
+    return g
+
+
+def r2v(prompt, largeur, hauteur, secondes, seed, photos, etapes=8):
+    """Images de référence vers vidéo : SkyReels V3 R2V. Réglages de ses auteurs : 8 étapes sans guidage, UniPC, décalage 5,
+    24 images par seconde. photos : 1 à 4 noms de fichiers du dossier d'entrée, déjà à la taille de la vidéo sur fond blanc."""
+    g = Graphe()
+    vae, plus, moins = base(g, prompt, "")
+    lues = [g.ajouter("LoadImage", image=p)() for p in photos]
+    toutes = lues[0]
+    for x in lues[1:]:
+        toutes = g.ajouter("ImageBatch", image1=toutes, image2=x)()
+    c = g.ajouter("WanPhantomSubjectToVideo", positive=plus(), negative=moins(), vae=vae(), width=multiple(largeur), height=multiple(hauteur), length=-(-round(secondes * 24) // 4) * 4 + 1, batch_size=1, images=toutes)
+    e = g.ajouter("KSampler", model=modele(g, "r2v", [], 5.0)(), seed=seed, steps=etapes, cfg=1.0, sampler_name="uni_pc", scheduler="simple", positive=c(0), negative=c(1), latent_image=c(3), denoise=1.0)
+    enregistrer(g, g.ajouter("VAEDecode", samples=e(), vae=vae())(), 24 / IPS)
     return g
 
 

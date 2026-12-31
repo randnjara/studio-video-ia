@@ -20,6 +20,8 @@ import nodes, execution
 asyncio.run(nodes.init_extra_nodes(init_custom_nodes=False))
 essais = {"t2v rapide": gr.t2v("two men fight", "", 832, 480, 5, 1), "t2v qualité": gr.t2v("x", "blur", 480, 832, 5, 1, rapide=False),
           "animate 1 passage": gr.animate("a fighter", "", 832, 480, 60, 1, "photo.png", "pose.mp4", "visage.mp4"), "animate 3 passages": gr.animate("a fighter", "", 480, 832, 200, 1, "photo.png", "pose.mp4", "visage.mp4")}
+for n in (1, 4):
+    essais[f"r2v {n} image(s)"] = gr.r2v("a woman in a kitchen", 1280, 720, 5, 1, ["photo.png"] * n)
 rate = 0
 for nom, g in essais.items():
     r = asyncio.run(execution.validate_prompt("x", dict(g), None))
