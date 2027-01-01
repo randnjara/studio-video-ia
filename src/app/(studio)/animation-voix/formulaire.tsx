@@ -4,6 +4,8 @@ import { AudioLines, ChevronDown, Dices, FileVideo, Film, Images, Layers, Loader
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Reglage } from "@/components/reglage";
+import { ViderFormulaire } from "@/components/vider-formulaire";
+import { useBrouillon } from "@/lib/brouillon";
 import { CADENCES, NEGATIF_ANIMATION, PREFIXE_ANIMATION, RESOLUTIONS, decouper, dureeSansVoix, lireReglages } from "@/lib/animation-types";
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
@@ -72,6 +74,11 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [guidageBouche, setGuidageBouche] = useState("");
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const brouillon = useBrouillon("animation-voix", {
+    mode: [mode, setMode], photo: [photo, setPhoto], fin: [fin, setFin], gestes: [gestes, setGestes], source: [source, setSource], voix: [voix, setVoix], musique: [musique, setMusique], volumeMusique: [volumeMusique, setVolumeMusique], dureeVoix: [dureeVoix, setDureeVoix], voixEntiere: [voixEntiere, setVoixEntiere], morceau: [morceau, setMorceau], morceauxFaits: [morceauxFaits, setMorceauxFaits], prompt: [prompt, setPrompt],
+    clesPosees: [clesPosees, setCles], scenesVoulues: [scenesVoulues, setScenes], actions: [actions, mouvements.changer],
+    dDepart: [dDepart, setDDepart], dFinale: [dFinale, setDFinale], negatif: [negatif, setNegatif], moteur: [moteur, setMoteur], commeVoix: [commeVoix, setCommeVoix], duree: [duree, setDuree], resolution: [resolution, setResolution], format: [format, setFormat], cadrage: [cadrage, setCadrage], formatSource: [formatSource, setFormatSource], fps: [fps, setFps], mouvement: [mouvement, setMouvement], fond: [fond, setFond], seed: [seed, setSeed], etapes: [etapes, setEtapes], guidage: [guidage, setGuidage], etapesBouche: [etapesBouche, setEtapesBouche], guidageBouche: [guidageBouche, setGuidageBouche],
+  });
 
   // L'aperçu montre la photo comme elle sera filmée
   useEffect(() => {
@@ -394,6 +401,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
               {etape ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Sparkles className="size-6" aria-hidden />}
               {etape ?? "Créer la vidéo"}
             </button>
+            <ViderFormulaire brouillon={brouillon} inactif={Boolean(etape)} />
           </div>
         </section>
       </div>
