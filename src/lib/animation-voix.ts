@@ -260,7 +260,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   const preparerClip = async (k: number) => {
     const c = s.clips[k];
     if (c.inter?.pour !== c.texte) c.inter = { pour: c.texte };
-    c.inter = await preparer(c.inter, { texte: c.texte!, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && k < s.clips.length - 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture) }, { questionner: lireAvecIA, faire, lien, depot });
+    c.inter = await preparer(c.inter, { texte: c.texte!, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && s.clips.length > 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture) }, { questionner: lireAvecIA, faire, lien, depot });
     return Boolean(c.inter.fini);
   };
 
