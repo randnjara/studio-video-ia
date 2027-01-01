@@ -39,6 +39,7 @@ export type ResultatAnimation = {
   jeu: { avant: string | null } | null;
   // Séquences où l'arrière-plan fixe n'a pas pu être posé, et pourquoi
   fondLibre: string[];
+  ecranLibre: string[];
   jeuLibre: string | null;
   erreur: string | null;
 };
@@ -203,6 +204,7 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
                 </div>
               )}
               {r.jeuLibre ? <p className="text-xs text-alerte">{r.jeuLibre} Le bouton « Jeu » permet de choisir les coups.</p> : null}
+              {r.ecranLibre.length ? <p className="text-xs text-alerte">L&apos;écran n&apos;a pas pu répondre, il reste comme Wan l&apos;a fait. {r.ecranLibre.join(" ; ")}.</p> : null}
               {r.fondLibre.length ? <p className="text-xs text-alerte">Arrière-plan fixe non posé, il reste comme Wan l&apos;a fait. {r.fondLibre.join(" ; ")}.</p> : null}
             </article>
           );

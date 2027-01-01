@@ -1,9 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
+import { type Interaction, aPreparer, entreeEcran, preparer, surTelephone } from "@/lib/interactions";
 import { motsMalgaches } from "@/lib/objets-photo";
 import {
   CONSIGNE_ANALYSE, CONSIGNE_CONTROLE, CONSIGNE_REALISATEUR, type MoteurOmni, NEGATIF_OMNI, type Pas, type RefOmni, type ReglagesOmni, type Role, type SceneOmni, cleFiche, clePlaque, continuite, demandeAnalyse,
-  demandeControle, demandeRealisateur, demandeUneScene, lireAnalyse, lireControle, lireScenes, moteurDe, parId, pasFiche, pasImage, pasPlaque, promptCreation, promptVideo, refsVace, demandeSky, TAILLES_SKY,
+  demandeControle, demandeRealisateur, demandeUneScene, lireAnalyse, lireControle, lireScenes, moteurDe, nommer, parId, pasFiche, pasImage, pasPlaque, promptCreation, promptVideo, refsVace, demandeSky, TAILLES_SKY,
 } from "@/lib/omni-types";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
@@ -18,7 +19,7 @@ type Image = Travail & { pas?: number; chemin?: string; essai?: number };
 type Controle = { fait?: boolean; defauts?: string[]; illisible?: boolean };
 export type SceneEtat = Travail & {
   duree: number; plan?: SceneOmni; demande?: string; moteur?: MoteurOmni; seed?: number; image: Image & { controle?: Controle };
-  video?: string; fin?: string; essai?: number; controle?: Controle; memoire?: string; garde?: boolean; utilise?: Exclude<MoteurOmni, "auto">;
+  video?: string; fin?: string; essai?: number; controle?: Controle; memoire?: string; garde?: boolean; inter?: Interaction; utilise?: Exclude<MoteurOmni, "auto">;
 };
 export type EtapeOmni = "analyse" | "texte" | "references" | "images" | "controle" | "scenes" | "controle-fin" | "montage" | "pret";
 export type EtatOmni = {
@@ -289,7 +290,17 @@ export async function avancerOmni(supabase: SupabaseClient, projectId: string, p
           nom: `Scène ${k + 1}`, t: x, serveur: SERVEUR[moteur],
           faire: async () => {
             const [video, fin] = [`${base}-scene${k}-${x.essai ?? 0}.mp4`, `${base}-scene${k}-${x.essai ?? 0}.jpg`];
+            // Un écran touché dans cette scène (SkyReels n'a pas d'image de départ où le lire)
+            const texte = nommer(x.plan!.action, R, x.plan!.gens);
+            if (moteur !== "sky" && !x.job && aPreparer(x.inter, texte)) {
+              x.inter = await preparer(x.inter, { texte, demande: motsMalgaches(g.script), image: x.image.chemin!, format: g.format, seed: g.seed, base, arrivee: false }, {
+                questionner: async (systeme, demande, image, lire, secours) => { const r = await questionner(systeme, demande, lire, image); return r === undefined ? null : (r ?? secours()); },
+                faire, lien, depot,
+              });
+              if (!x.inter.fini) return;
+            }
             const fini = await faire(x, SERVEUR[moteur], async () => ({
+              ...(moteur === "sky" ? {} : entreeEcran(x.inter, surTelephone(`${texte} ${g.script}`))),
               prompt: promptVideo(x.plan!, R), negative_prompt: NEGATIF_OMNI, image_url: await lien(x.image.chemin!), format: g.format, resolution: moteur === "vace" ? "480p" : "720p", duration: x.duree,
               seed: ((x.seed ?? g.seed) + k + 7919 * (x.essai ?? 0)) % 2_147_483_647, video_path: video, upload_url: await depot(video), last_frame_path: fin, last_frame_upload_url: await depot(fin), sans_finition: true,
               ...(moteur === "vace" ? { mode: "vace", reference_urls: await Promise.all(refsVace(x.plan!, R).map((r) => lien(chemins(r)))) } : {}),

@@ -52,7 +52,8 @@ assert.equal(await passer(), "attendre");
 assert.equal(lances, 1, "le calcul n'est lancé qu'une fois");
 
 // Échecs : la partie se lance seule après la bouche quand l'échiquier est lu ; si elle échoue, la vidéo sort quand même
-const { partieDe, surTelephone, mainsNommees } = await import("@/lib/animation-voix" as string);
+const { partieDe, mainsNommees } = await import("@/lib/animation-voix" as string);
+const { surTelephone } = await import("@/lib/interactions" as string);
 const coins = [[0.2, 0.1], [0.8, 0.1], [0.8, 0.5], [0.2, 0.5]];
 const plateau = `....k...${".".repeat(48)}....K..R`;
 const vu = { coins, plateau, retourne: false };
