@@ -8,7 +8,7 @@ import { pcInjoignable } from "@/lib/reprise";
 // façon de questionner l'IA du PC et de suivre un calcul ; ici se décide ce qui est nécessaire à ce clip, et rien d'autre.
 // Un échec ici n'arrête jamais la vidéo : le clip est alors fait comme avant, et la raison est gardée.
 
-const ESSAIS = 3; // images « après » faites au plus
+const ESSAIS = 2; // images « après » faites au plus
 type Travail = { job?: string; ok?: boolean; ratees?: number };
 export type Interaction = {
   pour?: string; // le texte du clip analysé : un texte refait est réanalysé

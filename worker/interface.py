@@ -10,6 +10,8 @@ import numpy as np
 APPUI_S = 0.16  # l'élément s'enfonce
 ONDE_S = 0.45  # le rond qui s'ouvre sous le doigt
 
+CONTACT = 0.22  # un doigt touche à moins de cette distance, en largeurs d'écran
+
 
 def caler(image, coins):
     """Les quatre coins donnés à peu près (pixels), ramenés sur les vrais bords de l'écran : sur chaque côté, la droite où la
@@ -58,7 +60,7 @@ def caler(image, coins):
     return neufs if np.linalg.norm(neufs - coins, axis=1).max() < 2.5 * loin else coins
 
 
-def par_le_bord(images, coins, places):
+def par_le_bord(images, coins, places, images_taille):
     """Les places d'un téléphone tenu en main, recalées sur son seul bord. Le moteur vidéo fait parfois défiler la page : suivre ce
     que montre l'écran emporterait alors l'écran hors du téléphone."""
     c0, cote = coins.mean(0), np.sqrt(cv2.contourArea(coins.astype(np.float32)))
@@ -67,6 +69,10 @@ def par_le_bord(images, coins, places):
     e = min(1.0, 260 / cote)
     petit = lambda q: (q - (x0, y0)) * e
     ref = anneau = avant = None
+    # Un côté hors de l'image ne dit plus la taille de l'écran : il ne peut alors que glisser et tourner
+    h, l = images_taille
+    entier = coins[:, 0].min() > 0 and coins[:, 1].min() > 0 and coins[:, 0].max() < l and coins[:, 1].max() < h
+    modele = cv2.MOTION_AFFINE if entier else cv2.MOTION_EUCLIDEAN
     sortie = []
     for i, image in enumerate(images):
         if i >= len(places):
@@ -88,7 +94,7 @@ def par_le_bord(images, coins, places):
             if depart is None:
                 continue
             try:
-                note, M = cv2.findTransformECC(ref, g, depart.astype(np.float32).copy(), cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 40, 1e-4), anneau, 3)
+                note, M = cv2.findTransformECC(ref, g, depart.astype(np.float32).copy(), modele, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 40, 1e-4), anneau, 3)
                 d, a = np.linalg.svd(M[:, :2])[1], np.linalg.det((avant if avant is not None else M)[:, :2])
                 if d[0] / d[1] < 1.06 and abs(np.linalg.det(M[:, :2]) / a - 1) < 0.03:  # un téléphone ne s'étire pas
                     essais.append((note, M))
@@ -183,6 +189,15 @@ class Interface:
         return image
 
 
+def cadrer(ecran, source, taille):
+    """Coins et éléments lus sur la photo (0 à 1), ramenés au cadre de la vidéo : la photo y est agrandie et coupée au milieu."""
+    (sl, sh), (l, h) = source, taille
+    e = max(l / sl, h / sh)
+    x = lambda v: (v * sl * e - (sl * e - l) / 2) / l
+    y = lambda v: (v * sh * e - (sh * e - h) / 2) / h
+    return {**ecran, "coins": [[x(a), y(b)] for a, b in ecran["coins"]], "touches": [{**t, "boite": [x(t["boite"][0]), y(t["boite"][1]), x(t["boite"][2]), y(t["boite"][3])]} for t in ecran["touches"]]}
+
+
 def doigts_tendus(images):
     """Les doigts, d'après leurs articulations : sur une icône orange, leur couleur ne suffit pas à les voir. Un masque 0 à 1 par image."""
     import devant
@@ -211,19 +226,31 @@ def contacts(images, places, rect, boites, fps, total):
     import devant
 
     pas, l, h = max(1, round(fps / 8)), rect[2][0], rect[2][1]
+    tient = None  # les poignets de la première image
     vus = []  # (instant, bouts de doigts dans la toile)
     for i, image in enumerate(images):
         if i >= total or i % pas:
             continue
         H = cv2.getPerspectiveTransform(places[i].astype(np.float32), rect)
-        # De chaque main, le doigt tendu : le bout le plus loin du poignet, pas les doigts repliés
-        bouts = []
+        H = H.astype(np.float64)
+        # La main qui tient le téléphone bouge avec lui : elle n'y touche que du pouce. Une autre main : son doigt tendu, le bout le
+        # plus loin du poignet, pas les doigts repliés
+        bouts, poignets = [], []
         for pts, conf in devant.gens(image):
             for m in (91, 112):
                 tendus = [k for k in range(m + 4, m + 21, 4) if conf[k] > 0.35]
-                if conf[m] > 0.3 and tendus:
+                if conf[m] <= 0.3 or not tendus:
+                    continue
+                w = cv2.perspectiveTransform(np.float64(pts[m]).reshape(1, 1, 2), H).ravel()
+                poignets.append(w)
+                if tient is not None and any(np.linalg.norm(w - x) < 0.25 * l for x in tient):
+                    if conf[m + 4] > 0.35:
+                        bouts.append(pts[m + 4])
+                else:
                     bouts.append(pts[max(tendus, key=lambda k: np.linalg.norm(pts[k] - pts[m]))])
-        vus.append((i / fps, cv2.perspectiveTransform(np.float64(bouts).reshape(-1, 1, 2), H.astype(np.float64)).reshape(-1, 2) if bouts else np.zeros((0, 2))))
+        if tient is None:
+            tient = poignets
+        vus.append((i / fps, cv2.perspectiveTransform(np.float64(bouts).reshape(-1, 1, 2), H).reshape(-1, 2) if bouts else np.zeros((0, 2))))
     fin, n, quand, avant = total / fps, len(boites), [], 0.0
     for k, b in enumerate(boites):
         c, demi = np.float64([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]), np.float64([b[2] - b[0], b[3] - b[1]]) / 2
@@ -243,7 +270,7 @@ def contacts(images, places, rect, boites, fps, total):
         mieux = min(notes, default=None, key=lambda x: x[0])
         # Le doigt reste souvent posé : la première fois compte, dès qu'il est aussi près
         bon = next((x for x in notes if x[0] <= mieux[0] + 0.1 and x[3] <= mieux[3] + 0.03), None)
-        if bon and bon[3] < 0.22:
+        if bon and bon[3] < CONTACT:
             quand.append((bon[1], True, np.clip(bon[2], [b[0], b[1]], [b[2], b[3]])))
         else:
             quand.append((avant + max(0.6, (fin - avant) / (n - k + 1)), False, c))

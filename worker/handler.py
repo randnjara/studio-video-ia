@@ -710,10 +710,13 @@ def deposer_video(entree, images, secondes, fiche=None):
         if entree.get("interface") and not (isinstance((fiche or {}).get("echecs"), dict) and "raison" not in fiche["echecs"]):
             try:
                 import ecran
+                import interface
 
                 signaler("calcul", 100, "l'écran répond", forcer=True)
                 vivant = os.path.join(dossier, "ecran.mp4")
                 voulu, capture = entree["interface"], None
+                if entree.get("image_url"):  # lu sur la photo entière ; la vidéo n'en garde que son format
+                    voulu = interface.cadrer(voulu, telecharger_image(entree["image_url"]).size, video[0].size)
                 if voulu.get("capture_url"):  # une vraie application, filmée par la personne
                     capture = os.path.join(dossier, "capture")
                     reponse = requests.get(voulu["capture_url"], timeout=300)

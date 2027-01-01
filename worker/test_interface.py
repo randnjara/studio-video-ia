@@ -35,8 +35,13 @@ assert np.abs(interface.caler(plat, vrai) - vrai).max() < 1e-6
 # L'écran suit le téléphone, même quand sa page défile à l'envers
 suite = [telephone(2 * i, 3 * i)[0] for i in range(12)]
 trompe = np.array([vrai + [2 * i, -3 * i] for i in range(12)])
-q = interface.par_le_bord(iter(suite), vrai, trompe)
+q = interface.par_le_bord(iter(suite), vrai, trompe, (720, 1280))
 assert np.linalg.norm(q[-2] - (vrai + [20, 0]), axis=1).max() < 4, q[-2] - vrai
+
+# Photo debout, vidéo couchée : mêmes endroits de la photo
+c = interface.cadrer({"coins": [[0.5, 0.5], [1, 0.5], [1, 0.6], [0.5, 0.6]], "touches": [{"nom": "a", "boite": [0.25, 0.5, 0.75, 0.6]}]}, (900, 1600), (1280, 720))
+assert np.allclose(c["coins"][0], [0.5, 0.5]) and np.allclose(c["coins"][1], [1, 0.5]) and np.allclose(c["coins"][2][1], 0.5 + 0.1 * 1600 * 1280 / 900 / 720)
+assert interface.cadrer(c, (1280, 720), (1280, 720))["touches"][0]["nom"] == "a" and np.allclose(interface.cadrer(c, (1280, 720), (640, 360))["coins"], c["coins"])
 
 toile = np.full((800, 400, 3), 255, np.uint8)
 cv2.rectangle(toile, (60, 200), (160, 300), (220, 40, 40), -1)
