@@ -18,6 +18,8 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { ViderFormulaire } from "@/components/vider-formulaire";
+import { useBrouillon } from "@/lib/brouillon";
 import { dureeEtCalcul, envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto, planche } from "@/lib/envoi-photo";
 import { avecReprise } from "@/lib/renvoi-site";
@@ -219,6 +221,13 @@ export function CreationRapide({
   const [voixAudio, setVoixAudio] = useState<{ f: File; url: string; duree: number } | null>(null);
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const enFichiers = (l: File[]) => l.map((f) => ({ f, url: URL.createObjectURL(f) }));
+  const brouillon = useBrouillon(`creer-${specialite ?? "libre"}`, {
+    photos: [photos.map((x) => x.f), (l: File[]) => setPhotos(enFichiers(l))], lieux: [lieux.map((x) => x.f), (l: File[]) => setLieux(enFichiers(l))], produits: [produits.map((x) => x.f), (l: File[]) => setProduits(enFichiers(l))],
+    modele: [modele, (f: File | null) => (setModele(f), setApercuModele(f ? URL.createObjectURL(f) : null))], dureeModele: [dureeModele, setDureeModele], texte: [texte, setTexte], gestes: [gestes, setGestes], camera: [camera, setCamera], format: [format, setFormat], qualite: [qualite, setQualite], vitesse: [vitesse, setVitesse], duree: [duree, setDuree], hommeA: [hommeA, setHommeA], longueur: [longueur, setLongueur],
+    voixAudio: [voixAudio && { f: voixAudio.f, duree: voixAudio.duree }, (v: { f: File | null; duree: number } | null) => setVoixAudio(v?.f ? { f: v.f, duree: v.duree, url: URL.createObjectURL(v.f) } : null)],
+    suiteDe: [suiteDe, (id: string) => setSuiteDe(episodes.some((e) => e.id === id) ? id : "")],
+  });
 
   const choisirPhoto = (f: File | null | undefined) => {
     if (!f || !f.type.startsWith("image/")) return;
@@ -357,6 +366,7 @@ export function CreationRapide({
       const gestes = histoire && cameraTexte ? `${histoire}, ${cameraTexte}` : histoire;
       const r = await avecReprise(() => lancerLipsync(projet.id, { photo, gestes, voix: { mode: "audio", chemin, duree: v.duree, nom: v.f.name } }));
       if ("erreur" in r) throw new Error(r.erreur);
+      brouillon.vider();
       router.push(`/projets/${projet.id}/clips?lances=1`);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
@@ -399,6 +409,7 @@ export function CreationRapide({
           parole: paroleModele(),
         });
         if ("erreur" in r) throw new Error(r.erreur);
+        brouillon.vider();
         return router.push(`/projets/${projet.id}/clips?lances=1`);
       }
       setEtape("L'IA prépare les vidéos et les paroles…");
@@ -424,6 +435,7 @@ export function CreationRapide({
         const v = await poserParolesRapide(projet.id, x);
         if ("erreur" in v) throw new Error(v.erreur);
       }
+      brouillon.vider();
       router.push(`/projets/${projet.id}/clips?lances=${r.clips}`);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
@@ -714,6 +726,7 @@ export function CreationRapide({
         </div>
       </div>
       {erreur && <p className="px-1 text-sm text-alerte">{erreur}</p>}
+      <ViderFormulaire brouillon={brouillon} inactif={Boolean(etape)} />
       {paroles.length > 0 && !voixAudio && (
         <div className="flex flex-col gap-2 rounded-xl bg-surface-2/50 p-3 text-sm">
           <p className="font-semibold">Paroles repérées (voix et bouches faites d&apos;office)</p>

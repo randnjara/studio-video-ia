@@ -3,6 +3,8 @@
 import { Loader2, Plus, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ViderFormulaire } from "@/components/vider-formulaire";
+import { useBrouillon } from "@/lib/brouillon";
 import { DECORS, MELANGES, PREFIXE_CLIP, QUALITES, RYTHMES, type ReglagesClip, lireReglagesClip, minutesDeCalcul } from "@/lib/clip-types";
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
@@ -30,6 +32,7 @@ export function FormulaireClip() {
   const [r, setR] = useState<Pick<ReglagesClip, "melange" | "rythme" | "decors" | "qualite" | "danse" | "format">>({ melange: "equilibre", rythme: "normal", decors: "varies", qualite: "haute", danse: true, format: "16:9" });
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const brouillon = useBrouillon("clip-musical", { chanson: [chanson, setChanson], longueur: [longueur, setLongueur], debut: [debut, setDebut], fin: [fin, setFin], photos: [photos, setPhotos], gestes: [gestes, setGestes], demande: [demande, setDemande], paroles: [paroles, setParoles], r: [r, setR] });
   const change = (p: Partial<typeof r>) => setR((x) => ({ ...x, ...p }));
 
   function choisirChanson(f: File | null) {
@@ -112,6 +115,7 @@ export function FormulaireClip() {
           {etape ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Sparkles className="size-5" aria-hidden />} {etape ?? "Créer le clip"}
         </button>
         {manque && !etape ? <p className="-mt-2 text-center text-xs text-sourdine">{manque}</p> : null}
+        <ViderFormulaire brouillon={brouillon} inactif={Boolean(etape)} />
       </div>
     </div>
   );

@@ -7,6 +7,8 @@ import {
   CADENCES_COMBAT, CAMERAS, CATEGORIES, type Camera, type Categorie, type ChoixMoteur, EFFETS, type Effet, MOTEURS_COMBAT, NEGATIF_COMBAT, PREFIXE_COMBAT,
   INTENSITES, RESOLUTIONS_COMBAT, VITESSES, dureeFinale, lireReglagesCombat, planifierCombat,
 } from "@/lib/combat-types";
+import { ViderFormulaire } from "@/components/vider-formulaire";
+import { useBrouillon } from "@/lib/brouillon";
 import { envoyerVoix } from "@/lib/envoi-audio";
 import { dureeVideo, envoyerParMorceaux } from "@/lib/envoi-gros-fichier";
 import { envoyerPhoto } from "@/lib/envoi-photo";
@@ -76,6 +78,9 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const [avance, setAvance] = useState(false);
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const brouillon = useBrouillon("action-combat", {
+    mode: [mode, setMode], demande: [demande, setDemande], categorie: [categorie, setCategorie], effets: [effets, setEffets], camera: [camera, setCamera], intensite: [intensite, setIntensite], photo: [photo, setPhoto], personnages: [personnages, setPersonnages], video: [video, setVideo], geste: [geste, setGeste], personne: [personne, setPersonne], sequences: [sequences, setSequences], duree: [duree, setDuree], vitesse: [vitesse, setVitesse], moteur: [moteur, setMoteur], resolution: [resolution, setResolution], format: [format, setFormat], fps: [fps, setFps], qualite: [qualite, setQualite], seed: [seed, setSeed], negatif: [negatif, setNegatif], bruitage: [bruitage, setBruitage], son: [son, setSon],
+  });
   // Où s'écrit un mouvement choisi dans la bibliothèque : la demande, ou la dernière séquence touchée
   const cible = useRef<string | null>(null);
 
@@ -330,6 +335,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
 
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ligne pt-3">
         <span className="mr-auto text-xs text-sourdine">{manque ?? `${plans.length > 1 ? `${plans.length} calculs qui s'enchaînent, ` : ""}${dureeFinale(plans).toFixed(1)} s de vidéo.`}</span>
+        <ViderFormulaire brouillon={brouillon} inactif={Boolean(etape)} />
         <button type="button" className="bouton-creer" disabled={Boolean(manque || etape)} onClick={creer}>
           {etape ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
           {etape ?? "Créer la vidéo"}

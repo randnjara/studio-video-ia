@@ -3,6 +3,8 @@
 import { Loader2, Plus, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ViderFormulaire } from "@/components/vider-formulaire";
+import { useBrouillon } from "@/lib/brouillon";
 import { envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto } from "@/lib/envoi-photo";
 import { DUREE_MAX, DUREE_MIN, FORMATS_OMNI, MOTEURS_OMNI, PREFIXE_OMNI, ROLES, dureeValable, lireMoteur, lireReglagesOmni, minutesOmni } from "@/lib/omni-types";
@@ -27,6 +29,9 @@ export function FormulaireOmni() {
   const [dureeSon, setDureeSon] = useState(0);
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const brouillon = useBrouillon("omni", {
+    refs: [refs, (l: Ref[]) => setRefs(l.filter((r) => r.fichier))], script: [script, setScript], durees: [durees, setDurees], format: [format, setFormat], moteur: [moteur, setMoteur], son: [son, setSon], dureeSon: [dureeSon, setDureeSon],
+  });
   const zone = useRef<HTMLTextAreaElement>(null);
 
   const total = durees.reduce((s, d) => s + (dureeValable(d) ?? 0), 0);
@@ -102,6 +107,7 @@ export function FormulaireOmni() {
         <p className="-mt-2 text-center text-xs text-sourdine">
           {manque ?? `Vidéo de ${total.toFixed(1).replace(".0", "")} s en ${durees.length} scène${durees.length > 1 ? "s" : ""}, 1080p et 30 images/s. Calcul sur le PC : environ ${heures(minutesOmni(durees.map((d) => dureeValable(d) ?? 0), lireMoteur(moteur)))}.`}
         </p>
+        <ViderFormulaire brouillon={brouillon} inactif={Boolean(etape)} />
       </div>
     </div>
   );

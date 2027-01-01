@@ -3,6 +3,7 @@
 import { ArrowUp, Download, FileAudio, Loader2, Mic, Square, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useBrouillon } from "@/lib/brouillon";
 import { PREFIXE_CHANGEMENT, PROFILS_VOIX } from "@/lib/changeur-voix";
 import { createClient } from "@/lib/supabase/client";
 import { creerProjetRapide } from "../rapide/actions";
@@ -38,6 +39,7 @@ export function Changeur({ voix, resultats }: { voix: { id: string; nom: string 
     setAudio(f);
     setEcoute(f ? URL.createObjectURL(f) : null);
   }
+  useBrouillon("changer-voix", { mode: [mode, setMode], cible: [cible, setCible], force: [force, setForce], audio: [audio, choisirAudio] });
 
   async function demarrerMicro() {
     setErreur(null);

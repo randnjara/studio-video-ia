@@ -5,6 +5,8 @@ import { FileText, Loader2, MapPin, Plus, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
+import { ViderFormulaire } from "@/components/vider-formulaire";
+import { useBrouillon } from "@/lib/brouillon";
 import { envoyerPhoto } from "@/lib/envoi-photo";
 import { SCENARIO_MAX, clipsDuTexte } from "@/lib/scenario";
 import type { VoixRapide } from "../rapide/creation-rapide";
@@ -48,6 +50,7 @@ async function lireFichier(f: File): Promise<string> {
 // Page Film & Série : la création habituelle, ou le film long
 export function BasculeFilm({ children, voix, films }: { children: ReactNode; voix: VoixRapide[]; films: FilmListe[] }) {
   const [long, setLong] = useState(false);
+  useBrouillon("film-onglet", { long: [long, setLong] });
   return (
     <div className="flex flex-col gap-5">
       <div className="mx-auto flex gap-1 rounded-full border border-ligne bg-surface-2/60 p-1 text-sm font-semibold">
@@ -63,6 +66,8 @@ export function BasculeFilm({ children, voix, films }: { children: ReactNode; vo
   );
 }
 
+const avecUrl = (l: Photo[]) => l.filter((p) => p.fichier).map((p) => ({ ...p, url: URL.createObjectURL(p.fichier) }));
+
 function FilmLong({ voix, films }: { voix: VoixRapide[]; films: FilmListe[] }) {
   const router = useRouter();
   const [titre, setTitre] = useState("");
@@ -74,6 +79,9 @@ function FilmLong({ voix, films }: { voix: VoixRapide[]; films: FilmListe[] }) {
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const fichierTexte = useRef<HTMLInputElement>(null);
+  const brouillon = useBrouillon("film-long", {
+    titre: [titre, setTitre], scenario: [scenario, setScenario], format: [format, setFormat], secondes: [secondes, setSecondes], personnages: [personnages, (l: Photo[]) => setPersonnages(avecUrl(l))], lieux: [lieux, (l: Photo[]) => setLieux(avecUrl(l))],
+  });
 
   const photos = [...personnages, ...lieux];
   const sansNom = photos.some((p) => !p.nom.trim());
@@ -94,6 +102,7 @@ function FilmLong({ voix, films }: { voix: VoixRapide[]; films: FilmListe[] }) {
       }
       const r = await confierFilm(film.id, refs, secondes);
       if ("erreur" in r) throw new Error(r.erreur);
+      brouillon.vider();
       router.push(`/films/${film.id}`);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inattendue.");
@@ -157,6 +166,7 @@ function FilmLong({ voix, films }: { voix: VoixRapide[]; films: FilmListe[] }) {
         {erreur && <p className="message-erreur">{erreur}</p>}
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ligne pt-3">
           <span className="text-sm text-sourdine">{etape ?? manque ?? "Le studio lit d'abord le scénario. Aucune vidéo ne part avant votre accord."}</span>
+          <ViderFormulaire brouillon={brouillon} inactif={Boolean(etape)} />
           <button type="button" className="bouton flex items-center gap-2" disabled={Boolean(manque || etape)} onClick={envoyer}>
             {etape && <Loader2 className="size-4 animate-spin" aria-hidden />} Lire le scénario
           </button>

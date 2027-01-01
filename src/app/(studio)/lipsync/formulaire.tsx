@@ -3,6 +3,8 @@
 import { ArrowUp, FileAudio, Loader2, Mic, Plus, Square, Type, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { ViderFormulaire } from "@/components/vider-formulaire";
+import { useBrouillon } from "@/lib/brouillon";
 import { couperGestes } from "@/lib/gestes";
 import { dureeAudio, dureeEtCalcul, envoyerVoix, lireDureeVoix } from "@/lib/envoi-audio";
 import { envoyerPhoto } from "@/lib/envoi-photo";
@@ -86,6 +88,10 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
     setDureeVoix(null);
     if (f) dureeAudio(f).then(setDureeVoix, () => setDureeVoix(null));
   }
+
+  const brouillon = useBrouillon("lipsync", {
+    media: [media, (f: File | null) => (setMedia(f), setApercu(f ? URL.createObjectURL(f) : null))], audio: [audio, choisirAudio], mode: [mode, setMode], texte: [texte, setTexte], gestes: [gestes, setGestes], format: [format, setFormat],
+  });
 
   async function demarrerMicro() {
     setErreur(null);
@@ -270,6 +276,7 @@ export function FormulaireLipsync({ voix }: { voix: VoixLipsync[] }) {
         </div>
       </div>
       {erreur ? <p className="message-erreur">{erreur}</p> : null}
+      <ViderFormulaire brouillon={brouillon} inactif={Boolean(etape)} />
     </div>
   );
 }
