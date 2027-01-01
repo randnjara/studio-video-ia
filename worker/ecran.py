@@ -380,6 +380,7 @@ def doigts(images, coins, teinte, premiere, coins0, autre=False, vif=False):
             bord = (main > 0) & (cv2.erode(main, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) == 0)
             # Ni une peau, même à l'ombre ou en pleine lumière : vert, bleu, gris, ou bien plus rouge qu'elle
             main[bord & ((ycc[..., 1] < ycc[..., 2] + 5) | ((loin > 1.3 * ecart) & (ycc[..., 1] > m[0] + 0.8 * ecart)))] = 0
+            main[ycc[..., 1] < 120] = 0  # un vert ou un bleu franc, même entre les doigts
             main = cv2.morphologyEx(main, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
             _, parts, taille, _ = cv2.connectedComponentsWithStats(main)
             main = np.isin(parts, [n for n in range(1, len(taille)) if taille[n, 4] > 0.02 * l * l]).astype(np.uint8)
@@ -788,12 +789,17 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     places, vus = suivre(images_de(entree_video, l, h), q0, cache0)
     # Un vrai jeu, ou une partie d'échecs, sur un téléphone tenu en main ; les pièces choisies à la main gardent leur calcul
     mains = _teinte(premiere, cache0, q0) if (jeu or partie or interface) and tenu_en_main(gens0, cache0, q0) else None
-    if vus.mean() < 0.9:
+    if mains and caler:
+        # Le bord du téléphone fait foi : une page qui défile fait perdre ses points, pas lui. L'ancienne page ne revient donc jamais
+        places2, _ = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
+        places = ecran_vivant.par_le_bord(images_de(entree_video, l, h), q0, places2, (h, l))
+        vus = np.ones(len(places), bool)
+    elif vus.mean() < 0.9:
         # Petit écran tenu en main : autour, il n'y a que des doigts et un décor qui ne le suivent pas
         places2, vus2 = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
         if vus2.mean() > vus.mean() + 0.05:
             places, vus = places2, vus2
-    elif mains and (caler or not jeu):
+    elif mains and not jeu:
         # Un téléphone bouge avec la main qui le tient, pas avec le décor : le décor seul, bien suivi, laissait l'écran sur place
         places2, vus2 = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
         if vus2.mean() > 0.8:
