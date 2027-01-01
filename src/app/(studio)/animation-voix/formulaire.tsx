@@ -31,6 +31,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [photo, setPhoto] = useState<File | null>(null);
   const [fin, setFin] = useState<File | null>(null);
   const [gestes, setGestes] = useState<File | null>(null);
+  const [capture, setCapture] = useState<File | null>(null);
   const [source, setSource] = useState<File | null>(null);
   const [voix, setVoix] = useState<File | null>(null);
   const [musique, setMusique] = useState<File | null>(null);
@@ -75,7 +76,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const brouillon = useBrouillon("animation-voix", {
-    mode: [mode, setMode], photo: [photo, setPhoto], fin: [fin, setFin], gestes: [gestes, setGestes], source: [source, setSource], voix: [voix, setVoix], musique: [musique, setMusique], volumeMusique: [volumeMusique, setVolumeMusique], dureeVoix: [dureeVoix, setDureeVoix], voixEntiere: [voixEntiere, setVoixEntiere], morceau: [morceau, setMorceau], morceauxFaits: [morceauxFaits, setMorceauxFaits], prompt: [prompt, setPrompt],
+    mode: [mode, setMode], photo: [photo, setPhoto], fin: [fin, setFin], gestes: [gestes, setGestes], capture: [capture, setCapture], source: [source, setSource], voix: [voix, setVoix], musique: [musique, setMusique], volumeMusique: [volumeMusique, setVolumeMusique], dureeVoix: [dureeVoix, setDureeVoix], voixEntiere: [voixEntiere, setVoixEntiere], morceau: [morceau, setMorceau], morceauxFaits: [morceauxFaits, setMorceauxFaits], prompt: [prompt, setPrompt],
     clesPosees: [clesPosees, setCles], scenesVoulues: [scenesVoulues, setScenes], actions: [actions, mouvements.changer],
     dDepart: [dDepart, setDDepart], dFinale: [dFinale, setDFinale], negatif: [negatif, setNegatif], moteur: [moteur, setMoteur], commeVoix: [commeVoix, setCommeVoix], duree: [duree, setDuree], resolution: [resolution, setResolution], format: [format, setFormat], cadrage: [cadrage, setCadrage], formatSource: [formatSource, setFormatSource], fps: [fps, setFps], mouvement: [mouvement, setMouvement], fond: [fond, setFond], seed: [seed, setSeed], etapes: [etapes, setEtapes], guidage: [guidage, setGuidage], etapesBouche: [etapesBouche, setEtapesBouche], guidageBouche: [guidageBouche, setGuidageBouche],
   });
@@ -186,6 +187,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
             fin: finale ? await poser(finale) : undefined,
             scenes,
             gestes: gestes ? await video(gestes, "Envoi de la vidéo de gestes") : undefined,
+            capture: capture ? await video(capture, "Envoi de la vidéo de l'écran") : undefined,
           }
         : { source: await video(source!, "Envoi de la vidéo") };
       const imagesCles: { photo: string; t: number }[] = [];
@@ -276,6 +278,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
               </Reglage>
               <Reglage Icone={FileVideo}>
                 <Depot genre="video" titre="Vidéo de gestes (facultatif)" aide="Ses mouvements sont recopiés" fichier={gestes} choisir={setGestes} />
+                <Depot genre="video" titre="Vidéo de l'écran (facultatif)" aide="Montrée sur le téléphone, l'ordinateur ou la télé" fichier={capture} choisir={setCapture} />
               </Reglage>
               <Reglage Icone={Layers}>
                 <ImagesCles cles={clesPosees} changer={setCles} duree={longueur} scenes={scenesVoulues} changerScenes={setScenes} depart={dDepart} changerDepart={setDDepart} finale={fin ? dFinale : null} changerFinale={setDFinale} />

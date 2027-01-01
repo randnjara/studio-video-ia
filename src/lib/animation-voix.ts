@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeScene, demandeTextes, lireClips, lireEchiquier, lireImprimes, partagerPhrases, partsDeLaDemande, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
+import { type Interaction, aPreparer, preparer, surTelephone } from "@/lib/interactions";
+import { utiliseUnEcran } from "@/lib/interactions-types";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
@@ -14,13 +16,13 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" } };
+export type Clip = Travail & Sequence & { texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[] } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
 export type Etat = {
   v: number;
-  etape: "texte" | "clips" | "corrections" | "bouche" | "ecran" | "musique" | "pret";
+  etape: "texte" | "interactions" | "clips" | "corrections" | "bouche" | "ecran" | "musique" | "pret";
   debut: number;
   occupe?: number;
   reglages: Reglages;
@@ -61,6 +63,8 @@ export function reprendre(e: Etat): Etat {
   const net = <T extends Travail>(t: T): T => ({ ...t, job: undefined, ratees: undefined, garde: Boolean(t.ok) });
   return { v: 0, etape: "texte", debut: Date.now(), reglages: e.reglages, precedent: e.precedent, objets: e.objets, clips: e.clips.map(net), corrections: e.corrections.filter((c) => !c.ok).map(net), bouche: {}, ...(e.ecran ? { ecran: refait(e.ecran) } : {}) };
 }
+// L'image où arrive un clip : celle de la personne, sinon celle que l'action demande (interactions.ts)
+export const arriveeDe = (c: Clip) => c.fin ?? c.inter?.image;
 const refait = (x: NonNullable<Etat["ecran"]>) => ({ ...x, job: undefined, ratees: undefined, ok: undefined });
 
 // Une vidéo finie dont seul l'écran change (null : elle revient sans jeu) ; image, gestes et bouche restent exactement les mêmes
@@ -116,9 +120,6 @@ export function partieDe(e: Pick<Etat, "clips" | "precedent">): Partie | undefin
 const MEMBRE = String.raw`\b((?:tanana?|tanany|tànana|tànany|sandry|sandriny|rantsantanana|rantsantanany|tongotra|tongony|ratsan-tanana)(?:\s+(?:ny|ilay|an'ny))?)\s+(?:h|ank)?`;
 export const mainsNommees = (texte: string) => texte.replace(new RegExp(`${MEMBRE}avanana\\b`, "gi"), "$1 (the person's own RIGHT one)").replace(new RegExp(`${MEMBRE}avia\\b`, "gi"), "$1 (the person's own LEFT one)").replace(/\b(manao|hanao|manaova) veloma\b/gi, "$& (wave goodbye with an open hand)");
 
-// Un téléphone se touche du doigt ; ailleurs, une souris joue les coups (worker/ecran.py)
-export const surTelephone = (texte: string) => /t[ée]l[ée]phone|\b(smart|i)?phones?\b|tablett?e?\b|ipad|finday|telefa?onina/i.test(texte);
-
 function suiteDe(p: Partie, sortie: unknown): Suite | undefined {
   const o = (sortie ?? {}) as { coups?: Coup[]; plateau?: string; blancs?: boolean };
   if (!Array.isArray(o.coups) || typeof o.plateau !== "string") return undefined;
@@ -132,7 +133,7 @@ export const photoDeReference = (e: Etat) => e.clips.findLast((x) => x.depart)?.
 export const fondDe = (e: Pick<Etat, "clips" | "precedent" | "reglages">, k: number): string => {
   if (e.clips[k]?.depart) return e.clips[k].depart!;
   const c = e.clips[k - 1];
-  return c ? (c.fin ?? fondDe(e, k - 1)) : (e.precedent?.fond ?? e.reglages.photo!);
+  return c ? (arriveeDe(c) ?? fondDe(e, k - 1)) : (e.precedent?.fond ?? e.reglages.photo!);
 };
 
 async function demanderTexte<T>(systeme: string, demande: string, imageUrl: string | undefined, lire: (texte?: string) => T | null): Promise<T | "attendre" | null> {
@@ -230,6 +231,8 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     if (r.etat === "terminee") {
       const fond = (r.sortie.fiche as { fond?: Clip["fond"] } | undefined)?.fond;
       if (fond) (t as Clip).fond = { fait: fond.fait === true, ...(fond.raison ? { raison: String(fond.raison).slice(0, 200) } : {}) };
+      const vivant = (r.sortie.fiche as { interface?: Clip["ecranVivant"] } | undefined)?.interface;
+      if (vivant) (t as Clip).ecranVivant = vivant;
       const vu = lireEchiquier((r.sortie.fiche as { echecs?: unknown } | undefined)?.echecs);
       if (vu) (t as Clip).echecs = vu;
       if (t === s.ecran && s.ecran.genre === "echecs") s.ecran.apres = suiteDe(s.ecran, r.sortie.partie);
@@ -246,6 +249,18 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     t.ratees = 1;
     t.job = undefined;
     return false;
+  };
+
+  // Ce que chaque geste change (objets déplacés, verre rempli, écran touché), préparé avant le calcul du clip (interactions.ts)
+  const aVoir = (c: Clip) => !g.source && !c.ok && !c.job && aPreparer(c.inter, c.texte!);
+  const departConnu = (k: number) => k === 0 || Boolean(s.clips[k].depart || s.clips[k - 1].ok);
+  // D'où part un clip : l'état laissé par le précédent, tel qu'il est déjà connu
+  const departDe = (k: number): string => s.clips[k].depart ?? (k ? (s.clips[k - 1].ok ? s.clips[k - 1].image! : (arriveeDe(s.clips[k - 1]) ?? departDe(k - 1))) : (s.precedent?.image ?? g.photo!));
+  const preparerClip = async (k: number) => {
+    const c = s.clips[k];
+    if (c.inter?.pour !== c.texte) c.inter = { pour: c.texte };
+    c.inter = await preparer(c.inter, { texte: c.texte!, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes, capture: Boolean(g.capture) }, { questionner: lireAvecIA, faire, lien, depot });
+    return Boolean(c.inter.fini);
   };
 
   try {
@@ -293,31 +308,40 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           }
         }
       }
-      if (!photoALire() && !brasALire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "clips";
+      if (!photoALire() && !brasALire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "interactions";
+    }
+
+    if (s.etape === "interactions") {
+      const k = s.clips.findIndex((c, j) => aVoir(c) && (departConnu(j) || !(g.capture || utiliseUnEcran(c.texte!))));
+      if (k < 0) s.etape = "clips";
+      else await preparerClip(k);
     }
 
     if (s.etape === "clips") {
       for (const [k, c] of s.clips.entries()) {
         if (c.ok) continue;
+        // Un écran utilisé après un autre clip : sa place se lit sur la vraie dernière image de celui-ci
+        if (aVoir(c) && !(await preparerClip(k))) break;
         c.video ??= `${base}-sequence${k}.mp4`;
         c.image ??= `${base}-sequence${k}.jpg`;
         const cle = cleDe(k);
         const fini = await faire(c, g.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video, async () => ({
-          prompt: promptDuClip(c.texte!, g.synchro, Boolean(c.fin), g.fond === "fixe"),
+          prompt: promptDuClip(c.texte!, g.synchro, Boolean(arriveeDe(c)), g.fond === "fixe"),
           negative_prompt: g.negatif || NEGATIF_ANIMATION,
           image_url: await lien(avantDe(k)!),
           ...(k === 0 && s.precedent && !c.depart ? { depart_video_url: await lien(s.precedent.video), depart_t: s.precedent.t } : {}),
           ...(c.depart ? {} : { ancre_url: await lien(cle), couleurs_douces: true }),
           ...(g.gestes ? { mode: "vace", pose_url: await lien(g.gestes), pose_debut: c.debut, reference_urls: [await lien(cle)] } : {}),
-          ...(c.fin ? { image_fin_url: await lien(c.fin) } : {}),
+          ...(arriveeDe(c) ? { image_fin_url: await lien(arriveeDe(c)!) } : {}),
+          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { coins: c.inter.usage.coins, touches: c.inter.usage.touches, tactile: surTelephone(`${g.prompt} ${c.texte}`), ...(g.capture ? { capture_url: await lien(g.capture), depart: c.debut } : {}) } } : {}),
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
           format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
           ...(s.objets?.[cle]?.length ? { objets: s.objets[cle], objets_photo_url: await lien(cle), objets_cote: Number.parseInt(g.resolution, 10) } : {}),
-          ...(g.fond === "fixe" ? { fond_url: await lien(fondDe(s, k)), ...(c.fin ? { fond_fin_url: await lien(c.fin) } : {}) } : {}),
+          ...(g.fond === "fixe" ? { fond_url: await lien(fondDe(s, k)), ...(arriveeDe(c) ? { fond_fin_url: await lien(arriveeDe(c)!) } : {}) } : {}),
           ...(g.mouvement === "fort" ? { mouvement: "fort" } : {}),
           ...(g.etapes ? { etapes: g.etapes } : {}),
           ...(g.guidage ? { guidage: g.guidage } : {}),
-          ...(k === 0 && !g.gestes && !s.ecran ? { chercher_jeu: true } : {}),
+          ...(k === 0 && !g.gestes && !g.capture && !s.ecran ? { chercher_jeu: true } : {}),
           video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!),
           sans_finition: true,
         }));
@@ -419,7 +443,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 export function avancementAnimation(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
   const e = etatAnimation(controle);
   if (e?.reglages.suite && !e.precedent) return { pct: null, etape: "animation-attend", enFile: false };
-  if (!e || e.etape === "texte") return { pct: null, etape: "animation-texte", enFile: false };
+  if (!e || e.etape === "texte" || e.etape === "interactions") return { pct: null, etape: "animation-texte", enFile: false };
   const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
   const seul = Boolean(e.bouche.ok && (e.etape === "ecran" || (e.etape === "musique" && e.ecran)) && !clips.length); // seul l'écran change
   const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0) + (sonAPoser(e.reglages) ? 1 : 0);

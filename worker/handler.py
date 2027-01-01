@@ -706,6 +706,27 @@ def deposer_video(entree, images, secondes, fiche=None):
     with tempfile.TemporaryDirectory() as dossier:
         chemin = os.path.join(dossier, "clip.mp4")
         export_to_video(video, chemin, fps=round(fps), quality=8)
+        # Un écran utilisé (application, site, menu…) : il reste celui de la photo et répond au doigt ou à la souris (interface.py)
+        if entree.get("interface") and not (isinstance((fiche or {}).get("echecs"), dict) and "raison" not in fiche["echecs"]):
+            try:
+                import ecran
+
+                signaler("calcul", 100, "l'écran répond", forcer=True)
+                vivant = os.path.join(dossier, "ecran.mp4")
+                voulu, capture = entree["interface"], None
+                if voulu.get("capture_url"):  # une vraie application, filmée par la personne
+                    capture = os.path.join(dossier, "capture")
+                    reponse = requests.get(voulu["capture_url"], timeout=300)
+                    reponse.raise_for_status()
+                    with open(capture, "wb") as f:
+                        f.write(reponse.content)
+                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True)
+                chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", [])}
+                derniere = Image.fromarray(ecran.derniere_image(chemin))  # le clip suivant repart de l'écran tel qu'il est resté
+            except Exception as x:  # le clip reste comme Wan l'a fait
+                suivi = {"fait": False, "raison": f"{type(x).__name__} : {x}"[:200]}
+            print(f"Écran vivant : {suivi}", flush=True)
+            fiche = {**(fiche or {}), "interface": suivi}
         signaler("envoi", None, f"dépôt de la vidéo ({len(video)} images)", forcer=True)
         with open(chemin, "rb") as f:
             envoi = requests.put(
@@ -1032,7 +1053,9 @@ def generer_image(pipe, entree):
         return {"error": "Aucune image de référence : ajoutez un personnage ou un lieu cité dans la description."}
 
     largeur, hauteur = TAILLES_PHOTO.get(entree.get("format"), TAILLES_PHOTO["16:9"])
-    debut = time.time()
+    debut, change = time.time(), None
+    if entree.get("garder"):  # l'image « après » d'une action : le cadre exact de la vidéo, et le décor de l'image de départ (apres.py)
+        references[0] = ImageOps.fit(references[0], (largeur, hauteur), Image.LANCZOS)
     with sans_sage():
       photo = pipe(
         image=references,
@@ -1046,6 +1069,11 @@ def generer_image(pipe, entree):
         generator=torch.Generator("cuda").manual_seed(int(entree.get("seed", 0)) % 2**32),
     ).images[0]
     secondes = time.time() - debut
+    if entree.get("garder"):
+        import apres
+
+        gardee, change = apres.garder(np.asarray(references[0]), np.asarray(photo.convert("RGB").resize((largeur, hauteur), Image.LANCZOS)))
+        photo = Image.fromarray(gardee)
 
     tampon = BytesIO()
     photo.save(tampon, format="JPEG", quality=92)
@@ -1058,7 +1086,7 @@ def generer_image(pipe, entree):
     )
     if not envoi.ok:
         return {"error": f"Envoi de la photo refusé ({envoi.status_code}) : {envoi.text[:200]}"}
-    return {"image_path": entree["image_path"], "secondes": round(secondes, 1), "taille": f"{largeur}x{hauteur}"}
+    return {"image_path": entree["image_path"], "secondes": round(secondes, 1), "taille": f"{largeur}x{hauteur}", **({} if change is None else {"change": round(change, 3)})}
 
 
 METIERS = {

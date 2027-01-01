@@ -4,6 +4,7 @@ import {
   planifierCombat, promptCombat, promptImageCombat, effetsOublies, rythmeCombat, sansCombat, sansRalentiRefuse, textesSansIA, vitesseLtxCombat,
 } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
+import { type Interaction, aPreparer, entreeEcran, preparer, surTelephone } from "@/lib/interactions";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { promptLtx, vitesseLtx } from "@/lib/prompt-ltx";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -14,7 +15,7 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // son importé). Tout est suivi dans takes.controle.combat : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number; calcul?: string }; // calcul : dernier travail réussi, gardé pour le diagnostic
-export type ClipCombat = Travail & Plan & { texte?: string; demande?: string; seed?: number; fin?: string; video?: string; image?: string; garde?: boolean; secours?: string };
+export type ClipCombat = Travail & Plan & { texte?: string; demande?: string; seed?: number; fin?: string; video?: string; image?: string; garde?: boolean; secours?: string; inter?: Interaction };
 export type EtatCombat = {
   v: number;
   etape: "texte" | "image" | "clips" | "montage" | "pret";
@@ -153,6 +154,20 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
     return r ?? textesSansIA(reglages, plans);
   };
 
+  const questionner = async <T,>(systeme: string, demande: string, image: string, lire: (t?: string) => T | null, secours: () => T): Promise<T | null> => {
+    s.texteDepuis ??= Date.now();
+    s.photoUrl ??= await lien(image);
+    const fini = Date.now() - s.texteDepuis > TEXTE_MAX_MS;
+    const r = fini ? null : await demanderTextes(systeme, demande, s.photoUrl, lire);
+    if (r === "attendre") return null;
+    if (!r && !fini && (s.textesRates ?? 0) < 2) {
+      s.textesRates = (s.textesRates ?? 0) + 1;
+      return null;
+    }
+    [s.textesRates, s.texteDepuis, s.photoUrl] = [undefined, undefined, undefined];
+    return r ?? secours();
+  };
+
   // Le travail est lancé s'il ne l'est pas, puis suivi. false : pas encore fini ; une phrase : raté pour de bon
   const faire = async (t: Travail, serveur: string, entree: () => Promise<Record<string, unknown>>): Promise<boolean | string> => {
     if (t.ok) return true;
@@ -223,6 +238,11 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         const [largeur, hauteur] = TAILLES[taille][g.format];
         const { intensite } = g;
         const rythme = c.rythme ? rythmeCombat(c.moteur, intensite, c.texte!, c.duree) : 1;
+        // Un écran touché dans ce plan (Wan et VACE partent d'une image où le lire)
+        if (avant && (c.moteur === "i2v" || c.moteur === "vace") && !c.job && aPreparer(c.inter, c.texte!)) {
+          c.inter = await preparer(c.inter, { texte: c.texte!, image: avant, format: g.format, seed: g.seed, base, arrivee: false }, { questionner, faire: async () => false, lien, depot });
+          if (!c.inter.fini) break;
+        }
         const fini = await faire(c, SERVEUR[c.moteur], async () => {
           const commun = {
             // LTX suit mieux un texte court ; l'image de départ lui donne déjà le style
@@ -243,6 +263,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
             ...(vite > 1 ? { vitesse: vite, combat: estUnCombat(c.texte!) } : {}),
             ...(k > 0 && avant !== ancre ? { ancre_url: await lien(ancre), ...(c.moteur === "ltx" ? {} : { couleurs_douces: true }) } : {}),
             ...(c.moteur === "vace" ? { mode: "vace", pose_url: await lien(g.reference!), pose_debut: (c.geste ?? 0) * rythme, reference_urls: [await lien(ancre)] } : {}),
+            ...(c.moteur === "ltx" ? {} : entreeEcran(c.inter, surTelephone(`${g.demande} ${c.texte}`))),
             ...(c.fin && c.moteur !== "ltx" ? { image_fin_url: await lien(c.fin) } : {}),
             ...(g.qualite === "haute" && c.moteur !== "ltx" ? { mouvement: "fort" } : {}),
           };

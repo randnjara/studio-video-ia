@@ -45,6 +45,14 @@ def images_de(chemin, l, h, *filtres, avant=()):
         p.wait()
 
 
+def derniere_image(chemin):
+    l, h, _ = _taille_cadence(chemin)
+    image = None
+    for image in images_de(chemin, l, h):
+        pass
+    return image.copy()
+
+
 # ------------------------------------------------------------ la place de l'écran, image par image
 
 
@@ -338,8 +346,9 @@ def _teinte(image, cache, coins):
     return m, float(np.clip(3 * np.median(np.linalg.norm(p - m, axis=1)), 9, 15))
 
 
-def doigts(images, coins, teinte, premiere, coins0):
-    """Pour chaque image, ce qui passe devant un écran tenu en main : la peau, si elle vient du dehors de l'écran. 0 à 1."""
+def doigts(images, coins, teinte, premiere, coins0, autre=False):
+    """Pour chaque image, ce qui passe devant un écran tenu en main : la peau, si elle vient du dehors de l'écran. 0 à 1.
+    autre : l'écran montrera tout autre chose que la photo, aucun reste de l'ancienne page ne doit border les doigts."""
     m, ecart = teinte
 
     def un(i):
@@ -367,6 +376,13 @@ def doigts(images, coins, teinte, premiere, coins0):
         petits = [c for c in contours if cv2.contourArea(c) < 0.5 * l * l]
         cv2.drawContours(main, petits, -1, 1, -1)  # l'ongle, un reflet
         main = cv2.dilate(main, np.ones((3, 3), np.uint8))
+        if autre:
+            bord = (main > 0) & (cv2.erode(main, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) == 0)
+            # Ni une peau, même à l'ombre ou en pleine lumière : vert, bleu, gris, ou bien plus rouge qu'elle
+            main[bord & ((ycc[..., 1] < ycc[..., 2] + 5) | ((loin > 1.3 * ecart) & (ycc[..., 1] > m[0] + 0.8 * ecart)))] = 0
+            main = cv2.morphologyEx(main, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            _, parts, taille, _ = cv2.connectedComponentsWithStats(main)
+            main = np.isin(parts, [n for n in range(1, len(taille)) if taille[n, 4] > 0.02 * l * l]).astype(np.uint8)
         return cv2.GaussianBlur(main.astype(np.float32), (0, 0), 1.0)
 
     with ThreadPoolExecutor(6) as p:
@@ -746,27 +762,38 @@ class Souris:
         return out
 
 
-def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None):
+def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None, interface=None, caler=False):
     """coins : [[x, y]] x 4 (haut gauche, haut droite, bas droite, bas gauche) de 0 à 1 dans la première image. jeu : la vidéo du vrai
     jeu ; sinon coups : [(de, vers, t)] de 0 à 1 et case : côté d'une case, en part de la largeur. partie : échiquier lu par echecs.py
-    (coins est le bord des 64 cases) ou dominos lus par dominos.py ; ses coups sont choisis ici, au moment où le doigt touche l'écran."""
+    (coins est le bord des 64 cases) ou dominos lus par dominos.py ; ses coups sont choisis ici, au moment où le doigt touche l'écran.
+    interface : {touches: [{boite, genre}], tactile} : l'écran de la photo, qui répond quand on le touche (interface.py). caler : les
+    coins sont approximatifs (donnés par l'IA texte), ils sont ramenés sur les bords de l'écran."""
     l, h, fps = _taille_cadence(entree_video)
     q0 = np.float64(coins) * (l, h)
     if not cv2.isContourConvex(q0.astype(np.float32).reshape(-1, 1, 2)) or cv2.contourArea(q0.astype(np.float32)) < 0.002 * l * h:
         raise ValueError("Les quatre coins de l'écran ne forment pas un écran. Replacez-les.")
     premiere = next(images_de(entree_video, l, h)).copy()
     import devant
+    import interface as ecran_vivant
+
+    if caler:
+        q0 = ecran_vivant.caler(premiere, q0)
 
     gens0 = personnes_devant(premiere, q0)
     cache0 = devant.silhouette(premiere, gens0) if gens0 else np.zeros((h, l), np.float32)
     places, vus = suivre(images_de(entree_video, l, h), q0, cache0)
     # Un vrai jeu, ou une partie d'échecs, sur un téléphone tenu en main ; les pièces choisies à la main gardent leur calcul
-    mains = _teinte(premiere, cache0, q0) if (jeu or partie) and tenu_en_main(gens0, cache0, q0) else None
+    mains = _teinte(premiere, cache0, q0) if (jeu or partie or interface) and tenu_en_main(gens0, cache0, q0) else None
     if vus.mean() < 0.9:
         # Petit écran tenu en main : autour, il n'y a que des doigts et un décor qui ne le suivent pas
         places2, vus2 = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
         if vus2.mean() > vus.mean() + 0.05:
             places, vus = places2, vus2
+    elif mains and (caler or not jeu):
+        # Un téléphone bouge avec la main qui le tient, pas avec le décor : le décor seul, bien suivi, laissait l'écran sur place
+        places2, vus2 = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
+        if vus2.mean() > 0.8:
+            places, vus = ecran_vivant.par_le_bord(images_de(entree_video, l, h), q0, places2), vus2
     total = len(places)
     if vus.mean() < 0.15:
         raise ValueError("L'écran n'a pas pu être suivi dans cette vidéo. Replacez les quatre coins sur les bords de l'écran.")
@@ -791,12 +818,15 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
         coups = [(ou(c["de"]), ou(c["vers"]), c["t"]) for c in [*({**c, "t": -1e3} for c in partie.get("avant") or []), *joues]]
         if not coups:  # partie finie : la position reste montrée
             raise ValueError("Aucun coup n'est possible dans cette position.")
-    rect = np.float32([[0, 0], [cl, 0], [cl, ch], [0, ch]])
+    rect, touche = np.float32([[0, 0], [cl, 0], [cl, ch], [0, ch]]), []
     droit = cv2.getPerspectiveTransform(q0.astype(np.float32), rect)
     opaque = np.ones((ch, cl), np.float32)
     if jeu:
+        forme = (lambda x: x[0] / x[1])(_taille_cadence(jeu)[:2]) * ch / cl
         cadre = (f"scale={cl}:{ch}:force_original_aspect_ratio=increase:flags=area,crop={cl}:{ch}" if remplir
                  else f"scale={cl}:{ch}:force_original_aspect_ratio=decrease:flags=area,pad={cl}:{ch}:(ow-iw)/2:(oh-ih)/2")
+        if remplir == "auto":  # presque la forme de l'écran : ajustée sans rien couper ; sinon entière, avec des bandes
+            cadre = f"scale={cl}:{ch}:flags=area" if 0.82 < forme < 1.22 else f"scale={cl}:{ch}:force_original_aspect_ratio=decrease:flags=area,pad={cl}:{ch}:(ow-iw)/2:(oh-ih)/2"
         flux = images_de(jeu, cl, ch, f"fps={fps}", cadre, "setsar=1", avant=("-ss", f"{max(0.0, depart):.3f}"))
         toiles = lambda: flux
     else:
@@ -807,6 +837,19 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
             if not etapes:
                 raise ValueError("Aucun domino ne peut être posé.")
             jeu_pieces = dominos.Jeu(partie, toile, etapes)
+        elif interface:
+            def a_plat(b):
+                p = cv2.perspectiveTransform((np.float64([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]) * (l, h)).reshape(-1, 1, 2), droit.astype(np.float64)).reshape(-1, 2)
+                return [*np.clip(p.min(0), 0, [cl, ch]), *np.clip(p.max(0), 0, [cl, ch])]
+
+            elements = [{**x, "boite": a_plat(x["boite"])} for x in interface["touches"]]
+            elements = [x for x in elements if min(x["boite"][2] - x["boite"][0], x["boite"][3] - x["boite"][1]) >= 8]
+            if not elements:
+                raise ValueError("Ce qui est touché n'a pas été trouvé sur l'écran.")
+            touche = ecran_vivant.contacts(images_de(entree_video, l, h), places, rect, [x["boite"] for x in elements], fps, total)
+            jeu_pieces = ecran_vivant.Interface(toile, [{**x, "t": t, "point": p} for x, (t, _, p) in zip(elements, touche)])
+            if not (interface.get("tactile") or mains or any(vrai for _, vrai, _ in touche)):  # un ordinateur : la souris clique
+                jeu_pieces = Souris(jeu_pieces, [(t, 0.1, p, p) for t, _, p in touche], max(14.0, 0.045 * cl))
         elif not 12 <= (n := cl // 8 if partie else int(round(case * l * e))) <= min(cl, ch):
             raise ValueError("La taille d'une case ne va pas avec l'écran choisi.")
         else:
@@ -821,7 +864,9 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
             if trajets:
                 jeu_pieces = Souris(jeu_pieces, trajets, haut)
         # La personne de la première image n'est pas un bout du plateau
-        opaque = 1 - cv2.warpPerspective(cache0, droit, (cl, ch))
+        # ni, sur un téléphone tenu en main que sa silhouette recouvre, les seuls doigts posés devant
+        devant0 = doigts([premiere], [q0], mains, premiere, q0)[0][0] if mains else cache0
+        opaque = 1 - cv2.warpPerspective(devant0, droit, (cl, ch))
         toiles = lambda: (jeu_pieces.image(i / fps) for i in range(total))
 
     p = subprocess.Popen([_ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{l}x{h}", "-r", f"{fps}", "-i", "-", "-i", entree_video, "-map", "0:v", "-map", "1:a?",
@@ -868,7 +913,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                     bande.append(derniere)
                 if bande[0] is None:
                     raise RuntimeError("La vidéo du jeu ne peut pas être lue, ou elle commence après sa fin.")
-                m, large = doigts(lot, places[i: i + len(lot)], mains, premiere, q0) if mains else devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
+                m, large = doigts(lot, places[i: i + len(lot)], mains, premiere, q0, autre=bool(jeu and caler)) if mains else devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
                 for im in fils.map(composer, zip(lot, bande, places[i: i + len(lot)], vus[i: i + len(lot)], m, large)):
                     p.stdin.write(np.ascontiguousarray(im).tobytes())
                 i += len(lot)
@@ -879,6 +924,8 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     if code:
         raise RuntimeError("La vidéo n'a pas pu être écrite.")
     r = {"images": total, "taille": f"{l}x{h}", "fps": round(fps, 3), "vu": round(float(vus.mean()), 2)}
+    if touche:
+        r["touches"] = [{"t": round(t, 2), "doigt": vrai} for t, vrai, _ in touche]
     return {**r, "partie": {"coups": joues, **position}} if partie else r
 
 
@@ -897,7 +944,7 @@ def travail(entree):
             prendre(entree["jeu_url"], jeu)
         try:
             r = montrer(video, sortie, entree["coins"], jeu if entree.get("jeu_url") else None, float(entree.get("depart") or 0), bool(entree.get("remplir")),
-                        [(c["de"], c["vers"], float(c["t"])) for c in entree.get("coups") or []], float(entree.get("case") or 0), lambda pct: signaler("calcul", pct, "jeu sur l'écran"), entree.get("partie"))
+                        [(c["de"], c["vers"], float(c["t"])) for c in entree.get("coups") or []], float(entree.get("case") or 0), lambda pct: signaler("calcul", pct, "jeu sur l'écran"), entree.get("partie"), entree.get("interface"), bool(entree.get("caler")))
         except ValueError as x:  # réglage à revoir : le refaire donnerait la même réponse
             return {"error": str(x)}
         with open(sortie, "rb") as f:

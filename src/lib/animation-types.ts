@@ -17,6 +17,7 @@ export type Reglages = {
   fin?: string;
   suite?: string; // projet de la vidéo que celle-ci continue : elle part de sa dernière image, « photo » reste la référence
   gestes?: string; // vidéo dont les mouvements sont recopiés
+  capture?: string; // vidéo d'une vraie application, d'un site ou d'un jeu : ce que montre l'écran vu dans l'image (interactions.ts)
   // Images clés : la vidéo passe par chacune au moment choisi. Timeline : ce que la personne fait, et quand
   cles: { photo: string; t: number }[];
   scenes?: boolean; // chaque image clé commence une autre scène (autre personne, autre lieu) : coupe nette, rien ne se transforme
@@ -79,7 +80,7 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
   if (!source && !prompt && !actions.length && !fin && !cles.length) return "Décrivez les mouvements de la personne, dans le prompt ou la timeline.";
   const parmi = <T,>(liste: readonly T[], v: unknown, defaut: T) => (liste.includes(v as T) ? (v as T) : defaut);
   return {
-    ...(source ? { source } : { photo, fin, gestes: fichier(p.gestes, "mouvements") }),
+    ...(source ? { source } : { photo, fin, gestes: fichier(p.gestes, "mouvements"), ...(fichier(p.capture, "mouvements") ? { capture: fichier(p.capture, "mouvements") } : {}) }),
     cles: source ? [] : (cles as Reglages["cles"]).sort((a, b) => a.t - b.t),
     ...(p.scenes === true && !source && cles.length ? { scenes: true } : {}),
     actions: source ? [] : (actions as Reglages["actions"]).sort((a, b) => a.debut - b.debut),
