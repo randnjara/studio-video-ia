@@ -183,9 +183,31 @@ class Interface:
         return image
 
 
+def doigts_tendus(images):
+    """Les doigts, d'après leurs articulations : sur une icône orange, leur couleur ne suffit pas à les voir. Un masque 0 à 1 par image."""
+    import devant
+
+    masques = []
+    for image in images:
+        m = np.zeros(image.shape[:2], np.uint8)
+        for pts, conf in devant.gens(image):
+            for p in (91, 112):
+                paume = np.linalg.norm(pts[p + 9] - pts[p])
+                if min(conf[p], conf[p + 9]) < 0.4 or paume < 8:
+                    continue
+                for k in range(p + 5, p + 21, 4):  # du bas du doigt à son bout
+                    if conf[k: k + 4].min() < 0.4:
+                        continue
+                    o = pts[k: k + 4]
+                    o = np.vstack([o, o[3] + 0.5 * (o[3] - o[2])])
+                    cv2.polylines(m, [o.round().astype(np.int32)], False, 255, max(2, round(0.2 * paume)), cv2.LINE_AA)
+        masques.append(cv2.GaussianBlur(m.astype(np.float32) / 255, (0, 0), 1.0))
+    return masques
+
+
 def contacts(images, places, rect, boites, fps, total):
     """Quand chaque élément est touché : l'instant où le bout d'un doigt en est le plus près, dans l'ordre demandé. Rend aussi, pour
-    chacun, si un doigt y est vraiment venu, et le point touché. Les autres sont répartis dans le temps qui reste."""
+    chacun, si un doigt y est vraiment venu, et le point touché ; None s'il ne doit pas répondre. Les autres sont répartis dans le temps qui reste."""
     import devant
 
     pas, l, h = max(1, round(fps / 8)), rect[2][0], rect[2][1]
@@ -208,18 +230,23 @@ def contacts(images, places, rect, boites, fps, total):
         reste = fin - 0.5 - 0.6 * (n - 1 - k)  # les suivants ont encore leur temps
         notes = []
         for i, (t, p) in enumerate(vus):
-            if t < avant + (0.5 if k else 0.2) or t > reste or not len(p):
+            if t < avant + (0.5 if k else 0.2) or t > fin - 0.3 or not len(p):
                 continue
             d = np.linalg.norm(np.maximum(0, np.abs(p - c) - demi), axis=1) / l
             j = int(d.argmin())
             # Un doigt qui appuie s'arrête ; celui qui passe au-dessus ne touche pas
             vite = [np.linalg.norm(vus[v][1] - p[j], axis=1).min() / l for v in (i - 1, i + 1) if 0 <= v < len(vus) and len(vus[v][1])]
             notes.append((float(d[j]) + 0.6 * max(vite, default=0.1), t, p[j], float(d[j])))
-        mieux = min((x[0] for x in notes), default=0)
-        bon = next((x for x in notes if x[0] <= mieux + 0.1), None)  # le doigt reste souvent posé : la première fois compte
+        tot = [x for x in notes if x[1] <= reste]
+        if tot and min(x[3] for x in tot) < 0.06:
+            notes = tot
+        mieux = min(notes, default=None, key=lambda x: x[0])
+        # Le doigt reste souvent posé : la première fois compte, dès qu'il est aussi près
+        bon = next((x for x in notes if x[0] <= mieux[0] + 0.1 and x[3] <= mieux[3] + 0.03), None)
         if bon and bon[3] < 0.22:
             quand.append((bon[1], True, np.clip(bon[2], [b[0], b[1]], [b[2], b[3]])))
         else:
             quand.append((avant + max(0.6, (fin - avant) / (n - k + 1)), False, c))
         avant = quand[-1][0]
-    return quand
+    # Un doigt touche l'écran dans la vidéo : ce qu'il n'atteint pas ne bouge pas tout seul
+    return [x if x[1] or not any(y[1] for y in quand) else None for x in quand]

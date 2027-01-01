@@ -240,7 +240,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         const rythme = c.rythme ? rythmeCombat(c.moteur, intensite, c.texte!, c.duree) : 1;
         // Un écran touché dans ce plan (Wan et VACE partent d'une image où le lire)
         if (avant && (c.moteur === "i2v" || c.moteur === "vace") && !c.job && aPreparer(c.inter, c.texte!)) {
-          c.inter = await preparer(c.inter, { texte: c.texte!, image: avant, format: g.format, seed: g.seed, base, arrivee: false }, { questionner, faire: async () => false, lien, depot });
+          c.inter = await preparer(c.inter, { texte: c.texte!, demande: motsMalgaches(c.demande ?? g.demande), image: avant, format: g.format, seed: g.seed, base, arrivee: false }, { questionner, faire: async () => false, lien, depot });
           if (!c.inter.fini) break;
         }
         const fini = await faire(c, SERVEUR[c.moteur], async () => {

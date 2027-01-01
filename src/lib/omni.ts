@@ -293,7 +293,7 @@ export async function avancerOmni(supabase: SupabaseClient, projectId: string, p
             // Un écran touché dans cette scène (SkyReels n'a pas d'image de départ où le lire)
             const texte = nommer(x.plan!.action, R, x.plan!.gens);
             if (moteur !== "sky" && !x.job && aPreparer(x.inter, texte)) {
-              x.inter = await preparer(x.inter, { texte, image: x.image.chemin!, format: g.format, seed: g.seed, base, arrivee: false }, {
+              x.inter = await preparer(x.inter, { texte, demande: motsMalgaches(g.script), image: x.image.chemin!, format: g.format, seed: g.seed, base, arrivee: false }, {
                 questionner: async (systeme, demande, image, lire, secours) => { const r = await questionner(systeme, demande, lire, image); return r === undefined ? null : (r ?? secours()); },
                 faire, lien, depot,
               });

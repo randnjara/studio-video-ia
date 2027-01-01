@@ -36,6 +36,7 @@ export type DemandeClip = {
   seed: number;
   base: string; // début du chemin des images faites
   arrivee: boolean; // le clip peut recevoir une image d'arrivée (il n'en a pas déjà une, et son moteur le permet)
+  demande?: string; // ce que la personne a écrit, dans sa langue
   capture?: boolean; // la personne a donné la vidéo de ce que montre l'écran
 };
 
@@ -53,7 +54,7 @@ export async function preparer(avant: Interaction | undefined, c: DemandeClip, o
     if (!i.usage) {
       if (!c.capture && !utiliseUnEcran(c.texte)) i.usage = "aucun";
       else {
-        const r = await o.questionner(CONSIGNE_USAGE, demandeUsage(c.texte, Boolean(c.capture)), c.image, lireUsage, () => "aucun" as const);
+        const r = await o.questionner(CONSIGNE_USAGE, demandeUsage(c.texte, Boolean(c.capture), c.demande), c.image, lireUsage, () => "aucun" as const);
         if (!r) return i;
         i.usage = r;
       }

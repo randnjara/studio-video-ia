@@ -21,7 +21,7 @@ const CORPS = /\b(?:open|clos|put|plac|lift|lay|set|drop|push|pull|cut|rais|tak)
 export const laisseUneTrace = (texte: string) => GESTE.test(texte.replace(CORPS, " "));
 
 const ECRAN = /\b(screen|display|smartphone|phone|tablet|laptop|computer|monitor|touchpad|touchscreen|mouse|keyboard|app|website|web page|interface|terminal)\b/i;
-const TOUCHE = /\b(tap(?:s|ping)?|touch(?:es|ing)?|click(?:s|ing)?|press(?:es|ing)?|select(?:s|ing)?|choos(?:e|es|ing)|swip(?:e|es|ing)|scroll(?:s|ing)?|typ(?:e|es|ing))\b/i;
+const TOUCHE = /\b(tap(?:s|ping)?|point(?:s|ing)?|touch(?:es|ing)?|click(?:s|ing)?|press(?:es|ing)?|select(?:s|ing)?|choos(?:e|es|ing)|swip(?:e|es|ing)|scroll(?:s|ing)?|typ(?:e|es|ing))\b/i;
 export const utiliseUnEcran = (texte: string) => ECRAN.test(texte) && TOUCHE.test(texte);
 
 function json(texte: string | null | undefined): Record<string, unknown> | null {
@@ -80,12 +80,12 @@ Reply with ONE JSON object only:
 {"device": "phone", "corners": [[x, y], [x, y], [x, y], [x, y]], "touches": [{"name": "...", "box": [x0, y0, x1, y1], "kind": "item"}]}
 - All numbers are integers from 0 to 1000 (0,0 = top left of the picture, 1000,1000 = bottom right).
 - "corners": the four corners of the LIT display area only, without the black frame of the device, in this order: top left, top right, bottom right, bottom left of the display.
-- "touches": only what the clip says is touched, tapped, clicked or chosen on this screen, in that order, each with the tight box of the thing really drawn there now. "kind": "button" for a button, a key or a menu entry, "item" for a picture, a card or a product in a list. Nothing is invented: an element that is not visible is left out.
+- "touches": only what the clip says is touched, tapped, clicked or chosen on this screen, in that order, each with the tight box of the thing really drawn there now. "kind": "button" for a button, a key or a menu entry, "item" for a picture, a card, an icon or a product in a list. A finger pointed right at an element of the screen touches it. Where the clip and the whole request disagree on WHICH element, follow the clip: it is what will be seen. Nothing is invented: an element that is not visible is left out.
 - No screen used in this clip, or its display is not visible: {"device": "none", "corners": [], "touches": []}.`;
 
 // Avec une vidéo de l'écran donnée par la personne, l'écran est cherché même si le texte ne dit pas qu'il est touché
-export const demandeUsage = (texte: string, capture: boolean) =>
-  `What happens in the clip: ${texte}${capture ? "\nA recording will be shown on the main screen visible in the picture: give its device and corners even if nobody touches it, with no touch." : ""}`;
+export const demandeUsage = (texte: string, capture: boolean, demande = "") =>
+  `What happens in the clip: ${texte}${demande ? `\nThe whole request, in any language (this clip may be only a part of it): ${demande.slice(0, 1500)}` : ""}${capture ? "\nA recording will be shown on the main screen visible in the picture: give its device and corners even if nobody touches it, with no touch." : ""}`;
 
 export function lireUsage(texte: string | null | undefined): Usage | "aucun" | null {
   const j = json(texte);

@@ -187,7 +187,7 @@ def _tete(image, personne):
         o = o.softmax(1)[:, 1:18].sum(1).cpu().numpy()
     miroir = cv2.warpAffine(o[1], serre, (512, 512), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_CONSTANT, borderValue=-1)
     o = np.where(miroir < 0, o[0], (o[0] + miroir) / 2)
-    m = cv2.morphologyEx((o > 0.5).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    m = cv2.morphologyEx((o > 0.5).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     _, parts = cv2.connectedComponents(m)
     m = (parts == np.bincount(parts[150:330, 180:330][parts[150:330, 180:330] > 0], minlength=2).argmax()) & (m > 0)
     retour = lambda im: cv2.warpAffine(im, M, image.shape[1::-1], flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP) > 0.5
@@ -346,7 +346,7 @@ def _teinte(image, cache, coins):
     return m, float(np.clip(3 * np.median(np.linalg.norm(p - m, axis=1)), 9, 15))
 
 
-def doigts(images, coins, teinte, premiere, coins0, autre=False):
+def doigts(images, coins, teinte, premiere, coins0, autre=False, vif=False):
     """Pour chaque image, ce qui passe devant un écran tenu en main : la peau, si elle vient du dehors de l'écran. 0 à 1.
     autre : l'écran montrera tout autre chose que la photo, aucun reste de l'ancienne page ne doit border les doigts."""
     m, ecart = teinte
@@ -383,12 +383,16 @@ def doigts(images, coins, teinte, premiere, coins0, autre=False):
             main = cv2.morphologyEx(main, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
             _, parts, taille, _ = cv2.connectedComponentsWithStats(main)
             main = np.isin(parts, [n for n in range(1, len(taille)) if taille[n, 4] > 0.02 * l * l]).astype(np.uint8)
-        return cv2.GaussianBlur(main.astype(np.float32), (0, 0), 1.0)
+        rouge = cv2.dilate(((loin > 1.3 * ecart) & (ycc[..., 1] > m[0] + 0.8 * ecart)).astype(np.uint8), np.ones((5, 5), np.uint8))
+        franche = cv2.morphologyEx(main & (1 - rouge), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        return cv2.GaussianBlur(main.astype(np.float32), (0, 0), 1.0), cv2.GaussianBlur(franche.astype(np.float32), (0, 0), 1.0)
 
     with ThreadPoolExecutor(6) as p:
-        s = list(p.map(un, range(len(images))))
+        s, franches = zip(*p.map(un, range(len(images))))
+    # vif : un geste rapide n'est au même endroit que sur une image, la médiane l'effacerait ; la main y échappe, pas un objet rouge de la page
+    brut = [np.maximum(franches[i], np.median(s[max(0, i - 1): i + 2], axis=0)).astype(np.float32) for i in range(len(s))]
     s = [np.median(s[i - 1: i + 2], axis=0).astype(np.float32) if 0 < i < len(s) - 1 else s[i] for i in range(len(s))]
-    return s, s
+    return (brut, brut) if vif else (s, s)
 
 
 def devant_ecran(images, coins, premiere, cache0, coins0):
@@ -847,6 +851,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
             if not elements:
                 raise ValueError("Ce qui est touché n'a pas été trouvé sur l'écran.")
             touche = ecran_vivant.contacts(images_de(entree_video, l, h), places, rect, [x["boite"] for x in elements], fps, total)
+            elements, touche = zip(*[(x, c) for x, c in zip(elements, touche) if c])
             jeu_pieces = ecran_vivant.Interface(toile, [{**x, "t": t, "point": p} for x, (t, _, p) in zip(elements, touche)])
             if not (interface.get("tactile") or mains or any(vrai for _, vrai, _ in touche)):  # un ordinateur : la souris clique
                 jeu_pieces = Souris(jeu_pieces, [(t, 0.1, p, p) for t, _, p in touche], max(14.0, 0.045 * cl))
@@ -913,7 +918,9 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                     bande.append(derniere)
                 if bande[0] is None:
                     raise RuntimeError("La vidéo du jeu ne peut pas être lue, ou elle commence après sa fin.")
-                m, large = doigts(lot, places[i: i + len(lot)], mains, premiere, q0, autre=bool(jeu and caler)) if mains else devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
+                m, large = doigts(lot, places[i: i + len(lot)], mains, premiere, q0, autre=caler, vif=caler) if mains else devant_ecran(lot, places[i: i + len(lot)], premiere, cache0, q0)
+                if interface and not mains:
+                    m, large = ([np.maximum(a, b) for a, b in zip(x, ecran_vivant.doigts_tendus(lot))] for x in (m, large))
                 for im in fils.map(composer, zip(lot, bande, places[i: i + len(lot)], vus[i: i + len(lot)], m, large)):
                     p.stdin.write(np.ascontiguousarray(im).tobytes())
                 i += len(lot)
