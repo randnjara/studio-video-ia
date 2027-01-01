@@ -797,7 +797,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
         # Un téléphone bouge avec la main qui le tient, pas avec le décor : le décor seul, bien suivi, laissait l'écran sur place
         places2, vus2 = suivre(images_de(entree_video, l, h), q0, cache0, dedans=True)
         if vus2.mean() > 0.8:
-            places, vus = ecran_vivant.par_le_bord(images_de(entree_video, l, h), q0, places2), vus2
+            places, vus = ecran_vivant.par_le_bord(images_de(entree_video, l, h), q0, places2, (h, l)), vus2
     total = len(places)
     if vus.mean() < 0.15:
         raise ValueError("L'écran n'a pas pu être suivi dans cette vidéo. Replacez les quatre coins sur les bords de l'écran.")
