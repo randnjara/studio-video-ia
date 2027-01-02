@@ -33,7 +33,7 @@ export type Etat = {
   occupe?: number;
   reglages: Reglages;
   texteDepuis?: number;
-  relu?: { remarques?: Fidelite; avant?: string[]; fini?: boolean; raison?: string }; // textes relus contre la demande
+  relu?: { doute?: boolean; remarques?: Fidelite; avant?: string[]; fini?: boolean; raison?: string }; // textes relus contre la demande
   textesRates?: number;
   photoUrl?: string;
   clips: Clip[];
@@ -230,14 +230,15 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       t.forEach((x, k) => Object.assign(s.clips[k], { texte: sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, x), bras: undefined }));
       return;
     }
-    const f = await lireAvecIA<Fidelite | "illisible">(CONSIGNE_FIDELITE, demandeFidelite([g.prompt, ...g.actions.map((a) => a.texte)].join("\n"), s.clips.map((c) => c.texte!)), undefined, lireFidelite, () => "illisible");
+    const f = await lireAvecIA<Fidelite | "illisible">(CONSIGNE_FIDELITE, demandeFidelite([g.prompt, ...g.actions.map((a) => a.texte)].join("\n"), s.clips.map((c) => c.texte!)) + (r.doute ? "\n(second reading)" : ""), undefined, lireFidelite, () => "illisible");
     if (!f) return;
     if (f === "illisible") Object.assign(r, { fini: true, raison: "relecture impossible" });
+    // Un texte juste a été réécrit, et a perdu ses deux clics, sur un seul avis (r-ordi-11, 02/01/2027) : il en faut deux
+    else if (!r.avant && !fidele(f) && !r.doute) r.doute = true;
     else if (!r.avant && !fidele(f)) r.remarques = f;
     else {
-      const poids = (x?: Fidelite) => (x ? x.manque.length + x.ajoute.length : 0);
-      // La seconde version n'est gardée que si elle est plus fidèle
-      if (r.avant && poids(f) >= poids(r.remarques)) r.avant.forEach((x, k) => (s.clips[k].texte = x));
+      // La seconde version n'est gardée que si rien n'y manque et qu'elle est plus fidèle
+      if (r.avant && (f.manque.length || f.ajoute.length >= r.remarques!.manque.length + r.remarques!.ajoute.length)) r.avant.forEach((x, k) => (s.clips[k].texte = x));
       r.fini = true;
     }
   };

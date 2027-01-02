@@ -140,8 +140,12 @@ def _entier(toile, b):
     m = (np.abs(toile.astype(np.float32) - fond).max(2) > 14).astype(np.uint8)
     n, noms, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
     large, haut, pris = x1 - x0, y1 - y0, np.zeros((h, l), np.uint8)
-    for k in np.unique(noms[y0:y1, x0:x1]):
+    dedans = np.bincount(noms[y0:y1, x0:x1].ravel(), minlength=n)
+    for k in np.nonzero(dedans)[0]:
         gx, gy, gl, gh, aire = stats[k]
+        # L'objet voisin, que la boîte ne fait qu'effleurer, reste à sa place (r-glisse-33, 02/01/2027 : deux chaussures partaient)
+        if dedans[k] < 0.4 * aire:
+            continue
         # Une ligne de la grille ou la page voisine va bien plus loin que l'objet
         if k and gl < 1.7 * large and gh < 1.7 * haut:
             pris[noms == k] = 255
