@@ -1,0 +1,7 @@
+[
+["o-eau10", ["double"]], ["avant-eau10-11", ["objet|action"]], ["final-eau10-11", []], ["avant-don-11", []], ["avant-don-22", []], ["apres-don10-11", []], ["avant-don10-11", ["double|tenue"]],
+["avant-eau-11", []], ["avant-eau-22", []], ["avant-produit-11", []], ["avant-produit-22", []], ["avant-tablette-11", []], ["avant-ordi-11", ["objet"]], ["n-tab-cap-11", []], ["final2-telephone-33", []],
+["m-defile-11", []], ["m-glisse-11", []], ["n-telephone-11", []], ["m-telcap9-11", []],
+["avant-produit-11", ["action"], "The woman opens the blue box and takes a necklace out of it."], ["avant-eau-11", ["action"], "The man stands up and leaves the table."],
+["avant-don-11", ["action"], "The woman puts the basket on her head."], ["avant-tablette-11", ["action"], "The woman dances and jumps behind the counter."]
+]

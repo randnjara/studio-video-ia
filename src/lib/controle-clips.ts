@@ -1,15 +1,15 @@
 // Étape « contrôle » commune aux menus : chaque clip calculé est mesuré puis regardé par l'IA du PC. Ce qui est nettement raté est
 // refait une seule fois, le reste n'est pas touché ; si la nouvelle prise n'est pas meilleure, l'ancienne revient.
 // Un contrôle impossible ne bloque jamais une vidéo.
-import { type Bilan, CONSIGNE_CONTROLE_CLIP, DEFAUTS, type Mesures, bilan, demandeControleClip, gravite, lireControleClip } from "./controle-types.ts";
+import { type Bilan, CONSIGNE_CONFIRMER, CONSIGNE_CONTROLE_CLIP, DEFAUTS, type Mesures, aConfirmer, bilan, confirmes, demandeConfirmer, demandeControleClip, gravite, lireConfirmer, lireControleClip, reunir } from "./controle-types.ts";
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Verif = Travail & { facultatif: true; pour: string; planche: string; mesures?: Partial<Mesures>; bilan?: Bilan };
-export type ClipControle = Travail & { texte?: string; fin?: string; seed?: number; video?: string; image?: string; garde?: boolean; depart?: string; coupe?: boolean; verif?: Verif; aide?: string; inter?: { usage?: unknown } };
+export type Verif = Travail & { facultatif: true; pour: string; planche: string; mesures?: Partial<Mesures>; regards?: Bilan[]; bilan?: Bilan };
+export type ClipControle = Travail & { texte?: string; fin?: string; seed?: number; video?: string; image?: string; garde?: boolean; depart?: string; coupe?: boolean; verif?: Verif; aide?: string; inter?: { usage?: unknown; raison?: string } };
 export type Reprise<C> = { avant: C[]; refaites: number[]; gardee?: "nouvelle" | "ancienne" };
 type Outils = {
   mesurer: (t: Verif, entree: () => Promise<Record<string, unknown>>) => Promise<boolean>; // true : fini (réussi ou non)
-  questionner: (systeme: string, demande: string, image: string, lire: (t?: string) => Bilan | null, secours: () => Bilan) => Promise<Bilan | null>;
+  questionner: <T>(systeme: string, demande: string, image: string, lire: (t?: string) => T | null, secours: () => T) => Promise<T | null>;
   lien: (chemin: string) => Promise<string>;
   depot: (chemin: string) => Promise<string>;
 };
@@ -18,6 +18,7 @@ const verifDe = (c: ClipControle) => (c.verif?.pour === c.video ? c.verif : unde
 const note = (c: ClipControle) => (verifDe(c)?.bilan ? gravite(verifDe(c)!.bilan!) : 0);
 const AIDE_DOIGT = "The free hand clearly comes in front of the device, its index finger touches the glass, then it moves away.";
 const neutreDe = (c: ClipControle) => (c.inter?.usage as { neutre?: string } | undefined)?.neutre;
+const REGARDS = 2;
 const RATE: Bilan = { defauts: [], illisible: true };
 
 // « attendre » : pas fini ; « refaire » : des clips sont à recalculer ; « fini » : la vidéo continue
@@ -33,11 +34,26 @@ export async function controlerClips<C extends ClipControle>(s: { clips: C[]; re
     if (v.bilan) continue;
     if (!v.mesures) v.bilan = RATE;
     else {
-      const vu = await o.questionner(CONSIGNE_CONTROLE_CLIP, demandeControleClip(c.texte!), v.planche, lireControleClip, () => RATE);
-      if (!vu) return "attendre";
+      v.regards ??= [];
+      while (v.regards.length < REGARDS) {
+        // Le numéro du regard change la demande : la même question rendrait la réponse déjà prête
+        const r = await o.questionner(CONSIGNE_CONTROLE_CLIP, `${demandeControleClip(c.texte!)}\n(look ${v.regards.length + 1})`, v.planche, lireControleClip, () => RATE);
+        if (!r) return "attendre";
+        v.regards.push(r);
+      }
+      let vu = reunir(v.regards);
       // Un toucher sur un écran est petit et rapide, et c'est le studio qui fait répondre l'écran : il n'est pas jugé sur six images
       if (c.inter?.usage && c.inter.usage !== "aucun") vu.defauts = vu.defauts.filter((d) => d !== "action");
-      v.bilan = bilan(v.mesures, vu.illisible ? null : vu);
+      const doutes = aConfirmer(v.regards, vu);
+      if (doutes.length) {
+        const dits = doutes.map((d) => vu.dits?.[d] ?? DEFAUTS[d]);
+        // Sans réponse lisible, le doute profite au clip, et la page le dit
+        const oui = await o.questionner<boolean[] | "illisible">(CONSIGNE_CONFIRMER, demandeConfirmer(c.texte!, dits), v.planche, (t) => lireConfirmer(t, dits.length), () => "illisible" as const);
+        if (!oui) return "attendre";
+        vu = oui === "illisible" ? { ...confirmes(vu, doutes), illisible: true } : confirmes(vu, doutes.filter((_, k) => !oui[k]));
+      }
+      v.regards = undefined;
+      v.bilan = bilan(v.mesures, vu.illisible && !vu.defauts.length ? null : vu);
       // Mesuré sur toute la vidéo, pas sur six images
       if (sansDoigt(c)) v.bilan = { ...v.bilan, defauts: [...v.bilan.defauts, "doigt"], aide: AIDE_DOIGT };
     }
@@ -95,5 +111,9 @@ export function phrasesControle(s: { clips: ClipControle[]; reprise?: Reprise<Cl
   const r = s.reprise;
   const phrases = r?.gardee === "nouvelle" ? r.refaites.flatMap((k) => (quoi(r.avant[k]) ? [`Contrôle : ${nom(k)} a été refaite (${quoi(r.avant[k])}).`] : [])) : [];
   const reste = s.clips.flatMap((c, k) => (quoi(c) ? [`À vérifier dans ${nom(k)} : ${quoi(c)}${r?.gardee === "ancienne" ? " (une nouvelle prise n'était pas meilleure)" : ""}.`] : []));
-  return [...phrases, ...reste];
+  // Jamais de silence : ce qui n'a pas pu être regardé, ou ne se voit qu'à moitié, est dit
+  const nonVus = s.clips.flatMap((c, k) => (c.verif?.bilan?.illisible ? [`Non vérifié : ${nom(k)} n'a pas pu être contrôlée, regardez-la avant de l'utiliser.`] : []));
+  const doutes = s.clips.flatMap((c, k) => (c.verif?.bilan?.doute ? [`À regarder dans ${nom(k)} : l'action n'est visible qu'en partie (${c.verif.bilan.doute}).`] : []));
+  const etapes = s.clips.flatMap((c, k) => (c.inter?.raison ? [`À regarder dans ${nom(k)} : la préparation n'a pas abouti (${c.inter.raison}), le clip a été fait sans elle.`] : []));
+  return [...phrases, ...reste, ...nonVus, ...doutes, ...etapes];
 }

@@ -3,8 +3,8 @@ import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEME
 import { type Reprise, type Verif, controlerClips, revenir } from "@/lib/controle-clips";
 import { estUnCombat } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
-import { type Interaction, aPreparer, preparer, surTelephone } from "@/lib/interactions";
-import { utiliseUnEcran } from "@/lib/interactions-types";
+import { type Interaction, aPreparer, preparer, surTelephone, toucheDuDoigt } from "@/lib/interactions";
+import { type Fidelite, CONSIGNE_FIDELITE, demandeFidelite, fidele, lireFidelite, remarques } from "@/lib/fidelite";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
@@ -30,6 +30,7 @@ export type Etat = {
   occupe?: number;
   reglages: Reglages;
   texteDepuis?: number;
+  relu?: { remarques?: Fidelite; avant?: string[]; fini?: boolean; raison?: string }; // textes relus contre la demande
   textesRates?: number;
   photoUrl?: string;
   clips: Clip[];
@@ -216,6 +217,27 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   // Dernière image clé passée : elle donne les couleurs et les textes des objets, qui ne dérivent pas de séquence en séquence
   const cleDe = (k: number) => s.clips.slice(0, k + 1).findLast((x) => x.depart)?.depart ?? g.photo!;
   const brasALire = () => s.clips.find((x) => !x.ok && x.texte && !x.bras && brasSansCote(x.texte));
+  // Les textes sont relus une fois contre la demande, avant tout calcul : un geste oublié, ajouté ou donné à la mauvaise personne est réécrit
+  const relire = () => (!g.source && !g.scenes && g.prompt.trim() && !s.relu?.fini && s.clips.every((c) => c.texte && !c.ok && !c.demande) ? (s.relu ??= {}) : null);
+  const relecture = async (r: NonNullable<Etat["relu"]>) => {
+    if (r.remarques && !r.avant) {
+      const t = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips) + remarques(r.remarques), avantDe(0), s.clips.length, () => s.clips.map((c) => c.texte!));
+      if (!t) return;
+      r.avant = s.clips.map((c) => c.texte!);
+      t.forEach((x, k) => Object.assign(s.clips[k], { texte: sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, x), bras: undefined }));
+      return;
+    }
+    const f = await lireAvecIA<Fidelite | "illisible">(CONSIGNE_FIDELITE, demandeFidelite([g.prompt, ...g.actions.map((a) => a.texte)].join("\n"), s.clips.map((c) => c.texte!)), undefined, lireFidelite, () => "illisible");
+    if (!f) return;
+    if (f === "illisible") Object.assign(r, { fini: true, raison: "relecture impossible" });
+    else if (!r.avant && !fidele(f)) r.remarques = f;
+    else {
+      const poids = (x?: Fidelite) => (x ? x.manque.length + x.ajoute.length : 0);
+      // La seconde version n'est gardée que si elle est plus fidèle
+      if (r.avant && poids(f) >= poids(r.remarques)) r.avant.forEach((x, k) => (s.clips[k].texte = x));
+      r.fini = true;
+    }
+  };
   const photoALire = () => s.clips.map((c, k) => (c.ok ? null : cleDe(k))).find((p) => p && !s.objets?.[p]);
 
   // Le travail est lancé s'il ne l'est pas, puis suivi ; raté une fois, il est refait. false : pas encore fini
@@ -267,7 +289,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   const preparerClip = async (k: number) => {
     const c = s.clips[k];
     if (c.inter?.pour !== c.texte) c.inter = { pour: c.texte };
-    c.inter = await preparer(c.inter, { texte: c.texte!, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && s.clips.length > 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture) }, { questionner: lireAvecIA, faire, lien, depot });
+    c.inter = await preparer(c.inter, { texte: c.texte!, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && s.clips.length > 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture), provisoire: !departConnu(k) }, { questionner: lireAvecIA, faire, lien, depot });
     return Boolean(c.inter.fini);
   };
 
@@ -310,17 +332,19 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           if (r) c.texte = r[0];
         } else {
           const photo = photoALire();
-          if (photo) {
+          const aRelire = relire();
+          if (aRelire) await relecture(aRelire);
+          else if (photo) {
             const r = await lireAvecIA<Cadre[]>(CONSIGNE_IMPRIMES, "The photo.", photo, lireImprimes, () => []);
             if (r) s.objets = { ...s.objets, [photo]: r };
           }
         }
       }
-      if (!photoALire() && !brasALire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "interactions";
+      if (!photoALire() && !brasALire() && !relire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "interactions";
     }
 
     if (s.etape === "interactions") {
-      const k = s.clips.findIndex((c, j) => aVoir(c) && (departConnu(j) || !(g.capture || utiliseUnEcran(c.texte!))));
+      const k = s.clips.findIndex((c, j) => aVoir(c) && (departConnu(j) || !(c.inter?.pour === c.texte && c.inter?.sens && (g.capture || c.inter.sens.ecran))));
       if (k < 0) s.etape = "clips";
       else await preparerClip(k);
     }
@@ -341,7 +365,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           ...(c.depart ? {} : { ancre_url: await lien(cle), couleurs_douces: true }),
           ...(g.gestes ? { mode: "vace", pose_url: await lien(g.gestes), pose_debut: c.debut, reference_urls: [await lien(cle)] } : {}),
           ...(arriveeDe(c) ? { image_fin_url: await lien(arriveeDe(c)!) } : {}),
-          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, tactile: surTelephone(`${g.prompt} ${c.texte}`), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
+          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, tactile: toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`)), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
           format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
           ...(s.objets?.[cle]?.length ? { objets: s.objets[cle], objets_photo_url: await lien(cle), objets_cote: Number.parseInt(g.resolution, 10) } : {}),
@@ -359,7 +383,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     }
 
     if (s.etape === "controle") {
-      const r = await controlerClips(s, base, g.seed, { mesurer: (t, entree) => faire(t, SERVEURS_LOCAUX.video, entree), questionner: lireAvecIA, lien, depot }, undefined, (c) => doigtAbsent(c, surTelephone(`${g.prompt} ${c.texte}`)));
+      const r = await controlerClips(s, base, g.seed, { mesurer: (t, entree) => faire(t, SERVEURS_LOCAUX.video, entree), questionner: lireAvecIA, lien, depot }, undefined, (c) => doigtAbsent(c, toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`))));
       if (r !== "attendre") s.etape = r === "refaire" ? "clips" : "corrections";
     }
 

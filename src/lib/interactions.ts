@@ -1,6 +1,6 @@
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import {
-  type Apres, CONSIGNE_APRES, CONSIGNE_USAGE, CONSIGNE_VERIF, type Usage, demandeApres, demandeUsage, demandeVerif, laisseUneTrace, lireApres, lireUsage, lireVerif, promptApres, redresserDefilement, utiliseUnEcran, verifsDe,
+  type Apres, CONSIGNE_APRES, CONSIGNE_SENS, CONSIGNE_USAGE, CONSIGNE_VERIF, type Sens, type Usage, demandeApres, demandeSens, demandeUsage, demandeVerif, dirigerPage, lireApres, lireSens, lireUsage, lireVerif, promptApres, sensDeSecours, surTelephone, verifsDe,
 } from "@/lib/interactions-types";
 import { pcInjoignable } from "@/lib/reprise";
 
@@ -13,6 +13,7 @@ type Travail = { job?: string; ok?: boolean; ratees?: number };
 export type Interaction = {
   pour?: string; // le texte du clip analysé : un texte refait est réanalysé
   fini?: boolean;
+  sens?: Sens; // ce que la demande veut dire (interactions-types.ts)
   usage?: Usage | "aucun";
   apres?: Apres | "rien";
   image?: string; // image « après », vérifiée : le clip arrive sur elle
@@ -38,12 +39,13 @@ export type DemandeClip = {
   arrivee: boolean; // le clip peut recevoir une image d'arrivée (il n'en a pas déjà une, et son moteur le permet)
   demande?: string; // ce que la personne a écrit, dans sa langue
   capture?: boolean; // la personne a donné la vidéo de ce que montre l'écran
+  provisoire?: boolean; // l'image n'est pas encore la vraie : l'écran n'y est pas cherché
 };
 
 // Ce que le serveur vidéo doit savoir de l'écran de ce clip (worker/interface.py) ; rien quand aucun écran n'est touché
-export const entreeEcran = (i: Interaction | undefined, tactile: boolean) => (i?.usage && i.usage !== "aucun" ? { interface: { ...i.usage, tactile } } : {});
-// Un téléphone se touche du doigt ; ailleurs, une souris clique
-export const surTelephone = (texte: string) => /t[ée]l[ée]phone|\b(smart|i)?phones?\b|tablett?e?\b|ipad|finday|telefa?onina/i.test(texte);
+export const entreeEcran = (i: Interaction | undefined, tactile: boolean) => (i?.usage && i.usage !== "aucun" ? { interface: { ...i.usage, tactile: toucheDuDoigt(i, tactile) } } : {});
+export const toucheDuDoigt = (i: Interaction | undefined, secours: boolean) => (i?.sens && !i.sens.secours ? i.sens.tactile : secours);
+export { surTelephone };
 
 export const aPreparer = (i: Interaction | undefined, texte: string) => !(i?.fini && i.pour === texte);
 
@@ -51,18 +53,24 @@ export const aPreparer = (i: Interaction | undefined, texte: string) => !(i?.fin
 export async function preparer(avant: Interaction | undefined, c: DemandeClip, o: Outils): Promise<Interaction> {
   const i: Interaction = avant?.pour === c.texte ? avant : { pour: c.texte };
   try {
+    if (!i.sens) {
+      const r = await o.questionner(CONSIGNE_SENS, demandeSens(c.texte, c.demande), c.image, lireSens, () => sensDeSecours(c.texte));
+      if (!r) return i;
+      i.sens = r;
+    }
     if (!i.usage) {
-      if (!c.capture && !utiliseUnEcran(c.texte)) i.usage = "aucun";
+      if (!c.capture && !i.sens.ecran) i.usage = "aucun";
+      else if (c.provisoire) return i;
       else {
         const r = await o.questionner(CONSIGNE_USAGE, demandeUsage(c.texte, Boolean(c.capture), c.demande), c.image, lireUsage, () => "aucun" as const);
         if (!r) return i;
-        i.usage = r === "aucun" ? r : redresserDefilement(r, c.demande ?? "");
+        i.usage = r === "aucun" ? r : dirigerPage(r, i.sens);
       }
       if (i.usage !== "aucun" && !i.usage.touches.length && !c.capture) i.usage = "aucun";
     }
     if (!i.apres) {
       // Toucher un écran ne déplace rien : l'écran répond déjà par lui-même
-      if (!c.arrivee || i.usage !== "aucun" || !laisseUneTrace(c.texte)) i.apres = "rien";
+      if (!c.arrivee || i.usage !== "aucun" || !i.sens.trace) i.apres = "rien";
       else {
         const r = await o.questionner(CONSIGNE_APRES, demandeApres(c.texte), c.image, lireApres, () => "rien" as const);
         if (!r) return i;

@@ -17,4 +17,7 @@ assert.ok(finitParReposer("Prends la bleue puis la rouge et repose-la"));
 assert.ok(finitParReposer("Take the blue box, show it, put it back."));
 assert.ok(!finitParReposer("Raiso ny 003, avereno, dia raiso ny Juncai"));
 assert.ok(!finitParReposer("Raiso ilay manga"));
+// Qui donne, qui reçoit : la règle n'est ajoutée que là où elle sert
+assert.match(motsMalgaches("Omen'ilay vehivavy ny lehilahy ny harona"), /^Omen'ilay vehivavy \(= done BY the woman\) ny lehilahy ny harona\n/);
+for (const t of ["Mitsiky izy eo amin'ny latabatra", "Take the blue box", "L'homme boit l'eau", "Mampiakatra ny pejin'ny kiraro izy"]) assert.doesNotMatch(motsMalgaches(t), /done BY/, t);
 console.log("objets de la photo : OK");

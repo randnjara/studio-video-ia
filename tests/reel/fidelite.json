@@ -1,0 +1,18 @@
+[
+["Araraky ny lehilahy ao anaty vera ny rano, apetrany ny siny. Avy eo sotroiny ny rano.",["He pours water from the pitcher into the glass and puts the pitcher down.","He lifts the glass, drinks the water and puts the glass back."],true],
+["Araraky ny lehilahy ao anaty vera ny rano, apetrany ny siny. Avy eo sotroiny ny rano.",["He pours water from the pitcher into the glass and puts the pitcher down.","He lifts the pitcher and drinks from it."],false],
+["Mitsiky fotsiny ilay vehivavy.",["The woman smiles at the camera with small natural movements. Her arms hang still."],true],
+["Mitsiky fotsiny ilay vehivavy.",["The woman smiles, then picks up the blue box and shows it."],false],
+["Le boxeur met un coup de pied puis tombe.",["The boxer throws a kick with one leg, then falls to the floor."],true],
+["Le boxeur met un coup de pied puis tombe.",["The boxer throws a kick with one leg."],false],
+["The man scrolls the page on his laptop.",["The man's right hand on the touchpad moves a little and the page scrolls. His other arm rests on the desk."],true],
+["The man scrolls the page on his laptop.",["The man taps the touchpad twice, then closes the laptop and stands up."],false],
+["Omen'ilay vehivavy ny lehilahy ny harona.",["The woman hands the basket to the man, who takes it with both hands."],true],
+["Omen'ilay vehivavy ny lehilahy ny harona.",["The man hands the basket to the woman, who takes it with both hands."],false],
+["Mandeha miankavanana ilay zazalahy.",["The boy walks to the right with alternating steps past the trees, his arms swinging. The camera remains stationary."],true],
+["Mandeha miankavanana ilay zazalahy.",["The boy walks to the left with alternating steps past the trees."],false],
+["Raisin'ilay vehivavy amin'ny tanany roa ilay boaty manga, asehony ny caméra, dia averiny eo ambony latabatra.",["The woman picks up the blue box with both hands, lifts it to chest height, shows it to the camera and puts it back on the table."],true],
+["Raisin'ilay vehivavy amin'ny tanany roa ilay boaty manga, asehony ny caméra, dia averiny eo ambony latabatra.",["The woman picks up the red box with both hands and shows it to the camera."],false],
+["Elle lève trois doigts.",["Her hand comes up as a closed fist. The index finger rises, then the middle finger, then the ring finger."],true],
+["Elle lève trois doigts.",["Her hand comes up as a closed fist. The index finger rises, then the middle finger. Two fingers are held up."],false]
+]

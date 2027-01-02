@@ -8,7 +8,8 @@ const bon: Bilan = { defauts: [] }, objet: Bilan = { defauts: ["objet"], aide: "
 // vus : ce que l'IA répond pour chaque vidéo
 const outils = (s: S, vus: Record<string, Bilan>, mesures = true) => ({
   mesurer: async (t: NonNullable<ClipControle["verif"]>) => { if (mesures) t.mesures = { noir: 0, fige: 0, coupe: 0 }; return (t.ok = true); },
-  questionner: async (_: string, __: string, image: string) => vus[s.clips.find((c) => c.verif?.planche === image)!.video!] ?? bon,
+  // muet : rien de lisible, comme quand l'IA ne répond pas
+  questionner: async <T>(_: string, __: string, image: string, ___: (t?: string) => T | null, secours: () => T) => { const b = vus[s.clips.find((c) => c.verif?.planche === image)!.video!] ?? bon; return b === muet ? secours() : (b as T); },
   lien: async (c: string) => c, depot: async (c: string) => c,
 });
 const refait = (s: S) => s.clips.forEach((c) => (c.ok = true));
@@ -46,6 +47,7 @@ assert.equal(s.clips[0].video, "v0.mp4");
 assert.equal(revenir(s), false);
 s = { clips: [clip(0)] };
 assert.equal(await controlerClips(s, "b", 1, outils(s, { "v0.mp4": muet })), "fini");
+assert.match(phrasesControle(s).join(), /Non vérifié : la vidéo/); // jamais compté comme réussi en silence
 s = { clips: [clip(0)] };
 assert.equal(await controlerClips(s, "b", 1, outils(s, {}, false)), "fini");
 // Un écran géré par le studio : le petit geste n'est pas jugé
