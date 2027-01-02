@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { demandeFidelite, fidele, lireFidelite, remarques } from "../src/lib/fidelite.ts";
+import { type Relecture, avisRelecture, demandeFidelite, fidele, lireFidelite, remarques } from "../src/lib/fidelite.ts";
 const bon = lireFidelite('<think>{}</think>{"asked":["pour"],"missing":[],"added":["none"],"changed":[]}');
 assert.ok(bon && fidele(bon));
 const f = lireFidelite('{"missing":["puts the jug down"],"added":["drinks"],"changed":["the glass, not the jug"]}');
@@ -8,4 +8,11 @@ assert.match(remarques(f!), /must also respect: puts the jug down; the glass, no
 assert.equal(lireFidelite("rien"), null);
 assert.equal(lireFidelite('{"missing":"x"}'), null);
 assert.match(demandeFidelite("Araraky", ["a", "b"]), /Request: Araraky\nClip 1: a\nClip 2: b/);
+const r0: Relecture = {}, manque = { manque: ["a", "b"], ajoute: [] }, un = { manque: ["b"], ajoute: [] }, rien = { manque: [], ajoute: [] };
+assert.deepEqual(avisRelecture(r0, manque, ["1"]), ["1"]); assert.ok(r0.doute && !r0.reecrire && !r0.fini);
+avisRelecture(r0, manque, ["1"]); assert.ok(r0.reecrire); Object.assign(r0, { reecrire: false, essais: 1, avant: ["1"] });
+avisRelecture(r0, un, ["2"]); assert.ok(r0.reecrire); Object.assign(r0, { reecrire: false, essais: 2 });
+assert.deepEqual(avisRelecture(r0, manque, ["3"]), ["2"]); assert.deepEqual([r0.fini, r0.reste], [true, ["b"]]);
+const r1: Relecture = { doute: true, essais: 1, avant: ["1"], meilleur: { textes: ["1"], f: manque } };
+assert.deepEqual(avisRelecture(r1, rien, ["2"]), ["2"]); assert.deepEqual([r1.fini, r1.reste], [true, []]);
 console.log("fidélité : ok");

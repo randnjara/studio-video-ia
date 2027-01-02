@@ -5,7 +5,7 @@ import { type Reprise, type Verif, controlerClips, revenir } from "@/lib/control
 import { estUnCombat } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { type Interaction, aPreparer, preparer, surTelephone, toucheDuDoigt } from "@/lib/interactions";
-import { type Fidelite, CONSIGNE_FIDELITE, demandeFidelite, fidele, lireFidelite, remarques } from "@/lib/fidelite";
+import { type Fidelite, type Relecture, avisRelecture, CONSIGNE_FIDELITE, demandeFidelite, lireFidelite, remarques } from "@/lib/fidelite";
 import { CONSIGNE_MEMOIRE, demandeMemoire, lireMemoire } from "@/lib/memoire";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -33,7 +33,7 @@ export type Etat = {
   occupe?: number;
   reglages: Reglages;
   texteDepuis?: number;
-  relu?: { doute?: boolean; remarques?: Fidelite; avant?: string[]; fini?: boolean; raison?: string }; // textes relus contre la demande
+  relu?: Relecture; // textes relus contre la demande
   textesRates?: number;
   photoUrl?: string;
   clips: Clip[];
@@ -223,24 +223,18 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   // Les textes sont relus une fois contre la demande, avant tout calcul : un geste oublié, ajouté ou donné à la mauvaise personne est réécrit
   const relire = () => (!g.source && !g.scenes && g.prompt.trim() && !s.relu?.fini && s.clips.every((c) => c.texte && !c.ok && !c.demande) ? (s.relu ??= {}) : null);
   const relecture = async (r: NonNullable<Etat["relu"]>) => {
-    if (r.remarques && !r.avant) {
-      const t = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips) + remarques(r.remarques), avantDe(0), s.clips.length, () => s.clips.map((c) => c.texte!));
+    if (r.remarques && (r.reecrire || !r.avant)) {
+      const t = await ecrireTexte(CONSIGNE_MOUVEMENT, demandeTextes(g, s.clips) + remarques(r.remarques, r.essais), avantDe(0), s.clips.length, () => s.clips.map((c) => c.texte!));
       if (!t) return;
-      r.avant = s.clips.map((c) => c.texte!);
+      r.avant ??= s.clips.map((c) => c.texte!);
+      Object.assign(r, { reecrire: false, essais: (r.essais ?? 0) + 1 });
       t.forEach((x, k) => Object.assign(s.clips[k], { texte: sansCoteInvente(`${g.prompt} ${g.actions.map((a) => a.texte).join(" ")}`, x), bras: undefined }));
       return;
     }
     const f = await lireAvecIA<Fidelite | "illisible">(CONSIGNE_FIDELITE, demandeFidelite([g.prompt, ...g.actions.map((a) => a.texte)].join("\n"), s.clips.map((c) => c.texte!)) + (r.doute ? "\n(second reading)" : ""), undefined, lireFidelite, () => "illisible");
     if (!f) return;
     if (f === "illisible") Object.assign(r, { fini: true, raison: "relecture impossible" });
-    // Un texte juste a été réécrit, et a perdu ses deux clics, sur un seul avis (r-ordi-11, 02/01/2027) : il en faut deux
-    else if (!r.avant && !fidele(f) && !r.doute) r.doute = true;
-    else if (!r.avant && !fidele(f)) r.remarques = f;
-    else {
-      // La seconde version n'est gardée que si rien n'y manque et qu'elle est plus fidèle
-      if (r.avant && (f.manque.length || f.ajoute.length >= r.remarques!.manque.length + r.remarques!.ajoute.length)) r.avant.forEach((x, k) => (s.clips[k].texte = x));
-      r.fini = true;
-    }
+    else avisRelecture(r, f, s.clips.map((c) => c.texte!)).forEach((x, k) => (s.clips[k].texte = x));
   };
   // Où est chaque chose à la fin de chaque clip : l'image d'arrivée et le contrôle s'y tiennent, d'un plan à l'autre
   const sansEtat = () => !g.source && !g.scenes && s.clips.every((c) => c.texte && !c.ok && !c.demande) && s.clips.some((c) => !c.etat);
