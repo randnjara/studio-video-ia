@@ -55,6 +55,59 @@ change[180:320, 40:190] = change[640:720, 40:360] = False
 assert not change.any()  # le reste de l'écran est intact
 assert np.abs(fin[250, 110].astype(int) - toile[250, 110]).max() < 3  # l'élément choisi garde ses couleurs
 
+# Le bouton reste enfoncé tant que le doigt est posé, l'élément n'est coché qu'au lever
+e = interface.Interface(toile, [{"boite": [60, 200, 160, 300], "genre": "element", "t": 1.0, "point": (110, 250), "fin": 1.4}])
+assert (np.abs(e.image(1.35)[184:197, 100:120].astype(int) - 255).max() < 110) and np.abs(e.image(2.0).astype(int) - 255)[184:197, 100:120].max() > 110
+
+# Une page suit le doigt et revient ; l'en-tête ne bouge pas. Un objet traîné reste où il est laissé, sa place est vide
+trajet = np.column_stack([np.zeros(17), np.linspace(0, -0.5, 17)])
+g = {"genre": "glisse", "debut": 16, "fin": 32, "trajet": trajet}
+e = interface.Interface(toile, [], [{"boite": [0, 100, 400, 800], "geste": "scroll", "gestes": [g]}])
+rouge = lambda im: np.nonzero((im[..., 0] > 200) & (im[..., 1] < 90))[0]
+assert (e.image(0.9) == toile).all() and np.abs(e.image(4.0).astype(int) - toile).max() < 3
+assert 60 < rouge(toile).min() - rouge(e.image(2.0)).min() < 200 and (e.image(2.0)[:100] == toile[:100]).all()
+p = np.column_stack([np.linspace(0, 0.4, 17), np.linspace(0, 0.5, 17)])
+e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "gestes": [{**g, "trajet": p}]}])
+fin = e.image(4.0)
+assert (rouge(fin).min(), rouge(fin).max()) == (400, 500) and fin[250, 110].min() > 250 and (e.image(0.9) == toile).all()
+
+# Un élément répond quand le doigt y est posé, pas avant ; celui qu'aucun doigt n'atteint ne bouge pas ; une souris clique à son tour
+p = np.full((81, 2), np.nan)
+p[16:33] = np.linspace([-100, 900], [110, 250], 17)
+p[33:48] = [110, 250]
+p[48:60] = np.linspace([110, 250], [-100, 900], 12)
+c = interface.contacts(p, 400, [[60, 200, 160, 300], [300, 100, 380, 160]], 16)
+assert 1.7 < c[0][0] < 2.3 and c[0][1] and 2.9 < c[0][3] < 3.5 and c[1] is None, c
+c = interface.contacts(np.full((81, 2), np.nan), 400, [[60, 200, 160, 300]], 16)
+assert c[0] and not c[0][1]
+# Écran uni : la page revient exactement, le doigt garde sa couleur jusqu'au bord, son ombre tombe sur la page
+import incruster
+
+image, q = telephone()
+peinte, cle = incruster.peindre(image, q)
+assert cle == (0, 200, 80) and (peinte[400, 620] == cle).all() and np.abs(peinte[:80].astype(int) - image[:80]).max() == 0
+peau = np.array([190, 135, 110], np.uint8)
+clip = peinte.copy()
+clip[300:420, 560:700] = (clip[300:420, 560:700] * 0.6).astype(np.uint8)  # ombre
+doigt = np.zeros((720, 1280), np.uint8)
+cv2.line(doigt, (640, 700), (640, 420), 255, 36, cv2.LINE_AA)
+d = (cv2.GaussianBlur(doigt, (0, 0), 1.5) / 255.0)[..., None]
+clip = (clip * (1 - d) + peau * d).round().astype(np.uint8)
+clip[200:215, 560:575] = 250  # un dessin inventé par le moteur, au milieu
+plat = np.float32([[0, 0], [400, 0], [400, 800], [0, 800]])
+page = np.full((800, 400, 3), (20, 120, 240), np.uint8)
+out = incruster.poser(clip, page, q, cle, plat)
+assert np.abs(out[500, 640].astype(int) - peau).max() < 4 and np.abs(out[250, 720].astype(int) - page[0, 0]).max() < 4
+assert np.abs(out[350, 600] - 0.6 * page[0, 0]).max() < 12 and np.abs(out[207, 567].astype(int) - page[0, 0]).max() < 4
+assert (out[..., 1].astype(int) - out[..., [0, 2]].max(2))[130:590, 510:740].max() < 40  # plus aucun vert
+assert incruster.voile(image, q, cle) is None  # Wan a redessiné une page : signalé
+juste = incruster.recaler([clip] * 5, [q + [[4, 9], [-3, 9], [-3, 2], [4, 2]]] * 5, cle)  # suivi à quelques pixels près : ramené sur les bords, même avec un doigt
+assert np.linalg.norm(juste - q, axis=2).max() < 3, juste[0] - q
+vert = np.where(np.arange(1280)[None, :, None] < 400, np.uint8([30, 190, 60]), image).astype(np.uint8)
+assert incruster.peindre(vert, q, None, np.ones((720, 1280), np.float32))[1] == (20, 60, 230)
+assert "upper right part" in incruster.consigne([{"boite": [0.8, 0.1, 0.9, 0.2], "genre": "element"}], False, [[0, 0], [1, 0], [1, 1], [0, 1]])
+assert "upward" in incruster.consigne([{"geste": "scroll", "sens": "up"}], True) and incruster.consigne([{"genre": "bouton"}], False) == ""
+
 # Image « après » décalée de quelques pixels, un peu plus claire, où un objet a changé de place
 source = decor.copy()
 cv2.circle(source, (300, 400), 60, (230, 30, 30), -1)

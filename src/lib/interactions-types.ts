@@ -10,8 +10,9 @@
 
 export type Verif = { q: string; oui: boolean };
 export type Apres = { apres: string; verifs: Verif[] };
-export type Touche = { nom: string; boite: [number, number, number, number]; genre: "bouton" | "element" };
-export type Usage = { coins: [number, number][]; touches: Touche[] };
+export type Touche = { nom: string; boite: [number, number, number, number]; genre: "bouton" | "element"; geste?: "scroll" | "swipe" | "drag"; sens?: "up" | "down" | "left" | "right" };
+// neutre : le texte du clip sans rien dire de ce que montre l'écran, pour un écran uni pendant le calcul (worker/incruster.py)
+export type Usage = { coins: [number, number][]; touches: Touche[]; neutre?: string };
 
 // Gestes qui laissent une trace : un objet change de place, de main, de contenu ou de forme
 const GESTE =
@@ -21,7 +22,7 @@ const CORPS = /\b(?:open|clos|put|plac|lift|lay|set|drop|push|pull|cut|rais|tak)
 export const laisseUneTrace = (texte: string) => GESTE.test(texte.replace(CORPS, " "));
 
 const ECRAN = /\b(screen|display|smartphone|phone|tablet|laptop|computer|monitor|touchpad|touchscreen|mouse|keyboard|app|website|web page|interface|terminal)\b/i;
-const TOUCHE = /\b(tap(?:s|ping)?|point(?:s|ing)?|touch(?:es|ing)?|click(?:s|ing)?|press(?:es|ing)?|select(?:s|ing)?|choos(?:e|es|ing)|swip(?:e|es|ing)|scroll(?:s|ing)?|typ(?:e|es|ing))\b/i;
+const TOUCHE = /\b(tap(?:s|ping)?|point(?:s|ing)?|touch(?:es|ing)?|click(?:s|ing)?|press(?:es|ing)?|select(?:s|ing)?|choos(?:e|es|ing)|swip(?:e|es|ing)|scroll(?:s|ing)?|typ(?:e|es|ing)|drag(?:s|ging)?|flick(?:s|ing)?|slid(?:e|es|ing))\b/i;
 export const utiliseUnEcran = (texte: string) => ECRAN.test(texte) && TOUCHE.test(texte);
 
 function json(texte: string | null | undefined): Record<string, unknown> | null {
@@ -77,13 +78,16 @@ export function lireVerif(texte: string | null | undefined, v: Verif[]): string[
 // --- L'écran utilisé ---
 export const CONSIGNE_USAGE = `You look at the FIRST picture of a video clip, and you are told what happens in the clip. Somebody uses a screen of this picture (phone, tablet, computer, television, terminal). Find that screen and what is touched or clicked on it.
 Reply with ONE JSON object only:
-{"device": "phone", "corners": [[x, y], [x, y], [x, y], [x, y]], "touches": [{"name": "...", "box": [x0, y0, x1, y1], "kind": "item"}]}
+{"device": "phone", "corners": [[x, y], [x, y], [x, y], [x, y]], "touches": [{"name": "...", "box": [x0, y0, x1, y1], "kind": "item", "gesture": "tap", "direction": "up"}], "plain": "..."}
 - All numbers are integers from 0 to 1000 (0,0 = top left of the picture, 1000,1000 = bottom right).
 - "corners": the four corners of the LIT display area only, without the black frame of the device, in this order: top left, top right, bottom right, bottom left of the display.
 - "touches": only what the clip says is touched, tapped, clicked or chosen on this screen, in that order, each with the tight box of the thing really drawn there now. "kind": "button" for a button, a key or a menu entry, "item" for a picture, a card, an icon or a product in a list. A finger pointed right at an element of the screen touches it. Where the clip and the whole request disagree on WHICH element, follow the clip: it is what will be seen. Nothing is invented: an element that is not visible is left out.
+- "gesture": "tap" for a tap, a press or a click; "scroll" when a finger moves a page or a list; "swipe" for a quick flick to another page or picture; "drag" when a finger carries one element to another place. For "scroll" and "swipe", "box" is the part of the page that moves, without a fixed header or a fixed bar; for "drag", the element that is carried. "direction": where the FINGER moves: up, down, left or right (reading further down a page: the finger moves "up"). Leave "direction" out for a tap.
+- "plain": what happens in the clip, rewritten in English in at most 90 words for somebody who films it with the display switched off: the same people, hands, movements, place and camera, but NOT ONE word about what the display shows (no page, grid, list, picture, product, text, button or colour of the screen). Say which hand holds the device and that it stays still, and that the other hand comes onto the glass, if it does.
 - No screen used in this clip, or its display is not visible: {"device": "none", "corners": [], "touches": []}.`;
 
 // Avec une vidéo de l'écran donnée par la personne, l'écran est cherché même si le texte ne dit pas qu'il est touché
+const GLISSES = ["scroll", "swipe", "drag"] as const, SENS = ["up", "down", "left", "right"] as const;
 export const demandeUsage = (texte: string, capture: boolean, demande = "") =>
   `What happens in the clip: ${texte}${demande ? `\nThe whole request, in any language (this clip may be only a part of it): ${demande.slice(0, 1500)}` : ""}${capture ? "\nA recording will be shown on the main screen visible in the picture: give its device and corners even if nobody touches it, with no touch." : ""}`;
 
@@ -106,9 +110,12 @@ export function lireUsage(texte: string | null | undefined): Usage | "aucun" | n
   const touches = (Array.isArray(j.touches) ? (j.touches as Record<string, unknown>[]) : []).slice(0, 12).flatMap((t): Touche[] => {
     if (!nombres(t?.box, 4)) return [];
     const [x0, y0, x1, y1] = (t.box as number[]).map((v) => v / 1000);
+    const [geste, sens] = [GLISSES.find((x) => x === t.gesture), SENS.find((x) => x === t.direction)];
+    const page = geste === "scroll" || geste === "swipe"; // elle peut remplir l'écran
     // Seulement ce qui est dans l'écran, et qui n'est pas l'écran entier
-    if (x1 - x0 < 0.004 || y1 - y0 < 0.004 || x0 < g || y0 < h || x1 > d || y1 > b || (x1 - x0) * (y1 - y0) > 0.6 * aire) return [];
-    return [{ nom: net(t.name, 80), boite: [x0, y0, x1, y1], genre: t.kind === "button" ? "bouton" : "element" }];
+    if (x1 - x0 < 0.004 || y1 - y0 < 0.004 || x0 < g || y0 < h || x1 > d || y1 > b || (!page && (x1 - x0) * (y1 - y0) > 0.6 * aire)) return [];
+    return [{ nom: net(t.name, 80), boite: [x0, y0, x1, y1], genre: t.kind === "button" ? "bouton" : "element", ...(geste ? { geste, ...(sens ? { sens } : {}) } : {}) }];
   });
-  return { coins, touches };
+  const neutre = net(j.plain, 1200);
+  return { coins, touches, ...(neutre ? { neutre } : {}) };
 }
