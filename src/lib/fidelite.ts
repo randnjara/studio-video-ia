@@ -26,6 +26,20 @@ export function lireFidelite(texte?: string | null): Fidelite | null {
   }
 }
 export const fidele = (f: Fidelite) => !f.manque.length && !f.ajoute.length;
-// Ajouté à la demande quand les textes sont réécrits (une seule fois)
-export const remarques = (f: Fidelite) =>
-  `\nA first version was wrong.${f.manque.length ? ` It must also respect: ${f.manque.join("; ")}.` : ""}${f.ajoute.length ? ` Remove what was never asked: ${f.ajoute.join("; ")}.` : ""}${f.voulu?.length ? ` Keep every action that was asked, each one really done: ${f.voulu.join("; ")}.` : ""} Write all the clips again, faithful to the request.`;
+// doute : un premier avis mauvais ; reecrire : les textes sont à refaire ; meilleur : la version la plus fidèle vue jusqu'ici ; reste : ce qui manque encore à la fin
+export type Relecture = { doute?: boolean; remarques?: Fidelite; reecrire?: boolean; essais?: number; avant?: string[]; meilleur?: { textes: string[]; f: Fidelite }; reste?: string[]; fini?: boolean; raison?: string };
+const REECRITURES = 2;
+// Ce qu'un avis change. Un oubli coûte bien plus qu'un détail en trop : la version la plus fidèle est gardée, et ce qui y manque encore est dit à la
+// personne, jamais passé sous silence (t-ordi-11, 02/01/2027 : le choix de la photo était oublié deux fois, le studio calculait quand même)
+export function avisRelecture(r: Relecture, f: Fidelite, textes: string[]): string[] {
+  const poids = (x: Fidelite) => 3 * x.manque.length + x.ajoute.length;
+  if (fidele(f)) return Object.assign(r, { fini: true, reste: [] }) && textes;
+  // Un texte juste a été réécrit, et a perdu ses deux clics, sur un seul avis (r-ordi-11, 02/01/2027) : il en faut deux
+  if (!r.avant && !r.doute) return Object.assign(r, { doute: true }) && textes;
+  if (!r.meilleur || poids(f) < poids(r.meilleur.f)) r.meilleur = { textes, f };
+  if ((r.essais ?? 0) < REECRITURES) return Object.assign(r, { remarques: f, reecrire: true }) && textes;
+  return Object.assign(r, { fini: true, reste: r.meilleur.f.manque }) && r.meilleur.textes;
+}
+// Ajouté à la demande quand les textes sont réécrits
+export const remarques = (f: Fidelite, essais = 0) =>
+  `\n${essais ? "The version written again was still wrong." : "A first version was wrong."}${f.manque.length ? ` It must also respect: ${f.manque.join("; ")}. Each of these gets its own sentence, which names the thing and the gesture that does it; looking at a thing is not doing it.` : ""}${f.ajoute.length ? ` Remove what was never asked: ${f.ajoute.join("; ")}.` : ""}${f.voulu?.length ? ` Keep every action that was asked, each one really done: ${f.voulu.join("; ")}.` : ""} Write all the clips again, faithful to the request.`;

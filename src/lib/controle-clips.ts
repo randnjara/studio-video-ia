@@ -104,7 +104,7 @@ export function revenir<C extends ClipControle>(s: { clips: C[]; reprise?: Repri
 }
 
 // Ce que la page dit du contrôle, en phrases courtes. Rien tant que la vidéo n'a pas été contrôlée.
-export function phrasesControle(s: { clips: ClipControle[]; reprise?: Reprise<ClipControle> }): string[] {
+export function phrasesControle(s: { clips: ClipControle[]; reprise?: Reprise<ClipControle>; relu?: { reste?: string[] } }): string[] {
   const nom = (k: number) => (s.clips.length > 1 ? `la séquence ${k + 1}` : "la vidéo");
   const quoi = (c?: ClipControle) => [...new Set(c?.verif?.bilan?.defauts ?? [])].map((d) => DEFAUTS[d]).join(", ");
   const r = s.reprise;
@@ -114,5 +114,6 @@ export function phrasesControle(s: { clips: ClipControle[]; reprise?: Reprise<Cl
   const nonVus = s.clips.flatMap((c, k) => (c.verif?.bilan?.illisible ? [`Non vérifié : ${nom(k)} n'a pas pu être contrôlée, regardez-la avant de l'utiliser.`] : []));
   const doutes = s.clips.flatMap((c, k) => (c.verif?.bilan?.doute ? [`À regarder dans ${nom(k)} : l'action n'est visible qu'en partie (${c.verif.bilan.doute}).`] : []));
   const etapes = s.clips.flatMap((c, k) => (c.inter?.raison ? [`À regarder dans ${nom(k)} : la préparation n'a pas abouti (${c.inter.raison}), le clip a été fait sans elle.`] : []));
-  return [...phrases, ...reste, ...nonVus, ...doutes, ...etapes];
+  const oublis = s.relu?.reste?.length ? [`À vérifier : cette partie de la demande n'a peut-être pas été comprise (${s.relu.reste.join(" ; ")}).`] : [];
+  return [...phrases, ...oublis, ...reste, ...nonVus, ...doutes, ...etapes];
 }
