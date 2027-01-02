@@ -7,9 +7,10 @@ import type { Avancement } from "@/lib/video-du-plan";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
 import { Assemblage } from "./assemblage";
 import { annulerLipsync, reessayerLipsync, supprimerLipsync } from "./actions";
+import { EnCours } from "@/components/avancement";
 
 const ETAPES: Record<string, string> = {
-  demarrage: "Démarrage du moteur",
+  demarrage: "Préparation du calcul",
   telechargement: "Préparation",
   calcul: "Création de la vidéo",
   envoi: "Envoi de la vidéo",
@@ -103,7 +104,7 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
                     <Reessayer id={r.id} />
                   </div>
                 ) : (
-                  <EnCours a={avancements[r.id]} />
+                  <EnCours a={avancements[r.id]} etapes={ETAPES} note="Gardez cette page ouverte : la vidéo s'affiche ici dès qu'elle est finie." />
                 )}
               </div>
             )}
@@ -132,29 +133,6 @@ export function Resultats({ resultats }: { resultats: ResultatLipsync[] }) {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-// Barre et pourcentage de la vidéo en cours
-function EnCours({ a }: { a?: Avancement }) {
-  const pct = a?.pct ?? null;
-  const texte = !a
-    ? "Envoi au PC…"
-    : a.enFile
-      ? "En attente de son tour…"
-      : `${ETAPES[a.etape ?? ""] ?? "Création de la vidéo"}${pct !== null ? ` : ${Math.round(pct)} %` : "…"}`;
-  return (
-    <div className="flex w-full flex-col items-center gap-3">
-      <span className="text-3xl font-bold tabular-nums">{pct !== null && !a?.enFile ? `${Math.round(pct)} %` : "…"}</span>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-        <div
-          className={`degrade h-full rounded-full transition-all duration-700 ${pct === null ? "w-1/4 animate-pulse" : ""}`}
-          style={pct !== null ? { width: `${Math.max(3, Math.min(100, pct))}%` } : undefined}
-        />
-      </div>
-      <span className="text-sourdine">{texte}</span>
-      <span className="text-xs text-sourdine">Gardez cette page ouverte : la vidéo s&apos;affiche ici dès qu&apos;elle est finie.</span>
     </div>
   );
 }

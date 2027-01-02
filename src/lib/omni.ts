@@ -8,6 +8,7 @@ import {
 } from "@/lib/omni-types";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
+import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 
 // Menu « Omni Reference ». Étapes : chaque image est regardée, le réalisateur IA écrit les scènes, les références qui
 // manquent sont créées, puis viennent les plaques (lieu vide, objets à leur place du moment), les images de départ, leur
@@ -331,11 +332,23 @@ export async function avancerOmni(supabase: SupabaseClient, projectId: string, p
 // Où en est la vidéo : 6 parts par scène (1 pour son image), 2 pour la préparation, 1 pour le montage
 export function avancementOmni(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
   const e = etatOmni(controle);
-  if (!e || e.etape === "analyse" || e.etape === "texte") return { pct: null, etape: `omni-${e?.etape ?? "analyse"}`, enFile: false };
+  if (!e) return { pct: 0, etape: "omni-analyse", enFile: false };
   const scenes = e.scenes.filter((x) => !x.garde);
-  const faits = scenes.reduce((n, x) => n + (x.image.ok ? 1 : 0) + (x.ok ? 5 : 0), e.etape === "references" ? 0 : 2);
-  const dedans = e.detail === "calcul" || e.detail === "montage" ? (e.pct ?? 0) / 100 : 0;
-  return { pct: Math.min(99, Math.round((100 * (faits + dedans * (e.etape === "scenes" ? 4 : 0.5))) / (scenes.length * 6 + 3))), etape: e.detail === "demarrage" ? "omni-charge" : `omni-${e.etape}`, enFile: Boolean(e.enFile) };
+  const ici = partDuTravail(e);
+  const suivi = e.etape === "scenes" ? scenes.findIndex((x) => !x.ok) : e.etape === "images" ? scenes.findIndex((x) => !x.image.ok) : -1;
+  const ordre = ["analyse", "texte", "references"].indexOf(e.etape);
+  return {
+    pct: pourcentage([
+      { poids: 2 * POIDS.texte, fait: ordre === 0 ? 0 : ordre === 1 ? 0.5 : 1 },
+      { poids: 2 * POIDS.image, fait: ordre >= 0 ? (ordre === 2 ? ici : 0) : 1 },
+      ...scenes.flatMap((x, k) => [
+        { poids: POIDS.image, fait: x.ok || x.image.ok ? 1 : e.etape === "images" && k === suivi ? ici : 0 },
+        { poids: POIDS.secondeDeClip * x.duree, fait: x.ok ? 1 : e.etape === "scenes" && k === suivi ? ici : 0 },
+      ]),
+      { poids: POIDS.montage, fait: e.etape === "montage" ? ici : 0 },
+    ]),
+    etape: ordre < 0 && e.detail === "demarrage" ? "omni-charge" : `omni-${e.etape}`, enFile: Boolean(e.enFile),
+  };
 }
 
 // « Annuler » : les calculs en cours s'arrêtent aussi

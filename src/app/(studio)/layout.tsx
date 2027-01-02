@@ -5,6 +5,8 @@ import { BoutonEnvoi } from "@/components/bouton-envoi";
 import { BarreHaut, Navigation } from "@/components/navigation";
 import { ChoixTheme } from "@/components/theme";
 import { requireProfile } from "@/lib/session";
+import { ModeTechnique } from "@/components/technique";
+import { estAdmin, modeTechnique } from "@/lib/technique";
 
 export default async function StudioLayout({ children }: { children: React.ReactNode }) {
   const { profile } = await requireProfile();
@@ -12,11 +14,12 @@ export default async function StudioLayout({ children }: { children: React.React
   const role = profile.super_admin ? "Super-admin" : profile.role === "responsable" ? "Responsable" : "Membre";
   const navigation = (
     <Suspense fallback={null}>
-      <Navigation equipe={profile.role === "responsable"} />
+      <Navigation equipe={estAdmin(profile)} />
     </Suspense>
   );
 
   const nom = profile.display_name || profile.username || "";
+  const technique = await modeTechnique(profile);
   return (
     <div className="min-h-screen md:flex">
       {/* Menu toujours sur fond nuit, comme le logo, même en thème clair */}
@@ -71,7 +74,7 @@ export default async function StudioLayout({ children }: { children: React.React
             </form>
           </BarreHaut>
         </Suspense>
-        {children}
+        <ModeTechnique actif={technique}>{children}</ModeTechnique>
       </main>
     </div>
   );

@@ -9,6 +9,8 @@ import { BoutonAction, Choix, Nombre } from "../action-combat/champs";
 import { horloge } from "../animation-voix/onde";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
 import { annulerOmni, changerRoles, reessayerOmni, refaireScene, supprimerOmni } from "./actions";
+import { EnCours } from "@/components/avancement";
+import { useTechnique } from "@/components/technique";
 
 const ETAPES: Record<string, string> = {
   "omni-analyse": "Lecture de vos images",
@@ -16,7 +18,7 @@ const ETAPES: Record<string, string> = {
   "omni-references": "Préparation des lieux et des personnes",
   "omni-images": "Images de départ des scènes",
   "omni-controle": "Contrôle des images",
-  "omni-charge": "Chargement du moteur",
+  "omni-charge": "Préparation du calcul",
   "omni-scenes": "Création des scènes",
   "omni-controle-fin": "Contrôle des scènes",
   "omni-montage": "Assemblage",
@@ -89,7 +91,7 @@ export function ResultatsOmni({ resultats }: { resultats: ResultatOmni[] }) {
               {r.etat === "prete" && r.url ? null : (
                 <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
                   {tourne ? (
-                    <EnCours a={avancements[r.id]} />
+                    <EnCours a={avancements[r.id]} etapes={ETAPES} note="Vous pouvez fermer cette page : le PC continue." />
                   ) : r.etat === "non_partie" ? (
                     <span className="text-alerte">L&apos;envoi a été coupé. Supprimez cette vidéo, puis envoyez-la de nouveau.</span>
                   ) : (
@@ -180,6 +182,7 @@ function Detail({ r, modifiable }: { r: ResultatOmni; modifiable: boolean }) {
 function Scene({ id, k, x, nom, modifiable }: { id: string; k: number; x: SceneFaite; nom: (id: string) => string; modifiable: boolean }) {
   const [demande, setDemande] = useState("");
   const [duree, setDuree] = useState(String(x.duree));
+  const technique = useTechnique();
   const [moteur, setMoteur] = useState(x.moteur);
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-ligne p-2">
@@ -192,7 +195,7 @@ function Scene({ id, k, x, nom, modifiable }: { id: string; k: number; x: SceneF
         <div className="flex aspect-video items-center justify-center rounded-lg bg-surface-2/50 text-xs text-sourdine">Pas encore faite</div>
       )}
       <span className="text-xs font-medium">
-        Scène {k + 1} · {x.duree} s{x.utilise ? ` · ${MOTEURS_OMNI[x.utilise as MoteurOmni]}` : ""}
+        Scène {k + 1} · {x.duree} s{technique && x.utilise ? ` · ${MOTEURS_OMNI[x.utilise as MoteurOmni]}` : ""}
       </span>
       {x.references.length ? <span className="text-xs text-sourdine">{x.references.map(nom).join(", ")}</span> : null}
       <p className="line-clamp-3 text-xs text-sourdine" title={x.texte}>{x.texte}</p>
@@ -202,27 +205,13 @@ function Scene({ id, k, x, nom, modifiable }: { id: string; k: number; x: SceneF
           <textarea rows={2} className="champ resize-y text-sm" aria-label={`Nouvelle idée pour la scène ${k + 1}`} placeholder="Nouvelle idée (vide : la même, un autre essai)" value={demande} onChange={(e) => setDemande(e.target.value)} />
           <div className="flex items-end gap-2">
             <div className="w-16 shrink-0"><Nombre titre="Durée" valeur={duree} changer={setDuree} /></div>
-            <div className="min-w-0 flex-1"><Choix titre="Moteur" valeur={moteur} changer={setMoteur} options={Object.entries(MOTEURS_OMNI)} /></div>
+            {technique ? <div className="min-w-0 flex-1"><Choix titre="Moteur" valeur={moteur} changer={setMoteur} options={Object.entries(MOTEURS_OMNI)} /></div> : null}
             <BoutonAction action={() => refaireScene(id, k, { demande, duree, moteur })} question={`Refaire la scène ${k + 1} ? Les autres sont gardées, sauf si un objet doit changer de place.`} className="bouton-discret px-3 py-2 text-sm" titre={`Refaire la scène ${k + 1}`}>
               <RefreshCw className="size-4" aria-hidden />
             </BoutonAction>
           </div>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function EnCours({ a }: { a?: Avancement }) {
-  const pct = a && !a.enFile ? a.pct : null;
-  return (
-    <div className="flex w-full flex-col items-center gap-3">
-      <span className="text-3xl font-bold tabular-nums">{pct !== null ? `${Math.round(pct)} %` : "…"}</span>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-        <div className={`degrade h-full rounded-full transition-all duration-700 ${pct === null ? "w-1/4 animate-pulse" : ""}`} style={pct !== null ? { width: `${Math.max(3, Math.min(100, pct))}%` } : undefined} />
-      </div>
-      <span className="text-sourdine">{!a ? "Envoi au PC…" : a.enFile ? "En attente de son tour…" : `${ETAPES[a.etape ?? ""] ?? "Création de la vidéo"}…`}</span>
-      <span className="text-xs text-sourdine">Vous pouvez fermer cette page : le PC continue.</span>
     </div>
   );
 }

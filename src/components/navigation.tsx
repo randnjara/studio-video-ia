@@ -1,18 +1,11 @@
 "use client";
 
 import {
-  CalendarHeart,
   ChevronDown,
   Clapperboard,
-  Cpu,
-  Disc3,
   Folder,
-  GraduationCap,
   History,
   House,
-  Images,
-  KeyRound,
-  Languages,
   ListOrdered,
   Mic,
   type LucideIcon,
@@ -22,9 +15,9 @@ import {
   Plus,
   Settings,
   Swords,
-  Users,
   VenetianMask,
   Video,
+  Wrench,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -46,53 +39,72 @@ const sections = (equipe: boolean): Section[] => [
     ],
   },
   {
-    titre: "Atelier de création",
+    titre: "Que voulez-vous créer ?",
     entrees: [
+      { href: "/animation-voix", libelle: "Animer une image", Icone: PersonStanding },
+      {
+        href: "/creer/publicite",
+        libelle: "Publicité & Produits",
+        Icone: Megaphone,
+        sous: [
+          { href: "/creer/publicite", libelle: "Publicité" },
+          { href: "/creer/explication", libelle: "Explication & Formation" },
+          { href: "/creer/mariage", libelle: "Événement & Mariage" },
+        ],
+      },
       {
         href: "/creer/drame",
-        libelle: "Cinéma & Fiction",
+        libelle: "Film & Histoire",
         Icone: Clapperboard,
         sous: [
           { href: "/creer/drame", libelle: "Film & Série" },
-          { href: "/creer/action", libelle: "Action & Cascades" },
           { href: "/creer/histoire", libelle: "Histoire & Court métrage" },
+          { href: "/omni", libelle: "Histoire avec vos images" },
         ],
       },
-      { href: "/creer/publicite", libelle: "Communication & Publicité", Icone: Megaphone },
-      { href: "/creer/mariage", libelle: "Événementiel", Icone: CalendarHeart },
-      { href: "/creer/clip", libelle: "Musique & Performance", Icone: Music },
+      {
+        href: "/action-combat",
+        libelle: "Action & Effets",
+        Icone: Swords,
+        sous: [
+          { href: "/action-combat", libelle: "Action & Combat" },
+          { href: "/creer/action", libelle: "Cascades rapides" },
+        ],
+      },
       {
         href: "/interview",
-        libelle: "Interview & Reportage",
+        libelle: "Dialogue & Interview",
         Icone: Video,
         sous: [
-          { href: "/interview", libelle: "Atelier interview" },
+          { href: "/lipsync", libelle: "Faire parler une photo" },
+          { href: "/interview", libelle: "Interview & Reportage" },
           { href: "/creer/temoignage", libelle: "Témoignage rapide" },
           { href: "/creer/vlog", libelle: "Vlog rapide" },
         ],
       },
-      { href: "/creer/explication", libelle: "Éducation & Formation", Icone: GraduationCap },
+      {
+        href: "/clip-musical",
+        libelle: "Musique & Clip",
+        Icone: Music,
+        sous: [
+          { href: "/clip-musical", libelle: "Clip musical" },
+          { href: "/creer/clip", libelle: "Performance rapide" },
+        ],
+      },
     ],
   },
   {
-    titre: "Outils de production",
+    titre: "Outils",
     entrees: [
-      { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
       { href: "/voix", libelle: "Studio d'enregistrement", Icone: Mic },
-      { href: "/omni", libelle: "Omni Reference", Icone: Images },
-      { href: "/animation-voix", libelle: "Animation & Voix", Icone: PersonStanding },
-      { href: "/action-combat", libelle: "Action & Combat Studio", Icone: Swords },
-      { href: "/clip-musical", libelle: "Clip musical", Icone: Disc3 },
       { href: "/changer-voix", libelle: "Changeur de voix", Icone: VenetianMask },
+      { href: "/rapide?mode=projet", libelle: "Projet étape par étape", Icone: ListOrdered },
     ],
   },
   {
     entrees: [
       { href: "/historique", libelle: "Historique", Icone: History },
-      ...(equipe ? [{ href: "/equipe", libelle: "Collaborateurs", Icone: Users }] : []),
-      ...(equipe ? [{ href: "/carte", libelle: "Carte graphique", Icone: Cpu }] : []),
-      ...(equipe ? [{ href: "/teny-malagasy", libelle: "Teny malagasy", Icone: Languages }] : []),
-      ...(equipe ? [{ href: "/acces-api", libelle: "Accès API", Icone: KeyRound }] : []),
+      ...(equipe ? [{ href: "/administration", libelle: "Administration", Icone: Wrench }] : []),
       { href: "/compte", libelle: "Préférences", Icone: Settings },
     ],
   },
@@ -103,6 +115,7 @@ function useActif() {
   const modeProjet = useSearchParams().get("mode") === "projet";
   return (href: string) => {
     if (href === "/rapide") return chemin === "/rapide" && !modeProjet;
+    if (href === "/administration") return ["/administration", "/carte", "/equipe", "/teny-malagasy", "/acces-api"].some((p) => chemin.startsWith(p));
     if (href === "/rapide?mode=projet") return chemin === "/rapide" && modeProjet;
     if (href === "/projets") return chemin.startsWith("/projets");
     return chemin === href || chemin.startsWith(`${href}/`);

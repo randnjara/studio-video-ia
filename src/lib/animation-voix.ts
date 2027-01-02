@@ -7,6 +7,7 @@ import { utiliseUnEcran } from "@/lib/interactions-types";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
+import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 
 // Menu « Animation & Voix ». Quel moteur fait quoi (compatibilité vérifiée sur ce PC le 23/12/2026) :
 // - image de départ seule : Wan 2.2 I2V ; image de départ + image d'arrivée (image finale, image clé) : le même modèle,
@@ -445,17 +446,30 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 // avant une retouche ne compte pas.
 export function avancementAnimation(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
   const e = etatAnimation(controle);
-  if (e?.reglages.suite && !e.precedent) return { pct: null, etape: "animation-attend", enFile: false };
-  if (!e || e.etape === "texte" || e.etape === "interactions") return { pct: null, etape: "animation-texte", enFile: false };
+  if (!e) return { pct: 0, etape: "animation-texte", enFile: false };
+  if (e.reglages.suite && !e.precedent) return { pct: 0, etape: "animation-attend", enFile: false };
   const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
   const seul = Boolean(e.bouche.ok && (e.etape === "ecran" || (e.etape === "musique" && e.ecran)) && !clips.length); // seul l'écran change
-  const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0) + (sonAPoser(e.reglages) ? 1 : 0);
-  const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3 + (e.etape === "ecran" && !seul ? 1 : 0) + (e.etape === "musique" ? (seul ? 0 : 1) + (e.ecran ? 1 : 0) : 0);
-  const dedans = e.detail === "calcul" || e.detail === "bouche" ? (e.pct ?? 0) / 100 : 0;
-  const part = e.etape === "clips" ? 4 : e.etape === "corrections" ? 3 : 1;
+  const ecrit = !["texte", "interactions"].includes(e.etape);
+  const ici = partDuTravail(e);
+  // Le travail suivi est le premier qui n'est pas fini, dans l'étape en cours
+  const parts = (l: { ok?: boolean }[], etape: string) => {
+    const suivi = e.etape === etape ? l.findIndex((x) => !x.ok) : -1;
+    return l.map((x, k) => (x.ok ? 1 : k === suivi ? ici : 0));
+  };
+  const [pc, pz] = [parts(clips, "clips"), parts(zones, "corrections")];
+  const apres = (etape: string, suivantes: string[]) => (suivantes.includes(e.etape) ? 1 : e.etape === etape ? ici : 0);
   return {
-    pct: Math.min(99, Math.round((100 * (faits + dedans * part)) / total)),
-    etape: e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : e.etape === "ecran" ? "animation-ecran" : e.etape === "musique" ? "animation-musique" : "animation-bouche",
+    pct: pourcentage([
+      { poids: seul ? 0 : POIDS.texte, fait: ecrit ? 1 : e.etape === "interactions" ? 0.6 : 0 },
+      // Avant que l'IA ait partagé la demande, la durée voulue dit déjà ce qu'il y aura à calculer
+      ...(clips.length || ecrit ? clips.map((c, k) => ({ poids: POIDS.secondeDeClip * (c.duree || 5), fait: pc[k] })) : [{ poids: POIDS.secondeDeClip * (e.reglages.duree || 5), fait: 0 }]),
+      ...zones.map((_, k) => ({ poids: 3 * POIDS.secondeDeClip, fait: pz[k] })),
+      ...(seul ? [] : [{ poids: POIDS.bouche, fait: apres("bouche", ["ecran", "musique"]) }]),
+      ...(e.ecran ? [{ poids: POIDS.montage, fait: apres("ecran", ["musique"]) }] : []),
+      ...(sonAPoser(e.reglages) ? [{ poids: POIDS.montage / 2, fait: apres("musique", []) }] : []),
+    ]),
+    etape: !ecrit ? "animation-texte" : e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : e.etape === "ecran" ? "animation-ecran" : e.etape === "musique" ? "animation-musique" : "animation-bouche",
     enFile: Boolean(e.enFile),
   };
 }

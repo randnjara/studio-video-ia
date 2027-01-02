@@ -9,6 +9,7 @@ import { motsMalgaches } from "@/lib/objets-photo";
 import { promptLtx, vitesseLtx } from "@/lib/prompt-ltx";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
+import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 
 // Menu « Action & Combat Studio ». Étapes d'une vidéo : textes (IA du PC), image de départ si des personnages sont donnés,
 // séquences l'une après l'autre (chacune part de la dernière image de la précédente), montage (vitesses, bruits de coups,
@@ -58,7 +59,7 @@ export function refaireCombat(e: EtatCombat, k: number, demande: string, seed: n
   if (!c) return "Cette séquence n'existe pas.";
   const m = moteur ?? c.moteur;
   if ((m === "animate" || m === "vace") && !e.reglages.reference) return "Ce moteur recopie des gestes : cette vidéo n'a pas de vidéo de gestes.";
-  if (k === 0 && m !== "t2v" && !e.depart.chemin) return "La première séquence n'a pas d'image de départ : seul Wan 2.2 T2V peut la refaire.";
+  if (k === 0 && m !== "t2v" && !e.depart.chemin) return "La première séquence n'a pas d'image de départ : elle ne peut être refaite qu'à partir du texte.";
   const s = reprendreCombat(e);
   const enchainee = Boolean(e.clips[k + 1] && !e.clips[k + 1].coupe);
   const vise = enchainee && (m === "i2v" || m === "vace") && Boolean(c.image);
@@ -302,14 +303,20 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
 // Où en est la vidéo : 4 parts par séquence, 1 pour l'image de départ, 1 pour le montage. Ce qui était déjà fait ne compte pas.
 export function avancementCombat(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
   const e = etatCombat(controle);
-  if (!e || e.etape === "texte") return { pct: null, etape: "combat-texte", enFile: false };
+  if (!e) return { pct: 0, etape: "combat-texte", enFile: false };
+  const g = e.reglages;
   const clips = e.clips.filter((c) => !c.garde);
-  const image = e.reglages.transformer || (!e.reglages.photo && e.reglages.personnages.length) ? 1 : 0;
-  const faits = clips.filter((c) => c.ok).length * 4 + (e.depart.ok ? image : 0);
-  const dedans = e.detail === "calcul" || e.detail === "montage" ? (e.pct ?? 0) / 100 : 0;
+  const image = Boolean(g.transformer || (!g.photo && g.personnages.length));
+  const ici = partDuTravail(e);
+  const suivi = e.etape === "clips" ? clips.findIndex((c) => !c.ok) : -1;
   return {
-    pct: Math.min(99, Math.round((100 * (faits + dedans * (e.etape === "clips" ? 4 : 1))) / (clips.length * 4 + image + 1))),
-    etape: e.detail === "demarrage" ? "combat-charge" : `combat-${e.etape}`,
+    pct: pourcentage([
+      { poids: POIDS.texte, fait: e.etape === "texte" ? 0 : 1 },
+      ...(image ? [{ poids: POIDS.image, fait: e.depart.ok ? 1 : e.etape === "image" ? ici : 0 }] : []),
+      ...(clips.length ? clips.map((c, k) => ({ poids: POIDS.secondeDeClip * c.duree, fait: c.ok ? 1 : k === suivi ? ici : 0 })) : [{ poids: POIDS.secondeDeClip * g.duree, fait: 0 }]),
+      { poids: POIDS.montage, fait: e.etape === "montage" ? ici : 0 },
+    ]),
+    etape: e.etape !== "texte" && e.detail === "demarrage" ? "combat-charge" : `combat-${e.etape}`,
     enFile: Boolean(e.enFile),
   };
 }

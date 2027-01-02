@@ -13,6 +13,7 @@ import { Choix } from "../action-combat/champs";
 import { Depot } from "../animation-voix/depot";
 import { creerProjetRapide } from "../rapide/actions";
 import { lancerOmni } from "./actions";
+import { useTechnique } from "@/components/technique";
 
 type Ref = { fichier: File; role: string };
 const TOTAUX = [5, 15, 30, 60];
@@ -24,13 +25,15 @@ export function FormulaireOmni() {
   const [script, setScript] = useState("");
   const [durees, setDurees] = useState<string[]>(["5"]);
   const [format, setFormat] = useState<string>("16:9");
-  const [moteur, setMoteur] = useState<string>("auto");
+  const technique = useTechnique();
+  const [moteurVoulu, setMoteur] = useState<string>("auto");
+  const moteur = technique ? moteurVoulu : "auto";
   const [son, setSon] = useState<File | null>(null);
   const [dureeSon, setDureeSon] = useState(0);
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const brouillon = useBrouillon("omni", {
-    refs: [refs, (l: Ref[]) => setRefs(l.filter((r) => r.fichier))], script: [script, setScript], durees: [durees, setDurees], format: [format, setFormat], moteur: [moteur, setMoteur], son: [son, setSon], dureeSon: [dureeSon, setDureeSon],
+    refs: [refs, (l: Ref[]) => setRefs(l.filter((r) => r.fichier))], script: [script, setScript], durees: [durees, setDurees], format: [format, setFormat], moteur: [moteurVoulu, setMoteur], son: [son, setSon], dureeSon: [dureeSon, setDureeSon],
   });
   const zone = useRef<HTMLTextAreaElement>(null);
 
@@ -98,7 +101,7 @@ export function FormulaireOmni() {
         <Scenes durees={durees} changer={setDurees} total={total} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Choix titre="Format" valeur={format} changer={setFormat} options={FORMATS_OMNI.map((f) => [f, { "16:9": "16:9 paysage", "9:16": "9:16 vertical", "1:1": "1:1 carré" }[f]] as const)} />
-          <Choix titre="Moteur" valeur={moteur} changer={setMoteur} options={Object.entries(MOTEURS_OMNI)} />
+          {technique ? <Choix titre="Moteur" valeur={moteur} changer={setMoteur} options={Object.entries(MOTEURS_OMNI)} /> : null}
         </div>
         {erreur ? <p className="message-erreur" role="alert">{erreur}</p> : null}
         <button type="button" className="bouton bouton-creer mt-auto" disabled={Boolean(manque || etape)} onClick={creer}>

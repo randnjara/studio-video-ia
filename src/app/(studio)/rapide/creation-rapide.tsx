@@ -39,6 +39,7 @@ import { GESTES_PRODUIT, type GesteProduit, LIEUX_MAX, actionLieux, actionProdui
 import { demanderImagesPub, refaireImagePub, suivreImagesPub, validerImagesPub } from "./produit-actions";
 import { lancerLipsync } from "../lipsync/actions";
 import { creerProjetRapide, lancerClipRapide, lancerSerieRapide, poserParolesRapide } from "./actions";
+import { useTechnique } from "@/components/technique";
 
 // Le genre (drame, publicité, mariage…) apprend au réalisateur IA la méthode pro de cette sorte de vidéo (genres.ts) ;
 // la caméra complète la phrase en anglais (le modèle vidéo comprend surtout l'anglais).
@@ -205,6 +206,7 @@ export function CreationRapide({
   const [qualite, setQualite] = useState<"480" | "720" | "1080">("720");
   // Vitesse : « rapide » (4 étapes) ou « max » (mouvement fort, 20 étapes, bien plus lent)
   // Moteur : « auto » = le studio choisit (LTX pour l'image et le son, LongCat pour la parole, VACE pour les gestes)
+  const technique = useTechnique();
   const [vitesse, setVitesse] = useState<"auto" | "rapide" | "max" | "ltx">("auto");
   // Durée du clip, en une seule prise : le serveur vidéo va jusqu'à 10 s (161 images à 16 images/s)
   const [duree, setDuree] = useState<"5" | "8" | "10">("5");
@@ -664,13 +666,13 @@ export function CreationRapide({
             ) : (
               <>
                 <Choix
-                  titre="Moteur"
+                  titre="Calcul"
                   valeur={vitesse}
                   choisir={setVitesse}
                   options={[
                     { id: "auto", libelle: "Studio Vidéo IA" },
-                    { id: "rapide", libelle: "Wan rapide" },
-                    { id: "max", libelle: "Wan mouvement max" },
+                    { id: "rapide", libelle: technique ? "Wan rapide" : "Calcul rapide" },
+                    { id: "max", libelle: technique ? "Wan mouvement max" : "Mouvement fort" },
                   ]}
                 />
                 <span className="text-ligne">|</span>
