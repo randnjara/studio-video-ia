@@ -500,8 +500,8 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 export function doigtAbsent(c: Pick<Clip, "inter" | "ecranVivant">, tactile: boolean): boolean {
   const [u, e] = [c.inter?.usage, c.ecranVivant];
   if (!tactile || !u || u === "aucun" || !u.touches.length || !e?.fait) return false;
-  // Posé à côté de ce qui devait être touché (distance mesurée par worker/ecran.py, en largeurs d'écran) : l'écran répondrait ailleurs que sous le doigt
-  return (e.ecart ?? 0) > 0.12 || (!e.gestes?.length && !e.touches?.some((t) => t.doigt));
+  // Posé à côté de ce qui devait être touché (distance mesurée par worker/ecran.py, en largeurs d'écran) : l'écran répondrait ailleurs que sous le doigt. Essais du 02/01/2027 : 0 et 0,14 justes, 0,68 et 1,48 à côté
+  return (e.ecart ?? 0) > 0.2 || (!e.gestes?.length && !e.touches?.some((t) => t.doigt));
 }
 
 // Où en est la vidéo : une séquence compte pour 4 parts, une correction pour 3, la bouche pour 1. Ce qui était déjà fait
