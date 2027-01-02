@@ -144,6 +144,9 @@ def lire(p, taille, fps, attendu=None):
                 d = q[neufs[0]["pose"]] - q[i]
                 if np.dot(d, attendu) >= max(0.3, 0.8 * np.linalg.norm(d)):
                     neufs = [_geste("glisse", i, neufs[0]["pose"], q)]
+            # La main qui s'en va après un glissement, sortie un instant puis retraversant l'écran sans jamais ralentir, ne touche rien
+            if gestes and gestes[-1]["genre"] == "glisse" and [g["genre"] for g in neufs] == ["tape"] and j < n - 2 and (i - gestes[-1]["fin"]) / fps <= 0.6 and np.linalg.norm(np.diff(q[i: j + 1], axis=0), axis=1).min() * fps > LENT:
+                neufs = []
             gestes += neufs
         i = j + 1
     return gestes
