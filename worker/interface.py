@@ -10,7 +10,7 @@ import numpy as np
 APPUI_S = 0.16  # l'élément s'enfonce
 ONDE_S = 0.45  # le rond qui s'ouvre sous le doigt
 
-CONTACT = 0.22  # un doigt touche à moins de cette distance, en largeurs d'écran
+CONTACT = 0.15  # un doigt touche à moins de cette distance, en largeurs d'écran
 
 
 def caler(image, coins):
@@ -131,10 +131,12 @@ def _couleur(toile):
 
 
 class Interface:
-    """toile : l'écran de la photo, à plat. touches : [{boite, genre, t, point}] dans la toile ; genre « bouton » ou « element »."""
+    """toile : l'écran de la photo, à plat. touches : [{boite, genre, t, point, fin}] dans la toile ; genre « bouton » ou « element » ;
+    fin : l'instant où le doigt se lève. glisses : [{boite, geste, gestes}] : ce qu'un doigt fait glisser (gestes.py)."""
 
-    def __init__(self, toile, touches):
-        self.debut, self.couleur = toile, _couleur(toile)
+    def __init__(self, toile, touches, glisses=(), fps=16):
+        self.debut, self.couleur, self.fps = toile, _couleur(toile), fps
+        self.glisses = [self._preparer(x) for x in glisses]
         self.touches = sorted(({**x, "boite": _boite(toile, x["boite"])} for x in touches), key=lambda x: x["t"])
 
     def _arrondi(self, b, plein):
@@ -147,16 +149,76 @@ class Interface:
         cv2.fillPoly(m, [p], 255, cv2.LINE_AA, 4) if plein else cv2.polylines(m, [p], True, 255, bord, cv2.LINE_AA, 4)
         return m.astype(np.float32)[..., None] / 255
 
+    def _preparer(self, x):
+        h, l = self.debut.shape[:2]
+        x0, y0, x1, y1 = (int(round(v)) for v in x["boite"])
+        x = {**x, "boite": (max(0, x0), max(0, y0), min(l, x1), min(h, y1))}
+        if x["geste"] == "drag":  # l'objet quitte sa place : le fond de la page y est refait
+            x0, y0, x1, y1 = b = _boite(self.debut, x["boite"])
+            autour = np.concatenate([self.debut[y0, x0:x1], self.debut[y1 - 1, x0:x1], self.debut[y0:y1, x0], self.debut[y0:y1, x1 - 1]]).astype(np.float32)
+            fond, x["boite"] = np.median(autour, 0), b
+            m = np.zeros((h, l), np.uint8)
+            m[y0:y1, x0:x1] = 255
+            if np.abs(autour - fond).max(1).mean() < 10:
+                x["sans"] = self.debut.copy()
+                x["sans"][y0:y1, x0:x1] = fond
+                x["forme"] = np.clip((np.abs(self.debut[y0:y1, x0:x1] - fond).max(2, keepdims=True) - 8) / 24, 0, 1)
+            else:
+                x["sans"], x["forme"] = cv2.inpaint(self.debut, m, 5, cv2.INPAINT_TELEA), np.ones((y1 - y0, x1 - x0, 1), np.float32)
+        return x
+
+    def _glisser(self, image, x, t):
+        """La page, ou l'objet, là où le doigt l'a mené à l'instant t. Une page entière sur la photo n'a pas de suite connue : elle suit
+        le doigt en résistant, puis revient à sa place quand il se lève, comme sur un vrai téléphone. Rien n'est inventé."""
+        x0, y0, x1, y1 = x["boite"]
+        u, d = min(self.debut.shape[:2]), np.zeros(2)
+        for g in x["gestes"][:1] if x["geste"] == "drag" else x["gestes"]:
+            k = t * self.fps - g["debut"]
+            if k < 0:
+                break
+            p = g["trajet"] - g["trajet"][0]
+            i = min(len(p) - 1, int(k))
+            ici = p[i] + (p[min(len(p) - 1, i + 1)] - p[i]) * (k - int(k) if i < len(p) - 1 else 0)
+            if x["geste"] == "drag":
+                d = ici * u  # un seul geste : l'objet reste où le doigt l'a laissé
+            else:
+                axe = int(np.argmax(np.abs(p[-1])))
+                place = (y1 - y0) if axe else (x1 - x0)
+                d = np.zeros(2)
+                d[axe] = np.sign(ici[axe]) * (1 - 1 / (abs(ici[axe]) * u * 0.55 / place + 1)) * place
+                leve = (k - (len(p) - 1)) / self.fps
+                if leve > 0:
+                    d = d * np.exp(-leve / 0.11) * (1 + leve / 0.11)
+        if np.abs(d).max() < 0.05:
+            return image
+        M = np.float64([[1, 0, d[0]], [0, 1, d[1]]])
+        if x["geste"] != "drag":
+            ici = image[y0:y1, x0:x1]
+            axe = int(np.argmax(np.abs(d)))
+            bord = (ici[-1] if d[1] < 0 else ici[0]) if axe else (ici[:, -1] if d[0] < 0 else ici[:, 0])
+            out = image.copy()
+            out[y0:y1, x0:x1] = cv2.warpAffine(ici, M, (x1 - x0, y1 - y0), borderValue=tuple(float(v) for v in np.median(bord, 0)))
+            return out
+        h, l = image.shape[:2]
+        d = np.clip(d, [-x0, -y0], [l - x1, h - y1])
+        M = np.float64([[1, 0, x0 + d[0]], [0, 1, y0 + d[1]]])
+        objet = cv2.warpAffine(self.debut[y0:y1, x0:x1], M, (l, h), borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+        m = cv2.warpAffine(x["forme"].astype(np.float32), M, (l, h))[..., None]
+        return (x["sans"] * (1 - m) + objet * m).round().astype(np.uint8)
+
     def image(self, t):
         """L'écran à l'instant t."""
         image = self.debut
+        for x in self.glisses:
+            image = self._glisser(image, x, t)
         for x in self.touches:
             k = t - x["t"]
             if k < 0:
                 break
             x0, y0, x1, y1 = x["boite"]
             f = image.astype(np.float32)
-            doux = min(1.0, k / APPUI_S)
+            leve = min(max(0.0, x.get("fin", x["t"]) - x["t"]), 0.45)  # l'appui dure tant que le doigt est posé ; l'écran répond quand il se lève
+            doux = min(1.0, max(0.0, k - leve) / APPUI_S)
             if x["genre"] == "element":  # choisi : entouré et coché, et cela reste
                 m = self._arrondi(x["boite"], False) * doux
                 f = f * (1 - m) + self.couleur * m
@@ -171,7 +233,7 @@ class Interface:
                 m = (coche.astype(np.float32) / 255 * doux)[..., None]
                 f = f * (1 - m) + 255 * m
             # Le bouton s'enfonce puis remonte, et reste un peu plus foncé : il a été utilisé
-            fond = (0.30 * max(0.0, 1 - abs(k - APPUI_S) / (2 * APPUI_S)) + (0.14 * doux if x["genre"] == "bouton" else 0))
+            fond = (0.30 * (min(1.0, (k + APPUI_S) / (2 * APPUI_S)) if k < APPUI_S + leve else max(0.0, 1 - (k - leve - APPUI_S) / (2 * APPUI_S))) + (0.14 * doux if x["genre"] == "bouton" else 0))
             if fond > 0.005:
                 m = self._arrondi(x["boite"], True) * fond
                 if x["genre"] == "bouton":  # le bouton seul, pas le fond de la page autour de lui
@@ -220,37 +282,12 @@ def doigts_tendus(images):
     return masques
 
 
-def contacts(images, places, rect, boites, fps, total):
-    """Quand chaque élément est touché : l'instant où le bout d'un doigt en est le plus près, dans l'ordre demandé. Rend aussi, pour
-    chacun, si un doigt y est vraiment venu, et le point touché ; None s'il ne doit pas répondre. Les autres sont répartis dans le temps qui reste."""
-    import devant
-
-    pas, l, h = max(1, round(fps / 8)), rect[2][0], rect[2][1]
-    tient = None  # les poignets de la première image
-    vus = []  # (instant, bouts de doigts dans la toile)
-    for i, image in enumerate(images):
-        if i >= total or i % pas:
-            continue
-        H = cv2.getPerspectiveTransform(places[i].astype(np.float32), rect)
-        H = H.astype(np.float64)
-        # La main qui tient le téléphone bouge avec lui : elle n'y touche que du pouce. Une autre main : son doigt tendu, le bout le
-        # plus loin du poignet, pas les doigts repliés
-        bouts, poignets = [], []
-        for pts, conf in devant.gens(image):
-            for m in (91, 112):
-                tendus = [k for k in range(m + 4, m + 21, 4) if conf[k] > 0.35]
-                if conf[m] <= 0.3 or not tendus:
-                    continue
-                w = cv2.perspectiveTransform(np.float64(pts[m]).reshape(1, 1, 2), H).ravel()
-                poignets.append(w)
-                if tient is not None and any(np.linalg.norm(w - x) < 0.25 * l for x in tient):
-                    if conf[m + 4] > 0.35:
-                        bouts.append(pts[m + 4])
-                else:
-                    bouts.append(pts[max(tendus, key=lambda k: np.linalg.norm(pts[k] - pts[m]))])
-        if tient is None:
-            tient = poignets
-        vus.append((i / fps, cv2.perspectiveTransform(np.float64(bouts).reshape(-1, 1, 2), H).reshape(-1, 2) if bouts else np.zeros((0, 2))))
+def contacts(p, l, boites, fps):
+    """Quand chaque élément est touché : l'instant où le bout du doigt (gestes.bouts, dans la toile de largeur l) en est le plus près,
+    dans l'ordre demandé. Rend aussi, pour chacun, si un doigt y est vraiment venu, le point touché et l'instant où il se lève ; None
+    s'il ne doit pas répondre. Sans aucun doigt (une souris), ils sont répartis dans le temps qui reste."""
+    total, pas = len(p), max(1, round(fps / 8))
+    vus = [(i / fps, p[i: i + 1] if not np.isnan(p[i, 0]) else p[:0]) for i in range(0, total, pas)]
     fin, n, quand, avant = total / fps, len(boites), [], 0.0
     for k, b in enumerate(boites):
         c, demi = np.float64([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]), np.float64([b[2] - b[0], b[3] - b[1]]) / 2
@@ -271,9 +308,11 @@ def contacts(images, places, rect, boites, fps, total):
         # Le doigt reste souvent posé : la première fois compte, dès qu'il est aussi près
         bon = next((x for x in notes if x[0] <= mieux[0] + 0.1 and x[3] <= mieux[3] + 0.03), None)
         if bon and bon[3] < CONTACT:
-            quand.append((bon[1], True, np.clip(bon[2], [b[0], b[1]], [b[2], b[3]])))
+            # Le doigt se lève quand il quitte l'endroit touché
+            leve = next((t for t, p in vus if t > bon[1] and (not len(p) or np.linalg.norm(p - bon[2], axis=1).min() > 0.09 * l)), fin)
+            quand.append((bon[1], True, np.clip(bon[2], [b[0], b[1]], [b[2], b[3]]), leve))
         else:
-            quand.append((avant + max(0.6, (fin - avant) / (n - k + 1)), False, c))
+            quand.append((avant + max(0.6, (fin - avant) / (n - k + 1)), False, c, 0.0))
         avant = quand[-1][0]
     # Un doigt touche l'écran dans la vidéo : ce qu'il n'atteint pas ne bouge pas tout seul
     return [x if x[1] or not any(y[1] for y in quand) else None for x in quand]

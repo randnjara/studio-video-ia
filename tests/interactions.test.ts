@@ -41,6 +41,12 @@ const ecran = (o: object) => JSON.stringify({ device: "phone", corners: [[362, 2
 const u = lireUsage(ecran({ touches: [{ name: "red shoe", box: [468, 438, 525, 458], kind: "item" }, { name: "button", box: [390, 510, 595, 528], kind: "button" }, { name: "dehors", box: [10, 10, 50, 50] }, { name: "tout", box: [362, 290, 618, 547] }] }));
 assert.ok(u && u !== "aucun");
 assert.deepEqual(u.touches.map((t) => t.genre), ["element", "bouton"]);
+// Une page qui glisse peut remplir l'écran ; le texte neutre suit
+const page = lireUsage(ecran({ plain: "She holds the phone still.", touches: [{ name: "page", box: [362, 290, 618, 547], kind: "item", gesture: "scroll", direction: "up" }, { name: "a", box: [468, 438, 525, 458], kind: "item", gesture: "tap", direction: "up" }] }));
+assert.ok(page && page !== "aucun");
+assert.deepEqual(page.touches.map((t) => [t.geste, t.sens]), [["scroll", "up"], [undefined, undefined]]);
+assert.equal(page.neutre, "She holds the phone still.");
+assert.equal(utiliseUnEcran("He drags the icon across the tablet screen."), true);
 assert.equal(lireUsage('{"device": "none", "corners": [], "touches": []}'), "aucun");
 assert.equal(lireUsage(ecran({ corners: [[618, 290], [362, 290], [618, 547], [362, 547]] })), "aucun");
 assert.equal(lireUsage(ecran({ corners: [[0, 0]] })), null);

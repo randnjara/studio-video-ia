@@ -605,7 +605,7 @@ def generer_video(pipe, entree):
 
     tailles = TAILLES.get(entree.get("resolution"), TAILLES["480p"])
     largeur, hauteur = tailles.get(entree.get("format"), tailles["16:9"])
-    photo = image_de_depart(entree, largeur, hauteur)
+    photo, d_origine = image_de_depart(entree, largeur, hauteur), entree
     calee = None
     # Clip enchaîné (série, prise unique) : couleurs calées sur la photo d'origine, sinon elles dérivent de clip en clip
     if entree.get("ancre_url") and not (entree.get("couleurs_douces") and entree.get("image_fin_url")):  # l'image finale donne déjà les couleurs
@@ -622,6 +622,16 @@ def generer_video(pipe, entree):
     fin = {}
     if entree.get("image_fin_url"):
         fin = {"last_image": ImageOps.fit(telecharger_image(entree["image_fin_url"]), (largeur, hauteur), Image.LANCZOS)}
+
+    photo_nue, cle, objets = photo, None, entree.get("objets")
+    if entree.get("interface") and not entree.get("sans_ecran_uni"):
+        photo, cle, objets = ecran_uni(entree, photo)
+        if cle:
+            entree = {**entree, "prompt": (str(entree["interface"].get("neutre") or "") or entree["prompt"]), "objets": objets, "chercher_jeu": False}
+    if entree.get("interface"):
+        import incruster
+
+        entree = {**entree, "prompt": f"{entree['prompt']} {incruster.consigne(entree['interface'].get('touches'), cle is not None, entree['interface']['coins'])}".strip()}
 
     etapes, g1, g2 = reglages(pipe, entree=entree)
     n = nombre_images(float(entree.get("duration") or 5) * rythme_de(entree))
@@ -644,9 +654,53 @@ def generer_video(pipe, entree):
     if entree.get("raccord"):  # une autre séquence part de la dernière image : les visages doivent s'y voir
         images = images[: raccord.fin([np.asarray(im.convert("RGB") if isinstance(im, Image.Image) else im)[:, :, ::-1].copy() for im in images], voulues - 1) + 1]
     if calee is not None:
-        images = ramener_couleurs(images, photo, calee)
+        images = ramener_couleurs(images, photo_nue, calee)
+    if cle:
+        import ecran
+
+        try:
+            return deposer_video(entree, images, time.time() - debut, {**fiche(pipe, (largeur, hauteur), n, etapes, g1, g2), "ecran_uni": True}, cle=cle, photo=np.asarray(photo_nue))
+        except ecran.EcranUniPerdu as x:  # Wan a redessiné une page : le clip est refait avec l'écran de la photo
+            print(f"{x} Clip refait sans lui.", flush=True)
+            return generer_video(pipe, {**d_origine, "sans_ecran_uni": True})
     # Plan continu : la dernière image devient la photo de départ du clip suivant (un échec ici ne perd pas la vidéo)
     return deposer_video(entree, images, time.time() - debut, fiche(pipe, (largeur, hauteur), n, etapes, g1, g2))
+
+
+def ecran_uni(entree, photo):
+    """L'écran de la photo peint d'une couleur unie quand son contenu sera posé après (enregistrement, page qui défile) : voir
+    incruster.py. Rend (photo, couleur ou None, objets imprimés encore à remettre)."""
+    voulu, objets = entree["interface"], entree.get("objets")
+    glisse = bool(voulu.get("touches")) and all(t.get("geste") in ("scroll", "swipe") for t in voulu["touches"])
+    # Un fond figé ou une image finale remettraient l'ancienne page par-dessus
+    if not (voulu.get("capture_url") or glisse) or not voulu.get("neutre") or entree.get("fond_url") or entree.get("image_fin_url"):
+        return photo, None, objets
+    try:
+        import devant
+        import ecran
+        import incruster
+        import interface
+
+        a, source = np.asarray(photo.convert("RGB")), telecharger_image(entree["image_url"]).size
+        h, l = a.shape[:2]
+        q = interface.caler(a, np.float64(interface.cadrer(voulu, source, (l, h))["coins"]) * (l, h))
+        gens = ecran.personnes_devant(a, q)
+        cache = devant.silhouette(a, gens) if gens else np.zeros((h, l), np.float32)
+        teinte = ecran._teinte(a, cache, q) if ecran.tenu_en_main(gens, cache, q) else None
+        peinte, cle = incruster.peindre(a, q, ecran.doigts([a], [q], teinte, a, q)[0][0] if teinte else cache, cache)
+        x0, y0, x1, y1 = *(q.min(0) / (l, h)), *(q.max(0) / (l, h))
+        if objets and entree.get("objets_photo_url"):  # les lettres de l'ancienne page ne reviennent pas
+            import fidele
+
+            boites = fidele.cadrer(telecharger_image(entree["objets_photo_url"]), objets, l, h)[1]
+            if len(boites) == len(objets):
+                objets = [o for o, b in zip(objets, boites) if b[2] <= x0 or b[0] >= x1 or b[3] <= y0 or b[1] >= y1]
+            else:
+                objets = []
+        return Image.fromarray(peinte), cle, objets
+    except Exception as x:
+        print(f"Écran uni non posé : {type(x).__name__} : {x}", flush=True)
+        return photo, None, objets
 
 
 def fiche(pipe, taille, images, etapes, g1, g2):
@@ -655,7 +709,21 @@ def fiche(pipe, taille, images, etapes, g1, g2):
             "negatif_lu": max(g1, g2) > 1, "planificateur": type(pipe.scheduler).__name__, "decalage": getattr(pipe.scheduler.config, "flow_shift", None) or getattr(pipe.scheduler.config, "shift", None)}
 
 
-def deposer_video(entree, images, secondes, fiche=None):
+def sans_perte(images, chemin, fps):
+    import subprocess
+
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    l, h = images[0].size
+    p = subprocess.Popen([get_ffmpeg_exe(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{l}x{h}", "-r", str(fps), "-i", "-", "-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast", chemin], stdin=subprocess.PIPE)
+    for im in images:
+        p.stdin.write(np.asarray(im.convert("RGB")).tobytes())
+    p.stdin.close()
+    if p.wait():
+        raise RuntimeError("La vidéo n'a pas pu être écrite.")
+
+
+def deposer_video(entree, images, secondes, fiche=None, cle=None, photo=None):
     """Finitions demandées par le studio (couleurs, fluidité, netteté), puis dépôt du clip (et de sa dernière image si
     elle est demandée) dans le stockage du studio."""
     debut = time.time()
@@ -705,7 +773,10 @@ def deposer_video(entree, images, secondes, fiche=None):
     fps = IMAGES_PAR_SECONDE * rythme_de(entree) * (len(video) - 1) / max(1, len(images) - 1)
     with tempfile.TemporaryDirectory() as dossier:
         chemin = os.path.join(dossier, "clip.mp4")
-        export_to_video(video, chemin, fps=round(fps), quality=8)
+        if cle:
+            sans_perte(video, chemin, round(fps))  # les bords des doigts ne passent pas deux fois par la compression
+        else:
+            export_to_video(video, chemin, fps=round(fps), quality=8)
         # Un écran utilisé (application, site, menu…) : il reste celui de la photo et répond au doigt ou à la souris (interface.py)
         if entree.get("interface") and not (isinstance((fiche or {}).get("echecs"), dict) and "raison" not in fiche["echecs"]):
             try:
@@ -723,10 +794,12 @@ def deposer_video(entree, images, secondes, fiche=None):
                     reponse.raise_for_status()
                     with open(capture, "wb") as f:
                         f.write(reponse.content)
-                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True)
-                chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", [])}
+                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, cle=cle, photo=photo, mode=voulu.get("mode") or "auto")
+                chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", []), "gestes": vu.get("gestes", []), **({"fin": vu["fin"]} if "fin" in vu else {})}
                 derniere = Image.fromarray(ecran.derniere_image(chemin))  # le clip suivant repart de l'écran tel qu'il est resté
             except Exception as x:  # le clip reste comme Wan l'a fait
+                if cle:  # il montre une couleur unie : il ne peut pas rester ainsi
+                    raise ecran.EcranUniPerdu(f"L'écran uni n'a pas pu être remplacé ({type(x).__name__} : {x}).") from x
                 suivi = {"fait": False, "raison": f"{type(x).__name__} : {x}"[:200]}
             print(f"Écran vivant : {suivi}", flush=True)
             fiche = {**(fiche or {}), "interface": suivi}
