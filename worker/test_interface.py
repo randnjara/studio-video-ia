@@ -6,6 +6,7 @@ import numpy as np
 
 sys.path[:0] = ["/app"]
 import apres
+import incruster
 import interface
 
 rng = np.random.default_rng(3)
@@ -77,6 +78,11 @@ coupe = np.full((800, 400, 3), 255, np.uint8)
 coupe[200:300, 60:175], coupe[330:332] = (220, 30, 30), 200
 f = interface.Interface(coupe, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "gestes": [{**g, "trajet": p}]}]).image(4.0)
 assert f[190:310, 50:190].min() > 250 and (f[330:332, :100] == 200).all() and rouge(f).min() == 400
+# À la souris, l'objet va à sa place au même rythme que la flèche
+m = interface.a_la_souris({"boite": [60, 200, 160, 300], "vers": [200, 500, 300, 600], "geste": "drag"}, 400, 16, 20)
+e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "vers": [200, 500, 300, 600], "gestes": [m]}])
+assert abs(rouge(e.image(4.0)).min() - 500) <= 1 and (e.image(1.2) == toile).all() and m["souris"][0] == 1.25
+assert "mouse" in incruster.consigne([{"geste": "drag", "boite": [0, 0, 1, 1]}], True, [[0, 0], [1, 0], [1, 1], [0, 1]], viser=True, souris=True)
 # Avec une arrivée, il s'y pose quand le doigt le lâche à côté ; jamais avant d'être touché, et pas si le doigt est resté loin
 for but, attendu in (([100, 460, 200, 560], 460), ([60, 640, 160, 740], 400)):
     e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "vers": but, "gestes": [{**g, "trajet": p}]}])

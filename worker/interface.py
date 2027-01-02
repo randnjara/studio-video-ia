@@ -328,6 +328,20 @@ def doigts_tendus(images):
     return masques
 
 
+def a_la_souris(x, u, fps, debut):
+    """Le geste d'une souris qui tire un objet à sa place, ou qui fait défiler une page : x, l'élément (boîte et arrivée en pixels) ;
+    u : le petit côté de l'écran ; debut : image où il commence. « souris » : le chemin de la flèche pour ecran.Souris."""
+    b = np.float64(x["boite"])
+    de = (b[:2] + b[2:]) / 2
+    sens = np.float64({"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}.get(x.get("sens"), (0, -1)))
+    vers = (np.float64(x["vers"][:2]) + x["vers"][2:]) / 2 if x.get("vers") else de + 0.45 * u * sens
+    n, debut = max(4, round(0.9 * fps)), int(debut)
+    k = np.linspace(0, 1, n)
+    trajet = (de + (vers - de) * (k * k * (3 - 2 * k))[:, None]) / u
+    tire = x["geste"] == "drag"  # la molette fait défiler : la flèche ne bouge pas
+    return {"genre": "glisse", "debut": debut, "fin": debut + n - 1, "trajet": trajet, "souris": (debut / fps, (n - 1) / fps, de, vers if tire else de)}
+
+
 def distance(p, b, l):
     """Du point le plus proche de p (pixels, nan sans doigt) à la boîte b, en largeurs d'écran ; 0 dedans."""
     p = p[~np.isnan(p[:, 0])]

@@ -631,7 +631,7 @@ def generer_video(pipe, entree):
     if entree.get("interface"):
         import incruster
 
-        entree = {**entree, "prompt": f"{entree['prompt']} {incruster.consigne(entree['interface'].get('touches'), cle is not None, entree['interface']['coins'], viser=bool(entree['interface'].get('uni')) and not entree['interface'].get('capture_url'))}".strip()}
+        entree = {**entree, "prompt": f"{entree['prompt']} {incruster.consigne(entree['interface'].get('touches'), cle is not None, entree['interface']['coins'], viser=bool(entree['interface'].get('uni')) and not entree['interface'].get('capture_url'), souris=bool(entree['interface'].get('uni')) and entree['interface'].get('tactile') is False)}".strip()}
 
     etapes, g1, g2 = reglages(pipe, entree=entree)
     n = nombre_images(float(entree.get("duration") or 5) * rythme_de(entree))
