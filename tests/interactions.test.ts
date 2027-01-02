@@ -1,6 +1,6 @@
 // Interactions : quand l'analyse se déclenche, et ce qui est accepté des réponses de l'IA texte
 import assert from "node:assert/strict";
-import { demandeUsage, demandeVerif, dirigerPage, laisseUneTrace, lireApres, lireSens, lireUsage, lireVerif, promptApres, sensDeSecours, utiliseUnEcran, verifsDe } from "../src/lib/interactions-types.ts";
+import { aLaSouris, demandeUsage, demandeVerif, dirigerPage, laisseUneTrace, lireApres, lireSens, lireUsage, lireVerif, promptApres, sensDeSecours, utiliseUnEcran, verifsDe } from "../src/lib/interactions-types.ts";
 
 // Sans conséquence : rien de plus n'est calculé
 for (const t of [
@@ -73,4 +73,7 @@ assert.equal((lireUsage(ecran({ touches: [{ name: "page", box: [300, 250, 700, 6
 assert.deepEqual(dirigerPage({ coins: u !== "aucun" && u ? u.coins : [], touches: [] }, { page: "suite" }).touches.map((t) => [t.geste, t.sens]), [["scroll", "up"]]);
 assert.match(demandeUsage("He clicks.", false, "", true), /MOUSE/);
 assert.doesNotMatch(demandeUsage("He clicks.", false), /MOUSE/);
+const ordi = aLaSouris({ coins: [], touches: [], neutre: "A man sits at a table facing an open laptop. Using the mouse, he moves toward the first image. He presses it with his index finger. A woman walks behind him." });
+assert.equal(ordi.neutre, "A man sits at a table facing an open laptop. A woman walks behind him.");
+assert.match(aLaSouris({ coins: [], touches: [], neutre: "He clicks." }).neutre!, /looks at it/);
 console.log("interactions : ok");
