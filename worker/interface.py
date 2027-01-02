@@ -290,6 +290,13 @@ def doigts_tendus(images):
     return masques
 
 
+def distance(p, b, l):
+    """Du point le plus proche de p (pixels, nan sans doigt) à la boîte b, en largeurs d'écran ; 0 dedans."""
+    p = p[~np.isnan(p[:, 0])]
+    c, demi = np.float64([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]), np.float64([b[2] - b[0], b[3] - b[1]]) / 2
+    return float(np.linalg.norm(np.maximum(0, np.abs(p - c) - demi), axis=1).min() / l) if len(p) else 9.0
+
+
 def contacts(p, l, boites, fps):
     """Quand chaque élément est touché : l'instant où le bout du doigt (gestes.bouts, dans la toile de largeur l) en est le plus près,
     dans l'ordre demandé. Rend aussi, pour chacun, si un doigt y est vraiment venu, le point touché et l'instant où il se lève ; None

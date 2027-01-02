@@ -193,7 +193,10 @@ def _passage(q, a, b, n, fps, attendu):
     if sort:
         x, y = traits[-1]
         vers = q[y] - q[x]
-        if len(traits) > 1 or attendu is None or np.dot(vers, attendu) < 0.5 * np.linalg.norm(vers):
+        # Un objet tiré vers le bord par où la main repart : c'est le geste demandé, s'il n'a pas encore été fait (uni-m-glisse-11)
+        pousse = lambda t: attendu is not None and np.dot(q[t[1]] - q[t[0]], attendu) > 0.8 * np.linalg.norm(q[t[1]] - q[t[0]])
+        voulu = pousse(traits[-1]) and not any(pousse(t) for t in traits[:-1])
+        if not voulu and len(traits) > 1 or attendu is None or np.dot(vers, attendu) < 0.5 * np.linalg.norm(vers):
             traits.pop()
             if not traits:
                 return [_geste("tape", pose, x + _reste(q, x, y), q)]

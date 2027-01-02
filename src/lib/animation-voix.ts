@@ -20,7 +20,7 @@ import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; etat?: string[]; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number; coins_fin?: [number, number][] } };
+export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; etat?: string[]; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number; coins_fin?: [number, number][]; ecart?: number } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
@@ -378,7 +378,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           ...(c.depart ? {} : { ancre_url: await lien(cle), couleurs_douces: true }),
           ...(g.gestes ? { mode: "vace", pose_url: await lien(g.gestes), pose_debut: c.debut, reference_urls: [await lien(cle)] } : {}),
           ...(arriveeDe(c) ? { image_fin_url: await lien(arriveeDe(c)!) } : {}),
-          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, ...placeEcran(k), tactile: toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`)), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
+          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, ...placeEcran(k), uni: true, tactile: toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`)), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
           format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
           ...(s.objets?.[cle]?.length ? { objets: s.objets[cle], objets_photo_url: await lien(cle), objets_cote: Number.parseInt(g.resolution, 10) } : {}),
@@ -496,7 +496,9 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 // Un écran tactile devait être touché, et aucun doigt n'y a été lu : l'écran a changé tout seul
 export function doigtAbsent(c: Pick<Clip, "inter" | "ecranVivant">, tactile: boolean): boolean {
   const [u, e] = [c.inter?.usage, c.ecranVivant];
-  return Boolean(tactile && u && u !== "aucun" && u.touches.length && e?.fait && !e.gestes?.length && !e.touches?.some((t) => t.doigt));
+  if (!tactile || !u || u === "aucun" || !u.touches.length || !e?.fait) return false;
+  // Posé à côté de ce qui devait être touché (distance mesurée par worker/ecran.py, en largeurs d'écran) : l'écran répondrait ailleurs que sous le doigt
+  return (e.ecart ?? 0) > 0.12 || (!e.gestes?.length && !e.touches?.some((t) => t.doigt));
 }
 
 // Où en est la vidéo : une séquence compte pour 4 parts, une correction pour 3, la bouche pour 1. Ce qui était déjà fait

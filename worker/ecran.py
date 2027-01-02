@@ -897,7 +897,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
             raise ValueError("Aucun coup n'est possible dans cette position.")
     rect, touche = np.float32([[0, 0], [cl, 0], [cl, ch], [0, ch]]), []
     droit = cv2.getPerspectiveTransform(q0.astype(np.float32), rect)
-    opaque, gestes_lus, quand_ = np.ones((ch, cl), np.float32), [], None
+    opaque, gestes_lus, quand_, ecart = np.ones((ch, cl), np.float32), [], None, None
     if jeu:
         forme = (lambda x: x[0] / x[1])(_taille_cadence(jeu)[:2]) * ch / cl
         cadre = (f"scale={cl}:{ch}:force_original_aspect_ratio=increase:flags=area,crop={cl}:{ch}" if remplir
@@ -943,6 +943,11 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                 gestes_lus = [gestes._bref(g, fps) for g in faits]
                 # Chacun son geste, dans l'ordre ; le dernier prend ceux qui restent
                 glisses = [{**x, "gestes": traits[k: k + 1] if k < len(glisses) - 1 else traits[k:]} for k, x in enumerate(glisses)]
+                # À quelle distance de l'objet le doigt s'est posé (en largeurs d'écran)
+                if glisses[0]["geste"] == "drag" and glisses[0]["gestes"]:
+                    ecart = ecran_vivant.distance(glisses[0]["gestes"][0]["trajet"][:1] * min(cl, ch), glisses[0]["boite"], cl)
+            if elements and not np.isnan(bouts).all():
+                ecart = max(ecart or 0.0, *(ecran_vivant.distance(bouts, x["boite"], cl) for x in elements))
             touche = ecran_vivant.contacts(bouts, cl, [x["boite"] for x in elements], fps) if elements else []
             elements, touche = zip(*[(x, c) for x, c in zip(elements, touche) if c]) if any(touche) else ((), ())
             jeu_pieces = ecran_vivant.Interface(toile, [{**x, "t": t, "point": p, "fin": leve} for x, (t, _, p, leve) in zip(elements, touche)], glisses, fps)
@@ -1031,6 +1036,8 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     r = {"images": total, "taille": f"{l}x{h}", "fps": round(fps, 3), "vu": round(float(vus.mean()), 2)}
     if caler:
         r["gestes"] = gestes_lus
+        if ecart is not None:
+            r["ecart"] = round(float(ecart), 2)
         r["coins_fin"] = (np.asarray(places[-1], np.float64) / (l, h)).round(5).tolist()
     if jeu and caler:
         r["fin"] = round(depart + (float(quand_[-1]) if quand_ is not None else total / fps), 3)
