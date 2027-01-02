@@ -198,7 +198,7 @@ def _endroit(b, coins):
     return f"the {haut} {cote} part".replace("  ", " ") if haut and cote else f"the {haut} middle part" if haut else f"the {cote} side, at mid height," if cote else "the centre"
 
 
-def consigne(touches, peint, coins=None, quoi="screen"):
+def consigne(touches, peint, coins=None, quoi="screen", viser=False):
     """Ce qui s'ajoute au texte du clip (en anglais) : le geste clair, et l'écran uni."""
     phrases = []
     for t in touches or []:
@@ -207,7 +207,7 @@ def consigne(touches, peint, coins=None, quoi="screen"):
             de, vers = {"upward": ("lower part", "top"), "downward": ("upper part", "bottom"), "to the left": ("right side", "left edge"), "to the right": ("left side", "right edge")}[sens]
             phrases.append(f"The tip of the index finger lands on the {de} of the {quoi} and pushes {sens} to the {vers} of the {quoi} in one long {'slow ' if t['geste'] == 'scroll' else ''}swipe, always on the glass. Then the hand lifts off and goes away.")
     tapes = [t for t in touches or [] if not t.get("geste")]
-    if tapes and coins and not peint:
+    if tapes and coins and (viser or not peint):
         ou = [_endroit(t["boite"], coins) for t in tapes[:3]]
         phrases.append(f"The fingertip or the pointer goes straight to {ou[0]} of the {quoi}, stops there for a moment" + "".join(f", then goes to {x} of the {quoi} and stops there" for x in ou[1:]) + ".")
     if peint:
