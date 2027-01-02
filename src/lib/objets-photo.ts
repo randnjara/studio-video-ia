@@ -51,10 +51,22 @@ const MALGACHE: [RegExp, string][] = [
   [/\b(tondroy|atondroy|atoroy|manondro)\b/gi, "point at, not take"],
   [/\b(apetraho|mametraka|avereno|mamerina)\b/gi, "put back"],
   [/\b(avy eo|dia avy eo)\b/gi, "then"],
+  [/\bsiny\b(?! \()/giu, "jug, pitcher"],
   [/\b((?:m?ampiakatra|ampiakaro|mampidina|ampidino|mampihetsika|ahetseho)(?: [\p{L}]+){0,2} (?:ny|ilay) pej[iy](?:n[\p{L}'’]*)?)/giu, "scroll the page to read further: the finger slides UPWARD on the glass"],
   [/\b(pej[iy](?:n['’]?[\p{L}]*)?)(?! \()(?![\p{L}'’])/giu, "page shown on the screen, not a price"],
 ];
-export const motsMalgaches = (texte: string) => MALGACHE.reduce((t, [m, en]) => t.replace(m, (x) => `${x} (${en})`), texte);
+// « Omen'ilay vehivavy ny lehilahy ny harona » : l'IA inversait celle qui donne et celui qui reçoit (02/01/2027). Le malgache met le
+// verbe d'abord, et celui qui agit collé derrière lui.
+const AGENT = /(?<![\p{L}'’])(?!(?:amin|anatin|ambonin|ambanin|akaikin|alohan|aorian|momban|ankavanan|ankavian|afovoan|sisin|lohan|tanan|tavan|pej[iy]n?)['’])(\p{L}{3,}n['’](?:(?:ilay|ity|io|ireo|ny) \p{L}+|i \p{L}+))/giu;
+const PERSONNES: [RegExp, string][] = [[/vehivavy/i, "the woman"], [/lehilahy/i, "the man"], [/zazalahy/i, "the boy"], [/zazavavy/i, "the girl"], [/zaza|ankizy/i, "the child"]];
+const agent = (x: string) => {
+  const qui = x.replace(/^.*?['’]/, ""), en = PERSONNES.find(([m]) => m.test(qui))?.[1];
+  return `${x} (= done BY ${en ?? `"${qui}"`})`;
+};
+export const motsMalgaches = (texte: string) => {
+  const t = MALGACHE.reduce((t, [m, en]) => t.replace(m, (x) => `${x} (${en})`), texte.replace(AGENT, agent));
+  return t.includes("(= done BY ") ? `${t}\n(Malagasy puts the verb first: whoever is marked "done BY" acts and holds the thing first; with a verb of giving, the next person named RECEIVES it.)` : t;
+};
 
 export const CONSIGNE_OBJETS = `You look at one photo and a request. The request can be in ANY language (some words are translated in brackets): first understand its colours, ordinal numbers and names in English. It says what with objects of the photo.
 1. "objets": list EVERY product or item standing within reach of the person, strictly from the LEFT of the image to the RIGHT. Never list plants, pots, furniture, shelves, decoration, clothes, jewellery or anything in the background. For each: "rang" (1 = leftmost), "couleur" (precise main colour in English: red, dark red, burgundy, light blue, navy, turquoise, beige, gold...), "texte" (the letters or numbers really readable on it, "" if none), "forme" (one English word: box, bottle...).

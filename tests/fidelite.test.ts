@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { demandeFidelite, fidele, lireFidelite, remarques } from "../src/lib/fidelite.ts";
+const bon = lireFidelite('<think>{}</think>{"asked":["pour"],"missing":[],"added":["none"],"changed":[]}');
+assert.ok(bon && fidele(bon));
+const f = lireFidelite('{"missing":["puts the jug down"],"added":["drinks"],"changed":["the glass, not the jug"]}');
+assert.deepEqual(f, { manque: ["puts the jug down", "the glass, not the jug"], ajoute: ["drinks"] });
+assert.match(remarques(f!), /must also respect: puts the jug down; the glass, not the jug\. Remove what was never asked: drinks\./);
+assert.equal(lireFidelite("rien"), null);
+assert.equal(lireFidelite('{"missing":"x"}'), null);
+assert.match(demandeFidelite("Araraky", ["a", "b"]), /Request: Araraky\nClip 1: a\nClip 2: b/);
+console.log("fidélité : ok");

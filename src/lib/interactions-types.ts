@@ -1,7 +1,7 @@
 // « Intelligent Interaction Engine » : ce que les personnes font aux objets, aux écrans et entre elles, et ce que cela change.
 // Le même code sert à tous les menus qui animent une image. Rien n'est particulier à un objet, à une application ou à un jeu :
-// 1. demandeInteraction : le texte du clip (en anglais) dit-il un geste qui a une conséquence, ou un écran utilisé ? Sinon rien
-//    de plus n'est calculé.
+// 1. CONSIGNE_SENS : l'IA dit, d'après le sens et non d'après des mots, si un écran est utilisé, comment, vers où va la page, et si
+//    un geste laisse une trace. Sinon rien de plus n'est calculé. Les listes de mots ci-dessous ne servent que si elle ne répond pas.
 // 2. CONSIGNE_APRES : l'état du monde au dernier instant du clip, et les questions qui permettent de le vérifier.
 // 3. promptApres : l'image « après », faite à partir de l'image de départ (worker/apres.py garde tout ce qui n'a pas changé) ;
 //    le clip va de l'une à l'autre, la séquence suivante part de ce nouvel état.
@@ -24,6 +24,30 @@ export const laisseUneTrace = (texte: string) => GESTE.test(texte.replace(CORPS,
 const ECRAN = /\b(screen|display|smartphone|phone|tablet|laptop|computer|monitor|touchpad|touchscreen|mouse|keyboard|app|website|web page|interface|terminal)\b/i;
 const TOUCHE = /\b(tap(?:s|ping)?|point(?:s|ing)?|touch(?:es|ing)?|click(?:s|ing)?|press(?:es|ing)?|select(?:s|ing)?|choos(?:e|es|ing)|swip(?:e|es|ing)|scroll(?:s|ing)?|typ(?:e|es|ing)|drag(?:s|ging)?|flick(?:s|ing)?|slid(?:e|es|ing))\b/i;
 export const utiliseUnEcran = (texte: string) => ECRAN.test(texte) && TOUCHE.test(texte);
+
+// --- Le sens de la demande ---
+// page : ce que la personne veut voir de la page, jamais un mouvement : le sens du doigt s'en déduit
+export type Sens = { ecran: boolean; tactile: boolean; page?: "suite" | "retour" | "suivante" | "precedente"; trace: boolean; secours?: true };
+export const CONSIGNE_SENS = `You read what happens in ONE clip of a film, and the whole request of the person in any language (often Malagasy or French, with spelling mistakes). Understand the MEANING, never single words: a thing can be said in a thousand ways. You may also see the picture from which the clip starts.
+Reply with ONE JSON object only:
+{"screen_used": false, "device": "none", "operated_by": "none", "page": "none", "lasting": false}
+- "screen_used": true when somebody operates a display in THIS clip: touches, chooses, writes, plays, buys, scrolls, closes, zooms, turns a page... with a finger, a mouse, a touchpad, a remote or a key. false when the device is only held, carried, shown or looked at, or when a finger only points at something that is not a display.
+- "device": "phone", "tablet", "laptop", "computer", "tv", "terminal" or "none".
+- "operated_by": "finger" when a fingertip is on the display itself, "pointer" for a mouse, a touchpad or a remote, "none" when no screen is used. A phone, a tablet and a payment or ticket terminal are operated by finger.
+- "page": only when the content of the display moves: "further" to read or see what comes after, lower in the page or list; "back" to return towards its beginning; "next" for the next picture, card or screen; "previous" for the one before; else "none". Judge by what the person wants to SEE. "scroll down", "faire défiler vers le bas", "mampiakatra ny pejy", "mampidina ny pejy" and "jereo ny ambany" all mean "further"; "remonter en haut de la page", "scroll back up" and "miverina any ambony" mean "back".
+- "lasting": true when, at the end of the clip, a THING (not a body, not what a display shows) is in another place, in another hand, or in another state than at the start: taken, put down, given, filled, emptied, opened, closed, worn, cut, eaten, switched on. false when only bodies, faces or screens move, when somebody only walks, dances, talks or gestures, or when the thing is back exactly as it was.`;
+export const demandeSens = (texte: string, demande = "") => `Clip: ${texte}${demande ? `\nWhole request (this clip may be only a part of it): ${demande.slice(0, 1500)}` : ""}`;
+
+const PAGES: Record<string, Sens["page"]> = { further: "suite", back: "retour", next: "suivante", previous: "precedente" };
+export function lireSens(texte: string | null | undefined): Sens | null {
+  const j = json(texte);
+  if (!j || typeof j.screen_used !== "boolean" || typeof j.lasting !== "boolean") return null;
+  const ecran = j.screen_used, page = ecran ? PAGES[String(j.page)] : undefined;
+  return { ecran, tactile: ecran && (j.operated_by === "finger" || /phone|tablet|terminal/.test(String(j.device))), trace: j.lasting, ...(page ? { page } : {}) };
+}
+export const sensDeSecours = (texte: string): Sens => ({ ecran: utiliseUnEcran(texte), tactile: surTelephone(texte), trace: laisseUneTrace(texte), secours: true });
+// Un téléphone se touche du doigt ; ailleurs, une souris clique
+export const surTelephone = (texte: string) => /t[ée]l[ée]phone|\b(smart|i)?phones?\b|tablett?e?\b|ipad|finday|telefa?onina/i.test(texte);
 
 function json(texte: string | null | undefined): Record<string, unknown> | null {
   const brut = (texte ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/)?.[0];
@@ -83,19 +107,27 @@ Reply with ONE JSON object only:
 - "corners": the four corners of the LIT display area only, without the black frame of the device, in this order: top left, top right, bottom right, bottom left of the display.
 - "touches": only what the clip says is touched, tapped, clicked or chosen on this screen, in that order, each with the tight box of the thing really drawn there now. "kind": "button" for a button, a key or a menu entry, "item" for a picture, a card, an icon or a product in a list. A finger pointed right at an element of the screen touches it. Where the clip and the whole request disagree on WHICH element, follow the clip: it is what will be seen. Nothing is invented: an element that is not visible is left out.
 - "gesture": "tap" for a tap, a press or a click; "scroll" when a finger moves a page or a list; "swipe" for a quick flick to another page or picture; "drag" when a finger carries one element to another place. For "scroll" and "swipe", "box" is the part of the page that moves, without a fixed header or a fixed bar; for "drag", the element that is carried. "direction": where the FINGER moves: up, down, left or right (reading further down a page: the finger moves "up"). Leave "direction" out for a tap.
-- "plain": what happens in the clip, rewritten in English in at most 90 words for somebody who films it with the display switched off: the same people, hands, movements, place and camera, but NOT ONE word about what the display shows (no page, grid, list, picture, product, text, button or colour of the screen). Say which hand holds the device and that it stays still, and that the other hand comes onto the glass, if something is touched. The hand that holds a phone or a tablet never touches its screen: when the clip touches it, the finger is ALWAYS the index finger of the person's other, free hand, which leaves its place, comes in front of the glass, touches it and goes back; correct the clip if it says otherwise, and never leave the touch out.
+- "plain": what happens in the clip, rewritten in English in at most 90 words for somebody who films it with the display switched off: the same people, hands, movements, place and camera, but NOT ONE word about what the display shows (no page, grid, list, picture, product, text, button or colour of the screen), and for a page that is scrolled or swiped never say which way the finger goes, only that it slides along the glass: the studio adds the direction. Say which hand holds the device and that it stays still, and that the other hand comes onto the glass, if something is touched. The hand that holds a phone or a tablet never touches its screen: when the clip touches it, the finger is ALWAYS the index finger of the person's other, free hand, which leaves its place, comes in front of the glass, touches it and goes back; correct the clip if it says otherwise, and never leave the touch out.
 - No screen used in this clip, or its display is not visible: {"device": "none", "corners": [], "touches": []}.`;
 
-// Lire la suite d'une page, c'est faire monter le doigt. L'IA écrivait parfois « descend » (« scroll down ») : le doigt allait à
-// l'envers et la page, déjà en haut, ne bougeait pas (essai tablette du 02/01/2027). Le bas reste quand la personne le demande.
-const DOIGT_VERS_LE_BAS = /remont\w* (?:dans |tout |en haut de )?(?:la |cette )?(?:page|liste)|(?:revien|retourn|retour)\w* (?:tout )?(?:en|vers le) haut|scroll\w* (?:back )?up\b|back to the top|pull\w* to refresh|(?:miverina|miakatra|mankany) (?:any |eny |ery )?ambony|(?:doigt|index|finger|rantsan\w*)[^.]{0,40}(?:vers le bas|descend|\bdown|midina|ambany)/i;
-export function redresserDefilement(u: Usage, demande: string): Usage {
-  if (!u.touches.some((t) => t.geste === "scroll" && t.sens !== "up" && t.sens !== "left" && t.sens !== "right") || DOIGT_VERS_LE_BAS.test(demande)) return u;
-  const neutre = u.neutre
-    ?.replace(/\b(from )?(?:the )?top (to|towards?) (?:the )?bottom\b/gi, "$1the bottom $2 the top")
-    .replace(/\bdown(wards?)\b/gi, "up$1")
-    .replace(/\b((?:slid|drag|mov|swip|scroll|glid|brush)\w*(?: [\w']+){0,4}) down\b(?! (?:on|onto|at)\b)/gi, "$1 up");
-  return { ...u, touches: u.touches.map((t) => (t.geste === "scroll" && (!t.sens || t.sens === "down") ? { ...t, sens: "up" } : t)), ...(neutre ? { neutre } : {}) };
+// Lire la suite d'une page, c'est faire monter le doigt ; l'IA écrivait parfois « descend » (« scroll down ») et la page, déjà en
+// haut, ne bougeait pas (essai tablette du 02/01/2027). La direction vient donc de ce que la personne veut voir (Sens.page).
+const DOIGT: Record<NonNullable<Sens["page"]>, NonNullable<Touche["sens"]>> = { suite: "up", retour: "down", suivante: "left", precedente: "right" };
+const OPPOSE = { up: ["down", "top", "bottom"], down: ["up", "bottom", "top"], left: ["right", "left", "right"], right: ["left", "right", "left"] } as const;
+export function dirigerPage(u: Usage, sens: Pick<Sens, "page">): Usage {
+  const page = (t: Touche) => t.geste === "scroll" || t.geste === "swipe";
+  if (!sens.page || !u.touches.some(page)) return u;
+  const voulu = DOIGT[sens.page], vertical = voulu === "up" || voulu === "down";
+  const touches = u.touches.map((t) => (page(t) ? { ...t, sens: t.geste === "swipe" && vertical !== (t.sens === "up" || t.sens === "down") && t.sens ? t.sens : voulu } : t));
+  // Le texte donné au moteur ne dit jamais l'inverse
+  const [faux, de, vers] = OPPOSE[voulu];
+  const neutre = u.neutre && vertical
+    ? u.neutre
+        .replace(new RegExp(`\\b(from )?(?:the )?${de} (to|towards?) (?:the )?${vers}\\b`, "gi"), `$1the ${vers} $2 the ${de}`)
+        .replace(new RegExp(`\\b${faux}(wards?)\\b`, "gi"), `${voulu}$1`)
+        .replace(new RegExp(`\\b((?:slid|drag|mov|swip|scroll|glid|brush)\\w*(?: [\\w']+){0,4}) ${faux}\\b(?! (?:on|onto|at)\\b)`, "gi"), `$1 ${voulu}`)
+    : u.neutre;
+  return { ...u, touches, ...(neutre ? { neutre } : {}) };
 }
 
 // Avec une vidéo de l'écran donnée par la personne, l'écran est cherché même si le texte ne dit pas qu'il est touché
