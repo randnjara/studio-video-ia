@@ -292,7 +292,17 @@ def evenements(petites, cadence=CADENCE):
             bruts.append({"genre": "change", "t0": k / cadence, "t1": fin / cadence})
             j = max(k + 1, fin)
         k = max(j, k + 1)
-    liste = [e for e in bruts if e["genre"] == "change" or e["loin"][-1] > 0.02]
+    # Une page qui en remplace une autre glisse parfois pour arriver : sans pause entre les deux, c'est un seul changement
+    unis = []
+    for e in bruts:
+        if unis and e["t0"] - unis[-1]["t1"] < 1.5 / cadence and "change" in (e["genre"], unis[-1]["genre"]) and min(e["t1"] - e["t0"], unis[-1]["t1"] - unis[-1]["t0"]) < 0.5:
+            unis[-1] = {"genre": "change", "t0": unis[-1]["t0"], "t1": e["t1"]}
+        else:
+            unis.append(e)
+    liste = [e for e in unis if e["genre"] == "change" or e["loin"][-1] > 0.02]
+    for e in liste:
+        # Presque un écran de côté, d'un coup : une page suivante, qui s'ouvre aussi en tapant
+        e["page"] = e["genre"] == "defile" and e["sens"][0] != 0 and e["loin"][-1] > 0.6 and e["t1"] - e["t0"] < 0.8
     # Film, jeu ou animation : presque toujours en mouvement, sans que la page glisse
     bouge = sum(e["t1"] - e["t0"] for e in liste if e["genre"] == "change")
     return liste, bouge > 0.6 * max(1e-6, n / cadence)
@@ -301,8 +311,9 @@ def evenements(petites, cadence=CADENCE):
 # ------------------------------------------------------------ l'un suit l'autre
 
 
-def horloge(gestes, liste, total, fps, depart=0.0):
-    """Instant de l'enregistrement pour chaque image de la vidéo (jamais en arrière), et ce que chaque geste a fait."""
+def horloge(gestes, liste, total, fps, depart=0.0, traine=True):
+    """Instant de l'enregistrement pour chaque image de la vidéo (jamais en arrière), et ce que chaque geste a fait. traine : un objet
+    peut être traîné ; sinon le doigt tape, même s'il tremble, et la page change à son propre rythme."""
     t, ici, k, faits = np.full(total, depart, np.float64), depart, 0, []
     liste = [e for e in liste if e["t1"] > depart + 1e-6]
     fait_de = {}  # part déjà défilée de chaque événement
@@ -313,7 +324,8 @@ def horloge(gestes, liste, total, fps, depart=0.0):
         if e is None:
             faits.append({**_bref(g, fps), "effet": "fin de l'enregistrement"})
             continue
-        if g["genre"] == "glisse" and e["genre"] == "defile":
+        ouvre = e["genre"] == "change" or e.get("page") and (g["genre"] == "tape" or not traine)
+        if g["genre"] == "glisse" and e["genre"] == "defile" and not ouvre:
             d = g["trajet"] - g["trajet"][0]
             avance = np.maximum.accumulate(np.maximum(0, d @ e["sens"]))
             if avance[-1] < 0.5 * np.linalg.norm(d[-1]):
@@ -332,14 +344,14 @@ def horloge(gestes, liste, total, fps, depart=0.0):
             if ou >= 0.97 * e["loin"][-1]:
                 k += 1
             faits.append({**_bref(g, fps), "effet": "défile"})
-        elif e["genre"] == "change":
+        elif ouvre:
             # Une page touchée change à son propre rythme ; un objet traîné avance avec le doigt
             duree = e["t1"] - e["t0"]
             d = np.linalg.norm(g["trajet"] - g["trajet"][0], axis=1)
-            traine = g["genre"] == "glisse" and duree > 0.3
+            suit = traine and g["genre"] == "glisse" and duree > 0.3
             for i in range(g["debut"], suivant):
                 x = i - g["debut"]
-                part = (d[min(x, len(d) - 1)] / max(1e-6, d.max())) if traine else x / fps / max(1e-6, duree)
+                part = (d[min(x, len(d) - 1)] / max(1e-6, d.max())) if suit else x / fps / max(1e-6, duree)
                 ici = max(ici, e["t0"] + duree * min(1.0, part))
                 t[i] = ici
             ici = max(ici, e["t1"]) if t[suivant - 1] >= e["t1"] - 1e-6 else ici

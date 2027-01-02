@@ -784,7 +784,7 @@ def _voiles(entree_video, l, h, places, cle):
         yield np.zeros((h, l), np.float32) if v is None else 1 - v[0]
 
 
-def _au_doigt(entree_video, jeu, l, h, fps, places, rect, total, depart, cle, mode):
+def _au_doigt(entree_video, jeu, l, h, fps, places, rect, total, depart, cle, mode, traine):
     """L'instant de l'enregistrement à montrer à chaque image, ou None quand il se joue seul ; et les gestes lus."""
     import gestes
 
@@ -801,7 +801,7 @@ def _au_doigt(entree_video, jeu, l, h, fps, places, rect, total, depart, cle, mo
     faits = gestes.lire(p, tuple(int(v) for v in rect[2]), fps, attendu)
     if mode != "doigt" and (seul or not faits):
         return None, []
-    t, bref = gestes.horloge(faits, liste, total, fps)
+    t, bref = gestes.horloge(faits, liste, total, fps, traine=traine)
     return t, bref
 
 
@@ -817,14 +817,14 @@ def _a_l_instant(flux, instants_, cadence):
         yield image
 
 
-def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None, interface=None, caler=False, cle=None, photo=None, mode="auto"):
+def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None, interface=None, caler=False, cle=None, photo=None, mode="auto", traine=True):
     """coins : [[x, y]] x 4 (haut gauche, haut droite, bas droite, bas gauche) de 0 à 1 dans la première image. jeu : la vidéo du vrai
     jeu ; sinon coups : [(de, vers, t)] de 0 à 1 et case : côté d'une case, en part de la largeur. partie : échiquier lu par echecs.py
     (coins est le bord des 64 cases) ou dominos lus par dominos.py ; ses coups sont choisis ici, au moment où le doigt touche l'écran.
     interface : {touches: [{boite, genre}], tactile} : l'écran de la photo, qui répond quand on le touche (interface.py). caler : les
     coins sont approximatifs (donnés par l'IA texte), ils sont ramenés sur les bords de l'écran. cle : l'écran a été peint de cette
     couleur avant le calcul (incruster.py) ; photo : l'image de départ, son écran encore là. mode : comment la vidéo du jeu avance
-    avec caler : « doigt » (la page suit le doigt, gestes.py), « seul » (elle se joue), « auto » (le doigt s'il y en a un)."""
+    avec caler (traine : voir gestes.horloge) : « doigt » (la page suit le doigt, gestes.py), « seul » (elle se joue), « auto » (le doigt s'il y en a un)."""
     l, h, fps = _taille_cadence(entree_video)
     q0 = np.float64(coins) * (l, h)
     if not cv2.isContourConvex(q0.astype(np.float32).reshape(-1, 1, 2)) or cv2.contourArea(q0.astype(np.float32)) < 0.002 * l * h:
@@ -896,7 +896,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                  else f"scale={cl}:{ch}:force_original_aspect_ratio=decrease:flags=area,pad={cl}:{ch}:(ow-iw)/2:(oh-ih)/2")
         if remplir == "auto":  # presque la forme de l'écran : ajustée sans rien couper ; sinon entière, avec des bandes
             cadre = f"scale={cl}:{ch}:flags=area" if 0.82 < forme < 1.22 else f"scale={cl}:{ch}:force_original_aspect_ratio=decrease:flags=area,pad={cl}:{ch}:(ow-iw)/2:(oh-ih)/2"
-        quand_, gestes_lus = _au_doigt(entree_video, jeu, l, h, fps, places, rect, total, depart, cle, mode) if caler else (None, [])
+        quand_, gestes_lus = _au_doigt(entree_video, jeu, l, h, fps, places, rect, total, depart, cle, mode, traine) if caler else (None, [])
         cadence = fps
         if quand_ is not None:
             import gestes

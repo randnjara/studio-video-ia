@@ -14,12 +14,17 @@ CONTACT = 0.15  # un doigt touche à moins de cette distance, en largeurs d'écr
 
 
 def caler(image, coins):
+    """Deux passages : quand un côté était loin, les autres (encoche, coins arrondis) se lisent mieux une fois lui à sa place."""
+    return _caler(image, _caler(image, coins))
+
+
+def _caler(image, coins):
     """Les quatre coins donnés à peu près (pixels), ramenés sur les vrais bords de l'écran : sur chaque côté, la droite où la
     lumière change le plus. Un côté sans bord net garde sa place."""
     g = cv2.GaussianBlur(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY), (0, 0), 1.0).astype(np.float32)
     coins = np.float64(coins)
     taille = np.sqrt(cv2.contourArea(coins.astype(np.float32)))
-    loin = int(max(4, 0.09 * taille))
+    loin, pres = int(max(4, 0.17 * taille)), 0.09 * taille  # un cadre noir se cherche plus loin qu'un simple trait de la page
     droites = []
     for k in range(4):
         a, b = coins[k], coins[(k + 1) % 4]
@@ -43,9 +48,12 @@ def caler(image, coins):
         noir = cadre[lignes, ou].mean(2)
         if noir.max() > 0.5:  # une encoche ou un doigt en cachent une partie
             force = np.where(noir >= noir.max() - 0.08, force, 0)
-        elif force.max() < 3:
-            droites.append((a, d))
-            continue
+        else:
+            ecart = np.abs(ecarts[1:-1])
+            force = np.where((ecart[u0] <= pres) & (ecart[u1] <= pres), force, 0)
+            if force.max() < 3:
+                droites.append((a, d))
+                continue
         x, y = np.unravel_index(force.argmax(), force.shape)
         a2, b2 = a + dehors * ecarts[1:-1][x], b + dehors * ecarts[1:-1][y]
         droites.append((a2, (b2 - a2) / max(1e-6, np.linalg.norm(b2 - a2))))

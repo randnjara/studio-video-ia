@@ -794,7 +794,7 @@ def deposer_video(entree, images, secondes, fiche=None, cle=None, photo=None):
                     reponse.raise_for_status()
                     with open(capture, "wb") as f:
                         f.write(reponse.content)
-                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, cle=cle, photo=photo, mode=voulu.get("mode") or "auto")
+                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, cle=cle, photo=photo, mode=voulu.get("mode") or "auto", traine=not voulu.get("touches") or any(t.get("geste") for t in voulu["touches"]))
                 chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", []), "gestes": vu.get("gestes", []), **({"fin": vu["fin"]} if "fin" in vu else {})}
                 derniere = Image.fromarray(ecran.derniere_image(chemin))  # le clip suivant repart de l'écran tel qu'il est resté
             except Exception as x:  # le clip reste comme Wan l'a fait
