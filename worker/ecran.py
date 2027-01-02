@@ -942,8 +942,12 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                     a, b = np.float64(glisses[0]["boite"]), np.float64(glisses[0]["vers"])
                     v = (b[:2] + b[2:] - a[:2] - a[2:]) / 2
                     sens = v / max(1e-6, np.linalg.norm(v))
-                faits = gestes.lire(bouts, (cl, ch), fps, None if sens is None else np.float64(sens))
+                tire = glisses[0]["geste"] == "drag"
+                milieu = (np.float64(glisses[0]["boite"][:2]) + glisses[0]["boite"][2:]) / 2
+                faits = gestes.lire(bouts, (cl, ch), fps, None if sens is None else np.float64(sens), milieu if tire else None)
                 traits = [g for g in faits if g["genre"] == "glisse"]
+                if tire and traits:  # l'objet ne suit que le doigt qui le prend
+                    traits = traits[int(np.argmin([ecran_vivant.distance(g["trajet"][:1] * min(cl, ch), glisses[0]["boite"], cl) for g in traits])):]
                 gestes_lus = [gestes._bref(g, fps) for g in faits]
                 # Chacun son geste, dans l'ordre ; le dernier prend ceux qui restent
                 glisses = [{**x, "gestes": traits[k: k + 1] if k < len(glisses) - 1 else traits[k:]} for k, x in enumerate(glisses)]

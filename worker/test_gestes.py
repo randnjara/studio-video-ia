@@ -44,6 +44,10 @@ assert [x["genre"] for x in g] == ["glisse"], g
 tire = trajet((0, 0.3, 2.6), (1.3, 0.35, 1.3), (1.45, 0.4, 1.3), (1.8, 0.5, 0.9), (2.0, 0.5, 0.9), (3.0, 0.6, 1.75), (3.4, 0.6, 1.75), (3.9, 0.3, 2.6))
 g = G.lire(tire, T, FPS, -haut)
 assert [x["genre"] for x in g if x["genre"] != "retour"] == ["glisse"] and np.linalg.norm(g[-1]["trajet"][-1] - g[-1]["trajet"][0]) > 0.7, g
+# q-glisse-22 : un premier aller à côté, puis le bon, qui part de l'objet et finit par où la main s'en va
+deux = trajet((0, 0.1, 2.6), (1.0, 0.2, 0.5), (1.15, 0.2, 0.5), (2.0, 0.15, 1.5), (2.5, 0.8, 0.7), (2.65, 0.8, 0.7), (3.6, 0.5, 1.75), (4.0, 0.5, 1.75), (4.4, 0.2, 2.6))
+g = [x for x in G.lire(deux, T, FPS, -haut, np.array([0.8, 0.5]) * 400) if x["genre"] == "glisse"]
+assert np.linalg.norm(g[-1]["trajet"][0] - [0.8, 0.7]) < 0.15 and g[-1]["trajet"][-1][1] > 1.5, g
 # La page devait monter : la même main ne tire rien vers le bas
 assert all(x["genre"] != "glisse" or x["trajet"][-1][1] < x["trajet"][0][1] for x in G.lire(tire, T, FPS, haut)), g
 # Un vrai tapotement juste après un défilement reste une tape : le doigt ralentit sur le bouton
