@@ -5,6 +5,7 @@ import { estUnCombat } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { type Interaction, aPreparer, preparer, surTelephone, toucheDuDoigt } from "@/lib/interactions";
 import { type Fidelite, CONSIGNE_FIDELITE, demandeFidelite, fidele, lireFidelite, remarques } from "@/lib/fidelite";
+import { CONSIGNE_MEMOIRE, demandeMemoire, lireMemoire } from "@/lib/memoire";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
@@ -19,7 +20,7 @@ import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number } };
+export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; etat?: string[]; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
@@ -238,6 +239,12 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       r.fini = true;
     }
   };
+  // Où est chaque chose à la fin de chaque clip : l'image d'arrivée et le contrôle s'y tiennent, d'un plan à l'autre
+  const sansEtat = () => !g.source && !g.scenes && s.clips.every((c) => c.texte && !c.ok && !c.demande) && s.clips.some((c) => !c.etat);
+  const retenir = async () => {
+    const r = await lireAvecIA(CONSIGNE_MEMOIRE, demandeMemoire(g.prompt, s.clips.map((c) => c.texte!)), avantDe(0), (t) => lireMemoire(t, s.clips.length), () => s.clips.map((): string[] => []));
+    r?.forEach((x, k) => (s.clips[k].etat = x));
+  };
   const photoALire = () => s.clips.map((c, k) => (c.ok ? null : cleDe(k))).find((p) => p && !s.objets?.[p]);
 
   // Le travail est lancé s'il ne l'est pas, puis suivi ; raté une fois, il est refait. false : pas encore fini
@@ -289,7 +296,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   const preparerClip = async (k: number) => {
     const c = s.clips[k];
     if (c.inter?.pour !== c.texte) c.inter = { pour: c.texte };
-    c.inter = await preparer(c.inter, { texte: c.texte!, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && s.clips.length > 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture), provisoire: !departConnu(k) }, { questionner: lireAvecIA, faire, lien, depot });
+    c.inter = await preparer(c.inter, { texte: c.texte!, etat: c.etat, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && s.clips.length > 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture), provisoire: !departConnu(k) }, { questionner: lireAvecIA, faire, lien, depot });
     return Boolean(c.inter.fini);
   };
 
@@ -334,13 +341,14 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           const photo = photoALire();
           const aRelire = relire();
           if (aRelire) await relecture(aRelire);
+          else if (sansEtat()) await retenir();
           else if (photo) {
             const r = await lireAvecIA<Cadre[]>(CONSIGNE_IMPRIMES, "The photo.", photo, lireImprimes, () => []);
             if (r) s.objets = { ...s.objets, [photo]: r };
           }
         }
       }
-      if (!photoALire() && !brasALire() && !relire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "interactions";
+      if (!photoALire() && !brasALire() && !relire() && !sansEtat() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "interactions";
     }
 
     if (s.etape === "interactions") {
