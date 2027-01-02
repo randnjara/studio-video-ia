@@ -37,6 +37,18 @@ assert [x["genre"] for x in g] == ["glisse", "glisse"], g
 # Seule, la même arrivée n'est que la main qui se pose
 g = G.lire(trajet((0, 0.5, 2.6), (0.4, 0.5, 2.6), (1.3, 0.5, 0.3), (1.8, 0.5, 0.3), (2.1, 1.9, 0.3)), T, FPS, haut)
 assert [x["genre"] for x in g] == ["tape"], g
+# Clip A-22 (02/01/2027) : le doigt glisse jusqu'en haut, sort, puis la main s'en va en retraversant l'écran : aucune tape
+g = G.lire(trajet((0, 0.8, 2.6), (1.4, 0.8, 1.45), (1.6, 0.8, 1.45), (2.9, 0.85, 0.24), (3.05, 0.6, -0.1), (3.4, 0.35, -0.1), (4.0, -0.1, 1.4), (4.3, -0.2, 2.6), (5, -0.4, 2.7)), T, FPS, haut)
+assert [x["genre"] for x in g] == ["glisse"], g
+# uni-m-glisse-11 (02/01/2027) : le doigt monte à l'objet, puis le tire vers le bas, par où la main s'en va : l'objet est tiré
+tire = trajet((0, 0.3, 2.6), (1.3, 0.35, 1.3), (1.45, 0.4, 1.3), (1.8, 0.5, 0.9), (2.0, 0.5, 0.9), (3.0, 0.6, 1.75), (3.4, 0.6, 1.75), (3.9, 0.3, 2.6))
+g = G.lire(tire, T, FPS, -haut)
+assert [x["genre"] for x in g if x["genre"] != "retour"] == ["glisse"] and np.linalg.norm(g[-1]["trajet"][-1] - g[-1]["trajet"][0]) > 0.7, g
+# La page devait monter : la même main ne tire rien vers le bas
+assert all(x["genre"] != "glisse" or x["trajet"][-1][1] < x["trajet"][0][1] for x in G.lire(tire, T, FPS, haut)), g
+# Un vrai tapotement juste après un défilement reste une tape : le doigt ralentit sur le bouton
+g = G.lire(trajet((0, 0.8, 2.6), (1.4, 0.8, 1.45), (1.6, 0.8, 1.45), (2.9, 0.85, 0.24), (3.05, 0.6, -0.1), (3.3, 0.5, -0.1), (3.6, 0.5, 0.8), (3.9, 0.5, 0.8), (4.3, -0.5, 2.0), (5, -0.5, 2.7)), T, FPS, haut)
+assert [x["genre"] for x in g] == ["glisse", "tape"], g
 assert G.lire(np.full((81, 2), np.nan), T, FPS) == [] and G.lire(trajet((0, -0.5, 1), (5, -0.4, 1)), T, FPS) == []
 
 # Un enregistrement : 1 s fixe, la page défile de 1 largeur vers le haut, 1 s fixe, une fenêtre s'ouvre, fixe

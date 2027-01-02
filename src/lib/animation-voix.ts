@@ -5,6 +5,7 @@ import { estUnCombat } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { type Interaction, aPreparer, preparer, surTelephone, toucheDuDoigt } from "@/lib/interactions";
 import { type Fidelite, CONSIGNE_FIDELITE, demandeFidelite, fidele, lireFidelite, remarques } from "@/lib/fidelite";
+import { CONSIGNE_MEMOIRE, demandeMemoire, lireMemoire } from "@/lib/memoire";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
@@ -19,7 +20,7 @@ import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number } };
+export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; etat?: string[]; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number; coins_fin?: [number, number][]; ecart?: number } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
@@ -238,6 +239,12 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       r.fini = true;
     }
   };
+  // Où est chaque chose à la fin de chaque clip : l'image d'arrivée et le contrôle s'y tiennent, d'un plan à l'autre
+  const sansEtat = () => !g.source && !g.scenes && s.clips.every((c) => c.texte && !c.ok && !c.demande) && s.clips.some((c) => !c.etat);
+  const retenir = async () => {
+    const r = await lireAvecIA(CONSIGNE_MEMOIRE, demandeMemoire(g.prompt, s.clips.map((c) => c.texte!)), avantDe(0), (t) => lireMemoire(t, s.clips.length), () => s.clips.map((): string[] => []));
+    r?.forEach((x, k) => (s.clips[k].etat = x));
+  };
   const photoALire = () => s.clips.map((c, k) => (c.ok ? null : cleDe(k))).find((p) => p && !s.objets?.[p]);
 
   // Le travail est lancé s'il ne l'est pas, puis suivi ; raté une fois, il est refait. false : pas encore fini
@@ -285,11 +292,16 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   // D'où part un clip : l'état laissé par le précédent, tel qu'il est déjà connu
   const departDe = (k: number): string => s.clips[k].depart ?? (k ? (s.clips[k - 1].ok ? s.clips[k - 1].image! : (arriveeDe(s.clips[k - 1]) ?? departDe(k - 1))) : (s.precedent?.image ?? g.photo!));
   // L'enregistrement de l'écran reprend là où le clip d'avant l'a laissé
+  // Un clip qui continue le précédent garde la place exacte de l'écran : la relire faisait sauter la page au raccord (02/01/2027)
+  const placeEcran = (k: number) => {
+    const c = k && !s.clips[k].depart ? s.clips[k - 1].ecranVivant?.coins_fin : undefined;
+    return c?.length === 4 ? { coins: c, surs: true } : {};
+  };
   const finEcran = (k: number) => (k && !s.clips[k].depart ? s.clips[k - 1].ecranVivant?.fin : undefined);
   const preparerClip = async (k: number) => {
     const c = s.clips[k];
     if (c.inter?.pour !== c.texte) c.inter = { pour: c.texte };
-    c.inter = await preparer(c.inter, { texte: c.texte!, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && s.clips.length > 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture), provisoire: !departConnu(k) }, { questionner: lireAvecIA, faire, lien, depot });
+    c.inter = await preparer(c.inter, { texte: c.texte!, etat: c.etat, demande: g.prompt, image: departDe(k), format: g.format, seed: c.seed ?? g.seed + k, base: `${base}-sequence${k}`, arrivee: !c.fin && !g.gestes && s.clips.length > 1 && !estUnCombat(c.texte!), capture: Boolean(g.capture), provisoire: !departConnu(k) }, { questionner: lireAvecIA, faire, lien, depot });
     return Boolean(c.inter.fini);
   };
 
@@ -334,13 +346,14 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           const photo = photoALire();
           const aRelire = relire();
           if (aRelire) await relecture(aRelire);
+          else if (sansEtat()) await retenir();
           else if (photo) {
             const r = await lireAvecIA<Cadre[]>(CONSIGNE_IMPRIMES, "The photo.", photo, lireImprimes, () => []);
             if (r) s.objets = { ...s.objets, [photo]: r };
           }
         }
       }
-      if (!photoALire() && !brasALire() && !relire() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "interactions";
+      if (!photoALire() && !brasALire() && !relire() && !sansEtat() && s.clips.every((c) => c.ok || c.texte) && s.corrections.every((c) => c.ok || c.texte)) s.etape = "interactions";
     }
 
     if (s.etape === "interactions") {
@@ -365,7 +378,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           ...(c.depart ? {} : { ancre_url: await lien(cle), couleurs_douces: true }),
           ...(g.gestes ? { mode: "vace", pose_url: await lien(g.gestes), pose_debut: c.debut, reference_urls: [await lien(cle)] } : {}),
           ...(arriveeDe(c) ? { image_fin_url: await lien(arriveeDe(c)!) } : {}),
-          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, tactile: toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`)), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
+          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, ...placeEcran(k), uni: true, tactile: toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`)), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
           format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
           ...(s.objets?.[cle]?.length ? { objets: s.objets[cle], objets_photo_url: await lien(cle), objets_cote: Number.parseInt(g.resolution, 10) } : {}),
@@ -483,7 +496,9 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 // Un écran tactile devait être touché, et aucun doigt n'y a été lu : l'écran a changé tout seul
 export function doigtAbsent(c: Pick<Clip, "inter" | "ecranVivant">, tactile: boolean): boolean {
   const [u, e] = [c.inter?.usage, c.ecranVivant];
-  return Boolean(tactile && u && u !== "aucun" && u.touches.length && e?.fait && !e.gestes?.length && !e.touches?.some((t) => t.doigt));
+  if (!tactile || !u || u === "aucun" || !u.touches.length || !e?.fait) return false;
+  // Posé à côté de ce qui devait être touché (distance mesurée par worker/ecran.py, en largeurs d'écran) : l'écran répondrait ailleurs que sous le doigt
+  return (e.ecart ?? 0) > 0.12 || (!e.gestes?.length && !e.touches?.some((t) => t.doigt));
 }
 
 // Où en est la vidéo : une séquence compte pour 4 parts, une correction pour 3, la bouche pour 1. Ce qui était déjà fait

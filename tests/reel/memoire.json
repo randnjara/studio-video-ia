@@ -1,0 +1,5 @@
+[
+["Omen'ilay vehivavy ny lehilahy ny harona, dia apetrak'ilay lehilahy eo ambony latabatra.", ["The woman hands the basket to the man, who takes it with both hands.", "The man bends and puts the basket on the table."], [["basket.*(man|his)|man.*basket"], ["basket.*table"]]],
+["Araraky ny lehilahy ao anaty vera ny rano, apetrany ny siny. Avy eo sotroiny daholo ny rano dia averiny ny vera foana.", ["He pours water from the pitcher into the glass and puts the pitcher down.", "He drinks all the water and puts the glass back.", "He smiles at the camera."], [["glass.*(full|water)", "pitcher.*table"], ["glass.*empty", "pitcher.*table"], ["glass.*empty", "pitcher.*table"]]],
+["Elle ouvre la boîte, sort le collier et le met. Puis elle danse.", ["She opens the box and takes out the necklace.", "She puts the necklace around her neck.", "She dances."], [["box.*open"], ["necklace.*neck|wears"], ["necklace.*neck|wears", "box.*open"]]]
+]

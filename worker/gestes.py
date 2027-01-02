@@ -144,6 +144,9 @@ def lire(p, taille, fps, attendu=None):
                 d = q[neufs[0]["pose"]] - q[i]
                 if np.dot(d, attendu) >= max(0.3, 0.8 * np.linalg.norm(d)):
                     neufs = [_geste("glisse", i, neufs[0]["pose"], q)]
+            # La main qui s'en va après un glissement, sortie un instant puis retraversant l'écran sans jamais ralentir, ne touche rien
+            if gestes and gestes[-1]["genre"] == "glisse" and [g["genre"] for g in neufs] == ["tape"] and j < n - 2 and (i - gestes[-1]["fin"]) / fps <= 0.6 and np.linalg.norm(np.diff(q[i: j + 1], axis=0), axis=1).min() * fps > LENT:
+                neufs = []
             gestes += neufs
         i = j + 1
     return gestes
@@ -190,7 +193,10 @@ def _passage(q, a, b, n, fps, attendu):
     if sort:
         x, y = traits[-1]
         vers = q[y] - q[x]
-        if len(traits) > 1 or attendu is None or np.dot(vers, attendu) < 0.5 * np.linalg.norm(vers):
+        # Un objet tiré vers le bord par où la main repart : c'est le geste demandé, s'il n'a pas encore été fait (uni-m-glisse-11)
+        pousse = lambda t: attendu is not None and np.dot(q[t[1]] - q[t[0]], attendu) > 0.8 * np.linalg.norm(q[t[1]] - q[t[0]])
+        voulu = pousse(traits[-1]) and not any(pousse(t) for t in traits[:-1])
+        if not voulu and len(traits) > 1 or attendu is None or np.dot(vers, attendu) < 0.5 * np.linalg.norm(vers):
             traits.pop()
             if not traits:
                 return [_geste("tape", pose, x + _reste(q, x, y), q)]

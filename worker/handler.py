@@ -631,7 +631,7 @@ def generer_video(pipe, entree):
     if entree.get("interface"):
         import incruster
 
-        entree = {**entree, "prompt": f"{entree['prompt']} {incruster.consigne(entree['interface'].get('touches'), cle is not None, entree['interface']['coins'], viser=bool(entree['interface'].get('uni')))}".strip()}
+        entree = {**entree, "prompt": f"{entree['prompt']} {incruster.consigne(entree['interface'].get('touches'), cle is not None, entree['interface']['coins'], viser=bool(entree['interface'].get('uni')) and not entree['interface'].get('capture_url'))}".strip()}
 
     etapes, g1, g2 = reglages(pipe, entree=entree)
     n = nombre_images(float(entree.get("duration") or 5) * rythme_de(entree))
@@ -671,9 +671,9 @@ def ecran_uni(entree, photo):
     """L'écran de la photo peint d'une couleur unie quand son contenu sera posé après (enregistrement, page qui défile) : voir
     incruster.py. Rend (photo, couleur ou None, objets imprimés encore à remettre)."""
     voulu, objets = entree["interface"], entree.get("objets")
-    glisse = bool(voulu.get("touches")) and all(t.get("geste") in ("scroll", "swipe") for t in voulu["touches"])
     # Un fond figé ou une image finale remettraient l'ancienne page par-dessus
-    # « uni » : essai en cours, l'écran uni aussi quand le doigt tape ou déplace un élément de la photo
+    glisse = bool(voulu.get("touches")) and all(t.get("geste") in ("scroll", "swipe") for t in voulu["touches"])
+    # « uni » (demandé par le studio) : aussi quand le doigt tape ou déplace un élément ; Wan redessinait et pâlissait la page sous le doigt
     if not (voulu.get("capture_url") or glisse or voulu.get("uni")) or not voulu.get("neutre") or entree.get("fond_url") or entree.get("image_fin_url"):
         return photo, None, objets
     try:
@@ -684,7 +684,8 @@ def ecran_uni(entree, photo):
 
         a, source = np.asarray(photo.convert("RGB")), telecharger_image(entree["image_url"]).size
         h, l = a.shape[:2]
-        q = interface.caler(a, np.float64(interface.cadrer(voulu, source, (l, h))["coins"]) * (l, h))
+        q = np.float64(interface.cadrer(voulu, source, (l, h))["coins"]) * (l, h)
+        q = q if voulu.get("surs") else interface.caler(a, q)
         gens = ecran.personnes_devant(a, q)
         cache = devant.silhouette(a, gens) if gens else np.zeros((h, l), np.float32)
         teinte = ecran._teinte(a, cache, q) if ecran.tenu_en_main(gens, cache, q) else None
@@ -795,8 +796,8 @@ def deposer_video(entree, images, secondes, fiche=None, cle=None, photo_ecran=No
                     reponse.raise_for_status()
                     with open(capture, "wb") as f:
                         f.write(reponse.content)
-                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, cle=cle, photo=None if photo_ecran is None else np.asarray(photo_ecran.convert("RGB").resize(video[0].size, Image.LANCZOS)), mode=voulu.get("mode") or "auto", traine=not voulu.get("touches") or any(t.get("geste") for t in voulu["touches"]))
-                chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", []), "gestes": vu.get("gestes", []), **({"fin": vu["fin"]} if "fin" in vu else {})}
+                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, surs=bool(voulu.get("surs")), cle=cle, photo=None if photo_ecran is None else np.asarray(photo_ecran.convert("RGB").resize(video[0].size, Image.LANCZOS)), mode=voulu.get("mode") or "auto", traine=not voulu.get("touches") or any(t.get("geste") for t in voulu["touches"]))
+                chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", []), "gestes": vu.get("gestes", []), **{k: vu[k] for k in ("fin", "coins_fin", "ecart") if k in vu}}
                 derniere = Image.fromarray(ecran.derniere_image(chemin))  # le clip suivant repart de l'écran tel qu'il est resté
             except Exception as x:  # le clip reste comme Wan l'a fait
                 if cle:  # il montre une couleur unie : il ne peut pas rester ainsi

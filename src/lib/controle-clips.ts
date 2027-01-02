@@ -1,11 +1,11 @@
 // Étape « contrôle » commune aux menus : chaque clip calculé est mesuré puis regardé par l'IA du PC. Ce qui est nettement raté est
 // refait une seule fois, le reste n'est pas touché ; si la nouvelle prise n'est pas meilleure, l'ancienne revient.
 // Un contrôle impossible ne bloque jamais une vidéo.
-import { type Bilan, CONSIGNE_CONFIRMER, CONSIGNE_CONTROLE_CLIP, DEFAUTS, type Mesures, aConfirmer, bilan, confirmes, demandeConfirmer, demandeControleClip, gravite, lireConfirmer, lireControleClip, reunir } from "./controle-types.ts";
+import { type Bilan, CONSIGNE_CONTROLE_CLIP, CONSIGNE_INTRUS, DEFAUTS, type Mesures, bilan, demandeControleClip, ensemble, gravite, lireControleClip, lireIntrus, trancher } from "./controle-types.ts";
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Verif = Travail & { facultatif: true; pour: string; planche: string; mesures?: Partial<Mesures>; regards?: Bilan[]; bilan?: Bilan };
-export type ClipControle = Travail & { texte?: string; fin?: string; seed?: number; video?: string; image?: string; garde?: boolean; depart?: string; coupe?: boolean; verif?: Verif; aide?: string; inter?: { usage?: unknown; raison?: string } };
+export type Verif = Travail & { facultatif: true; pour: string; planche: string; mesures?: Partial<Mesures>; regards?: [Bilan[], Bilan[]]; bilan?: Bilan };
+export type ClipControle = Travail & { texte?: string; fin?: string; seed?: number; video?: string; image?: string; garde?: boolean; depart?: string; coupe?: boolean; verif?: Verif; aide?: string; etat?: string[]; inter?: { usage?: unknown; raison?: string } };
 export type Reprise<C> = { avant: C[]; refaites: number[]; gardee?: "nouvelle" | "ancienne" };
 type Outils = {
   mesurer: (t: Verif, entree: () => Promise<Record<string, unknown>>) => Promise<boolean>; // true : fini (réussi ou non)
@@ -18,7 +18,6 @@ const verifDe = (c: ClipControle) => (c.verif?.pour === c.video ? c.verif : unde
 const note = (c: ClipControle) => (verifDe(c)?.bilan ? gravite(verifDe(c)!.bilan!) : 0);
 const AIDE_DOIGT = "The free hand clearly comes in front of the device, its index finger touches the glass, then it moves away.";
 const neutreDe = (c: ClipControle) => (c.inter?.usage as { neutre?: string } | undefined)?.neutre;
-const REGARDS = 2;
 const RATE: Bilan = { defauts: [], illisible: true };
 
 // « attendre » : pas fini ; « refaire » : des clips sont à recalculer ; « fini » : la vidéo continue
@@ -34,26 +33,24 @@ export async function controlerClips<C extends ClipControle>(s: { clips: C[]; re
     if (v.bilan) continue;
     if (!v.mesures) v.bilan = RATE;
     else {
-      v.regards ??= [];
-      while (v.regards.length < REGARDS) {
-        // Le numéro du regard change la demande : la même question rendrait la réponse déjà prête
-        const r = await o.questionner(CONSIGNE_CONTROLE_CLIP, `${demandeControleClip(c.texte!)}\n(look ${v.regards.length + 1})`, v.planche, lireControleClip, () => RATE);
-        if (!r) return "attendre";
-        v.regards.push(r);
+      v.regards ??= [[], []];
+      const reponses: Bilan[] = [];
+      for (const [q, [consigne, lire]] of ([[CONSIGNE_CONTROLE_CLIP, lireControleClip], [CONSIGNE_INTRUS, lireIntrus]] as const).entries()) {
+        let sur = trancher(v.regards[q]);
+        while (!sur) {
+          // Le numéro du regard change la demande : la même question rendrait la réponse déjà prête
+          const r = await o.questionner(consigne, `${demandeControleClip(c.texte!, c.etat)}\n(look ${v.regards[q].length + 1})`, v.planche, lire, () => RATE);
+          if (!r) return "attendre";
+          v.regards[q].push(r);
+          sur = trancher(v.regards[q]);
+        }
+        reponses.push(sur);
       }
-      let vu = reunir(v.regards);
+      const vu = ensemble(reponses[0], reponses[1]);
       // Un toucher sur un écran est petit et rapide, et c'est le studio qui fait répondre l'écran : il n'est pas jugé sur six images
       if (c.inter?.usage && c.inter.usage !== "aucun") vu.defauts = vu.defauts.filter((d) => d !== "action");
-      const doutes = aConfirmer(v.regards, vu);
-      if (doutes.length) {
-        const dits = doutes.map((d) => vu.dits?.[d] ?? DEFAUTS[d]);
-        // Sans réponse lisible, le doute profite au clip, et la page le dit
-        const oui = await o.questionner<boolean[] | "illisible">(CONSIGNE_CONFIRMER, demandeConfirmer(c.texte!, dits), v.planche, (t) => lireConfirmer(t, dits.length), () => "illisible" as const);
-        if (!oui) return "attendre";
-        vu = oui === "illisible" ? { ...confirmes(vu, doutes), illisible: true } : confirmes(vu, doutes.filter((_, k) => !oui[k]));
-      }
       v.regards = undefined;
-      v.bilan = bilan(v.mesures, vu.illisible && !vu.defauts.length ? null : vu);
+      v.bilan = bilan(v.mesures, vu);
       // Mesuré sur toute la vidéo, pas sur six images
       if (sansDoigt(c)) v.bilan = { ...v.bilan, defauts: [...v.bilan.defauts, "doigt"], aide: AIDE_DOIGT };
     }

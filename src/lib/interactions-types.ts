@@ -67,7 +67,7 @@ Reply with ONE JSON object only:
 - "lasting": true only when something other than the bodies is different at the end: an object in another place or in another hand, a container filled or emptied, a door, a lid or a box opened, an object worn, cut, switched on... false when everything comes back exactly as in the first picture, or when only bodies, faces or screens move.
 - "after": what is different at the last instant, as a still picture, present tense, at most 90 words. Say where every moved object now is (on which surface, in whose hand, at what place of the picture) and what is now at the place it left ("the spot on the table where it stood is empty"). For a container: how full it is now, and how much is left in the one it came from. Say how each person who acted stands or sits now and where both hands are. Never describe the movement, only its result. Nobody and nothing that is not in the first picture, unless the clip says so.
 - "checks": 2 to 4 short yes/no questions that somebody who sees only the last picture can answer and that prove the result: the object at its new place, the old place empty, the level of the liquid, exactly one of each object that moved. "yes": the answer when the result is right.`;
-export const demandeApres = (texte: string) => `What happens in the clip: ${texte}`;
+export const demandeApres = (texte: string, etat?: string[]) => `What happens in the clip: ${texte}${etat?.length ? `\nWhat the story needs at the last instant: ${etat.join(" ")}` : ""}`;
 
 export function lireApres(texte: string | null | undefined): Apres | "rien" | null {
   const j = json(texte);

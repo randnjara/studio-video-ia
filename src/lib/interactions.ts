@@ -39,6 +39,7 @@ export type DemandeClip = {
   arrivee: boolean; // le clip peut recevoir une image d'arrivée (il n'en a pas déjà une, et son moteur le permet)
   demande?: string; // ce que la personne a écrit, dans sa langue
   capture?: boolean; // la personne a donné la vidéo de ce que montre l'écran
+  etat?: string[]; // où est chaque chose à la fin du clip (memoire.ts)
   provisoire?: boolean; // l'image n'est pas encore la vraie : l'écran n'y est pas cherché
 };
 
@@ -72,7 +73,7 @@ export async function preparer(avant: Interaction | undefined, c: DemandeClip, o
       // Toucher un écran ne déplace rien : l'écran répond déjà par lui-même
       if (!c.arrivee || i.usage !== "aucun" || !i.sens.trace) i.apres = "rien";
       else {
-        const r = await o.questionner(CONSIGNE_APRES, demandeApres(c.texte), c.image, lireApres, () => "rien" as const);
+        const r = await o.questionner(CONSIGNE_APRES, demandeApres(c.texte, c.etat), c.image, lireApres, () => "rien" as const);
         if (!r) return i;
         i.apres = r;
       }

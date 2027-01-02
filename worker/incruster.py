@@ -206,6 +206,8 @@ def consigne(touches, peint, coins=None, quoi="screen", viser=False):
         if t.get("geste") in ("scroll", "swipe"):
             de, vers = {"upward": ("lower part", "top"), "downward": ("upper part", "bottom"), "to the left": ("right side", "left edge"), "to the right": ("left side", "right edge")}[sens]
             phrases.append(f"The tip of the index finger lands on the {de} of the {quoi} and pushes {sens} to the {vers} of the {quoi} in one long {'slow ' if t['geste'] == 'scroll' else ''}swipe, always on the glass. Then the hand lifts off and goes away.")
+        elif t.get("geste") == "drag" and coins and viser:
+            phrases.append(f"The tip of the index finger goes straight to {_endroit(t['boite'], coins)} of the {quoi}, lands there, then slides {sens} on the glass in one steady movement to the far end of the {quoi}, stops, lifts off and goes away.")
     tapes = [t for t in touches or [] if not t.get("geste")]
     if tapes and coins and (viser or not peint):
         ou = [_endroit(t["boite"], coins) for t in tapes[:3]]
