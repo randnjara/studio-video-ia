@@ -1,6 +1,6 @@
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import {
-  type Apres, CONSIGNE_APRES, CONSIGNE_USAGE, CONSIGNE_VERIF, type Usage, demandeApres, demandeUsage, demandeVerif, laisseUneTrace, lireApres, lireUsage, lireVerif, promptApres, utiliseUnEcran, verifsDe,
+  type Apres, CONSIGNE_APRES, CONSIGNE_USAGE, CONSIGNE_VERIF, type Usage, demandeApres, demandeUsage, demandeVerif, laisseUneTrace, lireApres, lireUsage, lireVerif, promptApres, redresserDefilement, utiliseUnEcran, verifsDe,
 } from "@/lib/interactions-types";
 import { pcInjoignable } from "@/lib/reprise";
 
@@ -56,7 +56,7 @@ export async function preparer(avant: Interaction | undefined, c: DemandeClip, o
       else {
         const r = await o.questionner(CONSIGNE_USAGE, demandeUsage(c.texte, Boolean(c.capture), c.demande), c.image, lireUsage, () => "aucun" as const);
         if (!r) return i;
-        i.usage = r;
+        i.usage = r === "aucun" ? r : redresserDefilement(r, c.demande ?? "");
       }
       if (i.usage !== "aucun" && !i.usage.touches.length && !c.capture) i.usage = "aucun";
     }

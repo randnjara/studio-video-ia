@@ -86,6 +86,18 @@ Reply with ONE JSON object only:
 - "plain": what happens in the clip, rewritten in English in at most 90 words for somebody who films it with the display switched off: the same people, hands, movements, place and camera, but NOT ONE word about what the display shows (no page, grid, list, picture, product, text, button or colour of the screen). Say which hand holds the device and that it stays still, and that the other hand comes onto the glass, if it does.
 - No screen used in this clip, or its display is not visible: {"device": "none", "corners": [], "touches": []}.`;
 
+// Lire la suite d'une page, c'est faire monter le doigt. L'IA écrivait parfois « descend » (« scroll down ») : le doigt allait à
+// l'envers et la page, déjà en haut, ne bougeait pas (essai tablette du 02/01/2027). Le bas reste quand la personne le demande.
+const DOIGT_VERS_LE_BAS = /remont\w* (?:dans |tout |en haut de )?(?:la |cette )?(?:page|liste)|(?:revien|retourn|retour)\w* (?:tout )?(?:en|vers le) haut|scroll\w* (?:back )?up\b|back to the top|pull\w* to refresh|(?:miverina|miakatra|mankany) (?:any |eny |ery )?ambony|(?:doigt|index|finger|rantsan\w*)[^.]{0,40}(?:vers le bas|descend|\bdown|midina|ambany)/i;
+export function redresserDefilement(u: Usage, demande: string): Usage {
+  if (!u.touches.some((t) => t.geste === "scroll" && t.sens !== "up" && t.sens !== "left" && t.sens !== "right") || DOIGT_VERS_LE_BAS.test(demande)) return u;
+  const neutre = u.neutre
+    ?.replace(/\b(from )?(?:the )?top (to|towards?) (?:the )?bottom\b/gi, "$1the bottom $2 the top")
+    .replace(/\bdown(wards?)\b/gi, "up$1")
+    .replace(/\b((?:slid|drag|mov|swip|scroll|glid|brush)\w*(?: [\w']+){0,4}) down\b(?! (?:on|onto|at)\b)/gi, "$1 up");
+  return { ...u, touches: u.touches.map((t) => (t.geste === "scroll" && (!t.sens || t.sens === "down") ? { ...t, sens: "up" } : t)), ...(neutre ? { neutre } : {}) };
+}
+
 // Avec une vidéo de l'écran donnée par la personne, l'écran est cherché même si le texte ne dit pas qu'il est touché
 const GLISSES = ["scroll", "swipe", "drag"] as const, SENS = ["up", "down", "left", "right"] as const;
 export const demandeUsage = (texte: string, capture: boolean, demande = "") =>
