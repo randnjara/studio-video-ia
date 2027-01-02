@@ -1,0 +1,10 @@
+[
+["telephone", "The index finger of her free hand touches the red shoe in the top row and drags it down to the green button, then lets go.", "Mitazona finday ilay vehivavy. Sintoniny amin'ny rantsantanany ny kiraro mena ho eo amin'ny bokotra maitso.", ["drag:down>vers"]],
+["telephone", "Her finger picks the blue shoe and carries it to the right, onto the brown shoe.", "Elle fait glisser la chaussure bleue sur la chaussure marron.", ["drag:right>vers|drag:down>vers"]],
+["telephone", "Her finger taps the red shoe at the top right, then presses the green button.", "Tsindriany ilay kiraro mena, dia ny bokotra maitso.", ["tap", "tap"]],
+["telephone", "Her finger slides along the glass and the page moves on.", "Elle fait défiler la page.", ["scroll:up"]],
+["ordi", "He clicks the beach picture, then the orange button.", "Fidiany ny sarin'ny morontsiraka, dia tsindriany ny bokotra volomboasary.", ["tap", "tap"]],
+["ordi", "With the mouse he drags the beach picture down and drops it on the orange button.", "He drags the beach picture onto the orange button.", ["drag:down>vers"]],
+["tablette", "Her finger taps the orange sun icon on the tablet, then she smiles.", "Tsindriany ilay sary jiro, dia mitsiky izy.", ["tap"]],
+["tablette", "Her finger drags the sun icon to the right, onto the padlock icon.", "Atosiny ho eo amin'ny hidy ny masoandro.", ["drag:right>vers"]]
+]

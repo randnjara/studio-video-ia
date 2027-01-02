@@ -927,7 +927,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                 p = cv2.perspectiveTransform((np.float64([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]) * (l, h)).reshape(-1, 1, 2), droit.astype(np.float64)).reshape(-1, 2)
                 return [*np.clip(p.min(0), 0, [cl, ch]), *np.clip(p.max(0), 0, [cl, ch])]
 
-            elements = [{**x, "boite": a_plat(x["boite"])} for x in interface["touches"]]
+            elements = [{**x, "boite": a_plat(x["boite"]), **({"vers": a_plat(x["vers"])} if x.get("vers") else {})} for x in interface["touches"]]
             elements = [x for x in elements if min(x["boite"][2] - x["boite"][0], x["boite"][3] - x["boite"][1]) >= 8]
             if not elements:
                 raise ValueError("Ce qui est touché n'a pas été trouvé sur l'écran.")
@@ -938,6 +938,10 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
             bouts = gestes.bouts(images_de(entree_video, l, h), places, rect, total, _voiles(entree_video, l, h, places, cle) if cle else None)
             if glisses:  # la page, ou l'objet, suit le doigt entre le contact et le lever
                 sens = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}.get(glisses[0].get("sens"))
+                if glisses[0].get("vers"):
+                    a, b = np.float64(glisses[0]["boite"]), np.float64(glisses[0]["vers"])
+                    v = (b[:2] + b[2:] - a[:2] - a[2:]) / 2
+                    sens = v / max(1e-6, np.linalg.norm(v))
                 faits = gestes.lire(bouts, (cl, ch), fps, None if sens is None else np.float64(sens))
                 traits = [g for g in faits if g["genre"] == "glisse"]
                 gestes_lus = [gestes._bref(g, fps) for g in faits]
