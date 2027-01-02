@@ -214,6 +214,14 @@ def _passage(q, a, b, n, fps, attendu, depuis=None):
     return sortie
 
 
+def lacher(g, vers):
+    """L'objet est lâché quand le doigt arrive à l'endroit voulu (boîte, en largeurs) : la main qui s'en va ne l'emporte pas."""
+    c, demi = (vers[:2] + vers[2:]) / 2, (vers[2:] - vers[:2]) / 2
+    d = np.linalg.norm(np.maximum(0, np.abs(g["trajet"] - c) - demi), axis=1) + 0.1 * np.linalg.norm(g["trajet"] - c, axis=1)
+    k = int(np.nonzero(d <= d.min() + 0.02)[0][0])
+    return {**g, "fin": g["debut"] + k, "trajet": g["trajet"][: k + 1]} if k >= 2 else g
+
+
 def _reste(q, x, y):
     """Images pendant lesquelles le doigt, posé en x, n'a pas encore bougé avant d'aller en y."""
     loin = np.linalg.norm(q[x: y + 1] - q[x], axis=1)

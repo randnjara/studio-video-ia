@@ -48,6 +48,12 @@ assert [x["genre"] for x in g if x["genre"] != "retour"] == ["glisse"] and np.li
 deux = trajet((0, 0.1, 2.6), (1.0, 0.2, 0.5), (1.15, 0.2, 0.5), (2.0, 0.15, 1.5), (2.5, 0.8, 0.7), (2.65, 0.8, 0.7), (3.6, 0.5, 1.75), (4.0, 0.5, 1.75), (4.4, 0.2, 2.6))
 g = [x for x in G.lire(deux, T, FPS, -haut, np.array([0.8, 0.5]) * 400) if x["genre"] == "glisse"]
 assert np.linalg.norm(g[-1]["trajet"][0] - [0.8, 0.7]) < 0.15 and g[-1]["trajet"][-1][1] > 1.5, g
+# Arrivé sur le bouton, l'objet y reste : la main s'en va sans lui
+fini = G.lacher(g[-1], np.array([0.25, 1.6, 0.75, 1.9]))
+assert fini["fin"] < g[-1]["fin"] or abs(g[-1]["trajet"][-1][0] - 0.5) < 0.1
+part = {"genre": "glisse", "debut": 10, "fin": 40, "trajet": np.concatenate([np.linspace([0.8, 0.7], [0.5, 1.75], 21), np.linspace([0.48, 1.76], [0.1, 1.9], 10)])}
+fini = G.lacher(part, np.array([0.25, 1.6, 0.75, 1.9]))
+assert 24 <= fini["fin"] <= 32 and abs(fini["trajet"][-1][0] - 0.5) < 0.1 and len(fini["trajet"]) == fini["fin"] - 9, (fini["fin"], fini["trajet"][-1])
 # La page devait monter : la même main ne tire rien vers le bas
 assert all(x["genre"] != "glisse" or x["trajet"][-1][1] < x["trajet"][0][1] for x in G.lire(tire, T, FPS, haut)), g
 # Un vrai tapotement juste après un défilement reste une tape : le doigt ralentit sur le bouton
