@@ -1,6 +1,6 @@
 // Interactions : quand l'analyse se déclenche, et ce qui est accepté des réponses de l'IA texte
 import assert from "node:assert/strict";
-import { demandeVerif, dirigerPage, laisseUneTrace, lireApres, lireSens, lireUsage, lireVerif, promptApres, sensDeSecours, utiliseUnEcran, verifsDe } from "../src/lib/interactions-types.ts";
+import { demandeUsage, demandeVerif, dirigerPage, laisseUneTrace, lireApres, lireSens, lireUsage, lireVerif, promptApres, sensDeSecours, utiliseUnEcran, verifsDe } from "../src/lib/interactions-types.ts";
 
 // Sans conséquence : rien de plus n'est calculé
 for (const t of [
@@ -70,4 +70,7 @@ for (const touches of [[{ ...chaussure, gesture: "tap" }, { ...vert, gesture: "d
   assert.deepEqual((lireUsage(ecran({ touches })) as { touches: unknown }).touches, [{ nom: "red shoe", boite: [0.561, 0.37, 0.612, 0.405], genre: "element", geste: "drag", sens: "down", vers: [0.392, 0.508, 0.6, 0.53] }]);
 assert.equal((lireUsage(ecran({ touches: [{ ...chaussure, gesture: "tap" }, { ...vert, gesture: "tap" }] })) as { touches: unknown[] }).touches.length, 2);
 assert.equal((lireUsage(ecran({ touches: [{ name: "page", box: [300, 250, 700, 600], kind: "item", gesture: "scroll", direction: "up" }] })) as { touches: unknown[] }).touches.length, 1);
+assert.deepEqual(dirigerPage({ coins: u !== "aucun" && u ? u.coins : [], touches: [] }, { page: "suite" }).touches.map((t) => [t.geste, t.sens]), [["scroll", "up"]]);
+assert.match(demandeUsage("He clicks.", false, "", true), /MOUSE/);
+assert.doesNotMatch(demandeUsage("He clicks.", false), /MOUSE/);
 console.log("interactions : ok");

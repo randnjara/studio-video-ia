@@ -198,9 +198,12 @@ def _endroit(b, coins):
     return f"the {haut} {cote} part".replace("  ", " ") if haut and cote else f"the {haut} middle part" if haut else f"the {cote} side, at mid height," if cote else "the centre"
 
 
-def consigne(touches, peint, coins=None, quoi="screen", viser=False):
+def consigne(touches, peint, coins=None, quoi="screen", viser=False, souris=False):
     """Ce qui s'ajoute au texte du clip (en anglais) : le geste clair, et l'écran uni."""
     phrases = []
+    if souris and touches:  # un ordinateur : la flèche est dessinée par le studio, la main reste sur la souris
+        phrases.append("One hand stays on the mouse from the first to the last frame, slides it a little on the table and clicks. No hand, arm or finger ever comes near the display or in front of it.")
+        touches = None
     for t in touches or []:
         sens = {"up": "upward", "down": "downward", "left": "to the left", "right": "to the right"}.get(t.get("sens") or "", "upward")
         if t.get("geste") in ("scroll", "swipe"):

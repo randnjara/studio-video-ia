@@ -943,6 +943,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                     v = (b[:2] + b[2:] - a[:2] - a[2:]) / 2
                     sens = v / max(1e-6, np.linalg.norm(v))
                 tire = glisses[0]["geste"] == "drag"
+                souris = interface.get("tactile") is False and not mains
                 milieu = (np.float64(glisses[0]["boite"][:2]) + glisses[0]["boite"][2:]) / 2
                 faits = gestes.lire(bouts, (cl, ch), fps, None if sens is None else np.float64(sens), milieu if tire else None)
                 traits = [g for g in faits if g["genre"] == "glisse"]
@@ -953,6 +954,9 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                 gestes_lus = [gestes._bref(g, fps) for g in faits]
                 # Chacun son geste, dans l'ordre ; le dernier prend ceux qui restent
                 glisses = [{**x, "gestes": traits[k: k + 1] if k < len(glisses) - 1 else traits[k:]} for k, x in enumerate(glisses)]
+                if souris and not any(x["gestes"] for x in glisses):  # personne ne touche l'écran : c'est la souris qui tire ou défile
+                    for k, x in enumerate(glisses):
+                        x["gestes"] = [ecran_vivant.a_la_souris(x, min(cl, ch), fps, total * (k + (1.6 if elements else 0.9)) / (len(glisses) + (1.6 if elements else 0.9)))]
                 # À quelle distance de l'objet le doigt s'est posé (en largeurs d'écran)
                 if glisses[0]["geste"] == "drag" and glisses[0]["gestes"]:
                     ecart = ecran_vivant.distance(glisses[0]["gestes"][0]["trajet"][:1] * min(cl, ch), glisses[0]["boite"], cl)
@@ -961,8 +965,9 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
             touche = ecran_vivant.contacts(bouts, cl, [x["boite"] for x in elements], fps) if elements else []
             elements, touche = zip(*[(x, c) for x, c in zip(elements, touche) if c]) if any(touche) else ((), ())
             jeu_pieces = ecran_vivant.Interface(toile, [{**x, "t": t, "point": p, "fin": leve} for x, (t, _, p, leve) in zip(elements, touche)], glisses, fps)
-            if touche and not (interface.get("tactile") or mains or any(x[1] for x in touche)):  # un ordinateur : la souris clique
-                jeu_pieces = Souris(jeu_pieces, [(x[0], 0.1, x[2], x[2]) for x in touche], max(14.0, 0.045 * cl))
+            trajets = [(x[0], 0.1, x[2], x[2]) for x in touche] + [x["gestes"][0]["souris"] for x in glisses if x["gestes"] and "souris" in x["gestes"][0]]
+            if trajets and not (interface.get("tactile") or mains or any(x[1] for x in touche)):  # un ordinateur : la souris clique
+                jeu_pieces = Souris(jeu_pieces, sorted(trajets, key=lambda x: x[0]), max(14.0, 0.045 * cl))
         elif not 12 <= (n := cl // 8 if partie else int(round(case * l * e))) <= min(cl, ch):
             raise ValueError("La taille d'une case ne va pas avec l'écran choisi.")
         else:

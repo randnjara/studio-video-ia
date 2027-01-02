@@ -116,6 +116,11 @@ const DOIGT: Record<NonNullable<Sens["page"]>, NonNullable<Touche["sens"]>> = { 
 const OPPOSE = { up: ["down", "top", "bottom"], down: ["up", "bottom", "top"], left: ["right", "left", "right"], right: ["left", "right", "left"] } as const;
 export function dirigerPage(u: Usage, sens: Pick<Sens, "page">): Usage {
   const page = (t: Touche) => t.geste === "scroll" || t.geste === "swipe";
+  // La page doit avancer mais l'IA n'a désigné aucun endroit : c'est tout l'écran, sinon elle restait immobile
+  if (sens.page && !u.touches.length) {
+    const [x, y] = [0, 1].map((k) => u.coins.map((c) => c[k]));
+    u = { ...u, touches: [{ nom: "page", boite: [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)], genre: "element", geste: sens.page === "suite" || sens.page === "retour" ? "scroll" : "swipe" }] };
+  }
   if (!sens.page || !u.touches.some(page)) return u;
   const voulu = DOIGT[sens.page], vertical = voulu === "up" || voulu === "down";
   const touches = u.touches.map((t) => (page(t) ? { ...t, sens: t.geste === "swipe" && vertical !== (t.sens === "up" || t.sens === "down") && t.sens ? t.sens : voulu } : t));
@@ -132,8 +137,10 @@ export function dirigerPage(u: Usage, sens: Pick<Sens, "page">): Usage {
 
 // Avec une vidéo de l'écran donnée par la personne, l'écran est cherché même si le texte ne dit pas qu'il est touché
 const GLISSES = ["scroll", "swipe", "drag"] as const, SENS = ["up", "down", "left", "right"] as const;
-export const demandeUsage = (texte: string, capture: boolean, demande = "") =>
-  `What happens in the clip: ${texte}${demande ? `\nThe whole request, in any language (this clip may be only a part of it): ${demande.slice(0, 1500)}` : ""}${capture ? "\nA recording will be shown on the main screen visible in the picture: give its device and corners even if nobody touches it, with no touch." : ""}`;
+// Un ordinateur se commande à la souris : le texte disait « his index finger presses » et Wan faisait toucher l'écran (q-ordi-11, 02/01/2027)
+const SOURIS = `\nThis screen is operated with a MOUSE or a TOUCHPAD, never by touching it. In "plain", whatever the clip says: one hand stays on the mouse (or the touchpad) from the first to the last instant, moves it a little on the table and clicks; the other hand stays where it is; no hand and no finger ever goes near the display or in front of it; the person only looks at it. "touches" stays complete: it is what the pointer clicks or drags.`;
+export const demandeUsage = (texte: string, capture: boolean, demande = "", souris = false) =>
+  `What happens in the clip: ${texte}${demande ? `\nThe whole request, in any language (this clip may be only a part of it): ${demande.slice(0, 1500)}` : ""}${capture ? "\nA recording will be shown on the main screen visible in the picture: give its device and corners even if nobody touches it, with no touch." : ""}${souris ? SOURIS : ""}`;
 
 export function lireUsage(texte: string | null | undefined): Usage | "aucun" | null {
   const j = json(texte);
