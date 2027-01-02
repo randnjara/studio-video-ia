@@ -3,6 +3,7 @@ import {
   CAMERAS, INTENSITES, type MoteurCombat, type Plan, type ReglagesCombat, categorieReelle, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
   planifierCombat, promptCombat, promptImageCombat, effetsOublies, rythmeCombat, sansCombat, sansRalentiRefuse, textesSansIA, vitesseLtxCombat,
 } from "@/lib/combat-types";
+import { type Temps, compter } from "@/lib/temps";
 import { type Reprise, type Verif, controlerClips, revenir } from "@/lib/controle-clips";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { type Interaction, aPreparer, entreeEcran, preparer, surTelephone } from "@/lib/interactions";
@@ -22,6 +23,7 @@ export type EtatCombat = {
   v: number;
   etape: "texte" | "image" | "clips" | "controle" | "montage" | "pret";
   debut: number;
+  temps?: Temps;
   occupe?: number;
   reglages: ReglagesCombat;
   choix?: Record<string, unknown>; // valeurs envoyées par la page, avant toute relecture (diagnostic)
@@ -181,6 +183,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
       return false;
     }
     [s.pct, s.detail, s.enFile] = [null, undefined, false];
+    if (r.etat === "terminee") compter(s, r);
     if (r.etat === "terminee") {
       t.calcul = t.job;
       if ("facultatif" in t) (t as Verif).mesures = (r.sortie.mesures ?? {}) as Verif["mesures"];

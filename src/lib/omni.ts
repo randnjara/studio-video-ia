@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { type Temps, compter } from "@/lib/temps";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { type Interaction, aPreparer, entreeEcran, preparer, surTelephone } from "@/lib/interactions";
 import { motsMalgaches } from "@/lib/objets-photo";
@@ -24,7 +25,7 @@ export type SceneEtat = Travail & {
 };
 export type EtapeOmni = "analyse" | "texte" | "references" | "images" | "controle" | "scenes" | "controle-fin" | "montage" | "pret";
 export type EtatOmni = {
-  v: number; etape: EtapeOmni; debut: number; occupe?: number; reglages: ReglagesOmni; refs: RefOmni[]; scenes: SceneEtat[];
+  v: number; etape: EtapeOmni; debut: number; temps?: Temps; occupe?: number; reglages: ReglagesOmni; refs: RefOmni[]; scenes: SceneEtat[];
   fiches: Record<string, Image>; // références créées, personnes habillées et plaques, rangées par clé
   texteDepuis?: number; textesRates?: number; vue?: { cle: string; url: string }; montage: Travail; pct?: number | null; detail?: string; enFile?: boolean;
 };
@@ -149,6 +150,7 @@ export async function avancerOmni(supabase: SupabaseClient, projectId: string, p
       return false;
     }
     t.job = undefined;
+    if (r.etat === "terminee") compter(s, r);
     if (r.etat === "terminee") return (t.ok = true);
     if ((t.ratees ?? 0) >= 1 || /pas encore installé/i.test(r.erreur)) t.erreur = r.erreur || "Le calcul a échoué.";
     t.ratees = (t.ratees ?? 0) + 1;

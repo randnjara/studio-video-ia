@@ -1,6 +1,8 @@
 import { PREFIXE_ANIMATION } from "@/lib/animation-types";
 import { etatAnimation } from "@/lib/animation-voix";
 import { phrasesControle } from "@/lib/controle-clips";
+import { modeTechnique } from "@/lib/technique";
+import { phraseTemps } from "@/lib/temps";
 import { modeLocal } from "@/lib/gpu-local";
 import { requireProfile } from "@/lib/session";
 import { Atelier } from "./atelier";
@@ -9,7 +11,8 @@ import type { ResultatAnimation } from "./resultats";
 const COUPE_MS = 5 * 60_000;
 
 export async function ContenuAnimation() {
-  const { supabase } = await requireProfile();
+  const { supabase, profile } = await requireProfile();
+  const technique = await modeTechnique(profile);
   const { data: projets } = await supabase
     .from("projects")
     .select("id, title, created_at")
@@ -61,7 +64,7 @@ export async function ContenuAnimation() {
         return url ? [{ clip: k, debut: c.debut, duree: c.duree, url }] : [];
       }),
       jeu: e?.sansEcran ? { avant: lien.get(e.sansEcran) ?? null } : null,
-      controle: e ? phrasesControle(e) : [],
+      controle: e ? [...phrasesControle(e), ...(technique ? phraseTemps(e.temps) : [])] : [],
       fondLibre: (e?.clips ?? []).flatMap((c, k) => (c.fond && !c.fond.fait ? [`${e!.clips.length > 1 ? `Séquence ${k + 1} : ` : ""}${c.fond.raison ?? "raison inconnue"}`] : [])),
       ecranLibre: (e?.clips ?? []).flatMap((c, k) => (c.ecranVivant && !c.ecranVivant.fait ? [`${e!.clips.length > 1 ? `Séquence ${k + 1} : ` : ""}${c.ecranVivant.raison ?? "raison inconnue"}`] : [])),
       jeuLibre: e?.clips[0]?.echecs && "raison" in e.clips[0].echecs ? `${e.clips[0].echecs.jeu ? "Dominos vus" : "Échiquier vu"}, mais aucune partie n'est jouée : ${e.clips[0].echecs.raison}.` : null,
