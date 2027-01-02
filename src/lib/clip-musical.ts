@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   type Analyse, CONSIGNE_CLIP, type GenrePlan, NEGATIF_CLIP, type PlanClip, type ReglagesClip, type TextePlan, demandePlans, dureePlan, lirePlans, planSansIA, planifierClip, promptImageClip, promptPlan,
 } from "@/lib/clip-types";
+import { type Temps, compter } from "@/lib/temps";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
@@ -21,6 +22,7 @@ export type EtatClip = {
   v: number;
   etape: "analyse" | "texte" | "images" | "plans" | "montage" | "pret";
   debut: number;
+  temps?: Temps;
   occupe?: number;
   reglages: ReglagesClip;
   ecoute: Travail & { voix?: string };
@@ -129,6 +131,7 @@ export async function avancerClip(supabase: SupabaseClient, projectId: string, p
       return null;
     }
     t.job = undefined;
+    if (r.etat === "terminee") compter(s, r);
     if (r.etat === "terminee") {
       t.ok = true;
       return r.sortie;

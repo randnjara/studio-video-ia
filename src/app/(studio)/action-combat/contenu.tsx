@@ -1,6 +1,8 @@
 import { etatCombat } from "@/lib/combat-studio";
 import { MOTEURS_COMBAT, PREFIXE_COMBAT, dureeFinale } from "@/lib/combat-types";
 import { phrasesControle } from "@/lib/controle-clips";
+import { modeTechnique } from "@/lib/technique";
+import { phraseTemps } from "@/lib/temps";
 import { modeLocal } from "@/lib/gpu-local";
 import { requireProfile } from "@/lib/session";
 import type { Bibliotheque } from "./actions";
@@ -10,7 +12,8 @@ import type { ResultatCombat } from "./resultats";
 const COUPE_MS = 5 * 60_000;
 
 export async function ContenuCombat({ bibliotheque, responsable }: { bibliotheque: Bibliotheque; responsable: boolean }) {
-  const { supabase } = await requireProfile();
+  const { supabase, profile } = await requireProfile();
+  const technique = await modeTechnique(profile);
   const { data: projets } = await supabase.from("projects").select("id, title, created_at").like("title", `${PREFIXE_COMBAT}%`).is("deleted_at", null).order("created_at", { ascending: false }).limit(48);
   const ids = (projets ?? []).map((p) => p.id);
   const { data: prises } = ids.length
@@ -52,7 +55,7 @@ export async function ContenuCombat({ bibliotheque, responsable }: { bibliothequ
       bruitage: e?.reglages.bruitage ?? true,
       gestes: Boolean(e?.reglages.reference),
       duree: e ? dureeFinale(e.clips) : 0,
-      controle: e ? phrasesControle(e) : [],
+      controle: e ? [...phrasesControle(e), ...(technique ? phraseTemps(e.temps) : [])] : [],
       sequences: (e?.clips ?? []).map((c) => ({
         url: (c.ok && c.video && lien.get(c.video)) || null, texte: c.texte ?? "", duree: c.duree, vitesse: c.vitesse, moteur: MOTEURS_COMBAT[c.moteur].nom,
         secours: c.secours ?? null, coupe: Boolean(c.coupe), seed: c.seed ?? null,

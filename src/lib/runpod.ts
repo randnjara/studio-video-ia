@@ -483,10 +483,11 @@ export async function lancerMotsDeLaVoix(p: { projetId: string; sourceUrl: strin
 // Résultat d'un travail, tel que le serveur le donne
 export async function lireSortie(
   cible: Cible, jobId: string, serveur: string,
-): Promise<{ etat: "en_cours"; enFile?: boolean; etape?: string; pct?: number | null } | { etat: "echouee"; erreur: string } | { etat: "terminee"; sortie: Record<string, unknown> }> {
+): Promise<{ etat: "en_cours"; enFile?: boolean; etape?: string; pct?: number | null } | { etat: "echouee"; erreur: string } | { etat: "terminee"; sortie: Record<string, unknown>; calcul?: number; attente?: number }> {
   const data = await appel(cible, `/status/${encodeURIComponent(jobId)}`, undefined, serveur);
+  const s = (v: unknown) => (typeof v === "number" ? v / 1000 : undefined);
   if (data.status === "COMPLETED")
-    return data.output?.error ? { etat: "echouee", erreur: String(data.output.error).slice(0, 400) } : { etat: "terminee", sortie: (data.output ?? {}) as Record<string, unknown> };
+    return data.output?.error ? { etat: "echouee", erreur: String(data.output.error).slice(0, 400) } : { etat: "terminee", sortie: (data.output ?? {}) as Record<string, unknown>, calcul: s(data.executionTime), attente: s(data.delayTime) };
   if (["FAILED", "TIMED_OUT", "CANCELLED"].includes(data.status)) return { etat: "echouee", erreur: String(data.error ?? data.status).slice(0, 400) };
   return { etat: "en_cours", enFile: data.status === "IN_QUEUE", etape: data.output?.etape, pct: data.output?.pct };
 }

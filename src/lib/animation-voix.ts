@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { type Temps, compter } from "@/lib/temps";
 import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeScene, demandeTextes, lireClips, lireEchiquier, lireImprimes, partagerPhrases, partsDeLaDemande, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
 import { type Reprise, type Verif, controlerClips, revenir } from "@/lib/controle-clips";
 import { estUnCombat } from "@/lib/combat-types";
@@ -28,6 +29,7 @@ export type Etat = {
   v: number;
   etape: "texte" | "interactions" | "clips" | "controle" | "corrections" | "bouche" | "ecran" | "musique" | "pret";
   debut: number;
+  temps?: Temps;
   occupe?: number;
   reglages: Reglages;
   texteDepuis?: number;
@@ -261,6 +263,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       return false;
     }
     [s.pct, s.detail, s.enFile] = [null, undefined, false];
+    if (r.etat === "terminee") compter(s, r);
     if (r.etat === "terminee") {
       if ("facultatif" in t) (t as Verif).mesures = (r.sortie.mesures ?? {}) as Verif["mesures"];
       const fond = (r.sortie.fiche as { fond?: Clip["fond"] } | undefined)?.fond;
