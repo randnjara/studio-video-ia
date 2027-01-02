@@ -128,6 +128,32 @@ def _boite(toile, b):
     return max(1, x0 - m), max(1, y0 - m), min(l - 2, x1 + m), min(h - 2, y1 + m)
 
 
+def _entier(toile, b):
+    """L'objet posé sur un fond uni, entier même si la boîte le coupe : (boîte, couleur du fond, masque à effacer, masque à poser), sans les lignes de la
+    page qui le touchent ou l'entourent. None : pas de fond uni."""
+    h, l = toile.shape[:2]
+    x0, y0, x1, y1 = b
+    autour = np.concatenate([toile[y0, x0:x1], toile[y1 - 1, x0:x1], toile[y0:y1, x0], toile[y0:y1, x1 - 1]]).astype(np.float32)
+    fond = np.median(autour, 0)
+    if (np.abs(autour - fond).max(1) < 12).mean() < 0.6:
+        return None
+    m = (np.abs(toile.astype(np.float32) - fond).max(2) > 14).astype(np.uint8)
+    n, noms, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    large, haut, pris = x1 - x0, y1 - y0, np.zeros((h, l), np.uint8)
+    for k in np.unique(noms[y0:y1, x0:x1]):
+        gx, gy, gl, gh, aire = stats[k]
+        # Une ligne de la grille ou la page voisine va bien plus loin que l'objet
+        if k and gl < 1.7 * large and gh < 1.7 * haut:
+            pris[noms == k] = 255
+    if (pris[y0:y1, x0:x1] > 0).sum() < 0.5 * m[y0:y1, x0:x1].sum() or not pris.any():
+        return None
+    net, pris = pris, cv2.dilate(pris, np.ones((5, 5), np.uint8))  # effacé un peu large, posé au plus juste
+    ys, xs = np.nonzero(pris)
+    b = max(0, xs.min() - 2), max(0, ys.min() - 2), min(l, xs.max() + 3), min(h, ys.max() + 3)
+    doux = lambda m: cv2.GaussianBlur(m.astype(np.float32) / 255, (0, 0), 0.8)[b[1]:b[3], b[0]:b[2], None]
+    return tuple(int(v) for v in b), fond, doux(pris), np.maximum(doux(net), net[b[1]:b[3], b[0]:b[2], None] / 255)
+
+
 def _couleur(toile):
     """La couleur vive de cette application (bouton, bandeau), sinon un bleu."""
     t = cv2.cvtColor(cv2.resize(toile, (96, 96), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2HSV).reshape(-1, 3)
@@ -163,6 +189,13 @@ class Interface:
         x = {**x, "boite": (max(0, x0), max(0, y0), min(l, x1), min(h, y1))}
         if x["geste"] == "drag":  # l'objet quitte sa place : le fond de la page y est refait
             x0, y0, x1, y1 = b = _boite(self.debut, x["boite"])
+            objet = _entier(self.debut, b)  # la boîte de l'IA coupe parfois un talon ou une ombre : ce morceau restait sur la page
+            if objet is not None:
+                (x0, y0, x1, y1), fond, efface, forme = objet
+                x["boite"], x["sans"] = (x0, y0, x1, y1), self.debut.copy()
+                x["sans"][y0:y1, x0:x1] = (self.debut[y0:y1, x0:x1] * (1 - efface) + fond * efface).round()
+                x["forme"] = forme
+                return x
             autour = np.concatenate([self.debut[y0, x0:x1], self.debut[y1 - 1, x0:x1], self.debut[y0:y1, x0], self.debut[y0:y1, x1 - 1]]).astype(np.float32)
             fond, x["boite"] = np.median(autour, 0), b
             m = np.zeros((h, l), np.uint8)

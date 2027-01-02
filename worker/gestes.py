@@ -122,12 +122,14 @@ def _lisser(p, fps):
     return r
 
 
-def lire(p, taille, fps, attendu=None):
+def lire(p, taille, fps, attendu=None, depuis=None):
     """Les gestes : [{genre, debut, fin (images), trajet}], dans l'ordre. genre : « tape », « glisse », « retour » (le doigt revient en
-    l'air pour recommencer). p : bouts() ; taille : (largeur, hauteur) de la toile ; attendu : sens du geste demandé, s'il est connu."""
+    l'air pour recommencer). p : bouts() ; taille : (largeur, hauteur) de la toile ; attendu : sens du geste demandé, s'il est connu ;
+    depuis : où est l'objet à tirer (pixels de la toile)."""
     u = min(taille)
     q = _lisser(np.asarray(p, np.float64), fps) / u
     l, h = taille[0] / u, taille[1] / u
+    depuis = None if depuis is None else np.float64(depuis) / u
     dans = ~np.isnan(q[:, 0]) & (np.nan_to_num(q[:, 0], nan=-9) > -0.04) & (np.nan_to_num(q[:, 0], nan=9) < l + 0.04) & (np.nan_to_num(q[:, 1], nan=-9) > -0.04) & (np.nan_to_num(q[:, 1], nan=9) < h + 0.04)
     gestes, i, n = [], 0, len(q)
     while i < n:
@@ -138,7 +140,7 @@ def lire(p, taille, fps, attendu=None):
         while j + 1 < n and dans[j + 1]:
             j += 1
         if (j - i) / fps >= 0.12:
-            neufs = _passage(q, i, j, n, fps, attendu)
+            neufs = _passage(q, i, j, n, fps, attendu, depuis)
             # La page défilait déjà : un doigt qui revient par le bord et traverse l'écran dans le même sens la pousse encore
             if attendu is not None and len(neufs) == 1 and neufs[0]["genre"] == "tape" and any(g["genre"] == "glisse" for g in gestes):
                 d = q[neufs[0]["pose"]] - q[i]
@@ -152,7 +154,7 @@ def lire(p, taille, fps, attendu=None):
     return gestes
 
 
-def _passage(q, a, b, n, fps, attendu):
+def _passage(q, a, b, n, fps, attendu, depuis=None):
     """Un passage du doigt dans l'écran, de son entrée (a) à sa sortie (b)."""
     v = np.zeros(n)
     v[a + 1: b + 1] = np.linalg.norm(np.diff(q[a: b + 1], axis=0), axis=1) * fps
@@ -195,7 +197,9 @@ def _passage(q, a, b, n, fps, attendu):
         vers = q[y] - q[x]
         # Un objet tiré vers le bord par où la main repart : c'est le geste demandé, s'il n'a pas encore été fait (uni-m-glisse-11)
         pousse = lambda t: attendu is not None and np.dot(q[t[1]] - q[t[0]], attendu) > 0.8 * np.linalg.norm(q[t[1]] - q[t[0]])
-        voulu = pousse(traits[-1]) and not any(pousse(t) for t in traits[:-1])
+        # Plusieurs allers : celui qui part de l'objet (q-glisse-22 : le premier aller passait à côté)
+        loin = lambda t: np.linalg.norm(q[t[0]] - depuis) if depuis is not None else 0.0
+        voulu = pousse(traits[-1]) and not any(pousse(t) and loin(t) <= loin(traits[-1]) for t in traits[:-1])
         if not voulu and len(traits) > 1 or attendu is None or np.dot(vers, attendu) < 0.5 * np.linalg.norm(vers):
             traits.pop()
             if not traits:
