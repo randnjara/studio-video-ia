@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { bilan, defautsMesures, gravite, lireControleClip } from "../src/lib/controle-types.ts";
+const r = (x: object) => JSON.stringify({ people_first: 1, people_last: 1, people_change_asked: false, main_action_visible: "yes", asked_object: "glass", used_object: "glass", same_object: true, duplicate: "", deformed: "", ...x });
+assert.deepEqual(lireControleClip(r({})), { defauts: [] });
+assert.deepEqual(lireControleClip(r({ duplicate: "none", deformed: "No." })), { defauts: [] });
+assert.deepEqual(lireControleClip(r({ main_action_visible: "partly" }))!.defauts, []);
+assert.deepEqual(lireControleClip(r({ same_object: false, used_object: "pitcher" })), { defauts: ["objet"], note: "glass / pitcher", aide: "The object used is the glass; the pitcher is not touched." });
+assert.deepEqual(lireControleClip(r({ people_last: 2 }))!.defauts, ["personne"]);
+assert.deepEqual(lireControleClip(r({ people_last: 2, people_change_asked: true }))!.defauts, []);
+assert.equal(lireControleClip("rien"), null);
+assert.equal(lireControleClip("{}"), null);
+assert.deepEqual(defautsMesures({ noir: 0.5, fige: 0.9, coupe: 5 }), ["noir", "fige", "coupe"]);
+assert.deepEqual(defautsMesures(undefined), []);
+assert.ok(gravite(bilan({ noir: 1 }, null)) > gravite(bilan({ noir: 0 }, lireControleClip(r({ deformed: "three arms" })))));
+assert.equal(bilan({}, null).illisible, true);
+console.log("contrôle : OK");

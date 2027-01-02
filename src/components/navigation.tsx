@@ -163,7 +163,7 @@ export function Navigation({ equipe }: { equipe: boolean }) {
     <>
       {/* Ordinateur : sections et groupes */}
       <nav className="hidden flex-col gap-1 md:flex">
-        <Link prefetch={false} href="/rapide#creation" className="degrade mx-1 mb-1 flex items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#e58bff] px-4 py-1.5 text-lg font-bold shadow-[0_0_20px_rgb(190_60_255/0.6)]">
+        <Link prefetch={false} href="/nouvelle" className="degrade mx-1 mb-1 flex items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#e58bff] px-4 py-1.5 text-lg font-bold shadow-[0_0_20px_rgb(190_60_255/0.6)]">
           <Plus aria-hidden className="size-5" /> Nouvelle vidéo
         </Link>
         {liste.map((s, i) => (
@@ -184,7 +184,7 @@ export function Navigation({ equipe }: { equipe: boolean }) {
       </nav>
       {/* Téléphone : une seule ligne qui défile */}
       <nav className="flex gap-1 overflow-x-auto md:hidden">
-        <Link prefetch={false} href="/rapide#creation" className={`${LIGNE} degrade`}>
+        <Link prefetch={false} href="/nouvelle" className={`${LIGNE} degrade`}>
           <Plus aria-hidden className="size-5" /> Nouveau
         </Link>
         {liste.flatMap((s) => s.entrees.flatMap((e) => (e.sous ? e.sous.map((x) => ({ ...x, Icone: e.Icone })) : [e]))).map((e) => (

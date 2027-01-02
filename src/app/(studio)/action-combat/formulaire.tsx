@@ -75,6 +75,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const [format, setFormat] = useState("16:9");
   const [fps, setFps] = useState("30");
   const [qualite, setQualite] = useState("rapide");
+  const [verifier, setVerifier] = useState("oui");
   const [seed, setSeed] = useState("");
   const [negatif, setNegatif] = useState("");
   const [bruitage, setBruitage] = useState(true);
@@ -83,7 +84,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const brouillon = useBrouillon("action-combat", {
-    mode: [mode, setMode], demande: [demande, setDemande], categorie: [categorie, setCategorie], effets: [effets, setEffets], camera: [camera, setCamera], intensite: [intensite, setIntensite], photo: [photo, setPhoto], personnages: [personnages, setPersonnages], video: [video, setVideo], geste: [geste, setGeste], personne: [personne, setPersonne], sequences: [sequences, setSequences], duree: [duree, setDuree], vitesse: [vitesse, setVitesse], moteur: [moteurVoulu, setMoteur], resolution: [resolution, setResolution], format: [format, setFormat], fps: [fps, setFps], qualite: [qualite, setQualite], seed: [seed, setSeed], negatif: [negatif, setNegatif], bruitage: [bruitage, setBruitage], son: [son, setSon],
+    verifier: [verifier, setVerifier], mode: [mode, setMode], demande: [demande, setDemande], categorie: [categorie, setCategorie], effets: [effets, setEffets], camera: [camera, setCamera], intensite: [intensite, setIntensite], photo: [photo, setPhoto], personnages: [personnages, setPersonnages], video: [video, setVideo], geste: [geste, setGeste], personne: [personne, setPersonne], sequences: [sequences, setSequences], duree: [duree, setDuree], vitesse: [vitesse, setVitesse], moteur: [moteurVoulu, setMoteur], resolution: [resolution, setResolution], format: [format, setFormat], fps: [fps, setFps], qualite: [qualite, setQualite], seed: [seed, setSeed], negatif: [negatif, setNegatif], bruitage: [bruitage, setBruitage], son: [son, setSon],
   });
   // Où s'écrit un mouvement choisi dans la bibliothèque : la demande, ou la dernière séquence touchée
   const cible = useRef<string | null>(null);
@@ -104,7 +105,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const persos = suite || (!avecPhoto && mode !== "transformer") || (avecPhoto && photo) ? [] : personnages.filter((id) => bibliotheque.personnages.some((p) => p.id === id));
   const gesteChoisi = mode === "gestes" && !video && bibliotheque.gestes.some((v) => v.chemin === geste) ? geste : "";
   const reglages = {
-    demande, categorie, effets, camera, intensite, negatif, personne, moteur, qualite, duree, resolution, format, fps, vitesse, seed: technique ? seed : "", bruitage, transformer: mode === "transformer",
+    demande, categorie, effets, camera, intensite, negatif, personne, moteur, qualite, controle: verifier === "oui", duree, resolution, format, fps, vitesse, seed: technique ? seed : "", bruitage, transformer: mode === "transformer",
     sequences: sequences.map((s) => ({ demande: s.demande, duree: s.duree, moteur: technique ? s.moteur : "auto", vitesse: s.vitesse, camera: s.camera })),
   };
   // Mêmes règles que le serveur, avec des chemins provisoires : ce qui ne va pas est dit avant l'envoi
@@ -320,6 +321,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
         {avance ? (
           <div className="mt-3 grid grid-cols-2 gap-3">
             <Choix titre="Calcul" valeur={qualite} changer={setQualite} options={[["rapide", "Rapide"], ["haute", "Mouvement fort (bien plus long)"]]} />
+            <Choix titre="Vérifier la vidéo" valeur={verifier} changer={setVerifier} options={[["oui", "Oui, refaire ce qui est raté"], ["non", "Non (un peu plus rapide)"]]} />
             <div className={`flex items-end gap-1 ${technique ? "" : "hidden"}`}>
               <div className="min-w-0 flex-1">
                 <Nombre titre="Seed" vide="au hasard" valeur={seed} changer={(v) => setSeed(v.replace(".", ""))} />

@@ -17,6 +17,8 @@ const ETAPES: Record<string, string> = {
   "animation-texte": "Lecture de l'image et des mouvements",
   "animation-charge": "Préparation du calcul",
   "animation-clip": "Création des mouvements",
+  "animation-controle": "Vérification de la vidéo",
+  "animation-refait": "Une partie ratée est refaite",
   "animation-zone": "Correction de la zone peinte",
   "animation-bouche": "La bouche suit la voix",
   "animation-ecran": "Le jeu est posé sur l'écran",
@@ -40,6 +42,7 @@ export type ResultatAnimation = {
   jeu: { avant: string | null } | null;
   // Séquences où l'arrière-plan fixe n'a pas pu être posé, et pourquoi
   fondLibre: string[];
+  controle: string[]; // ce que le contrôle a refait, ou n'a pas pu corriger
   ecranLibre: string[];
   jeuLibre: string | null;
   erreur: string | null;
@@ -206,6 +209,7 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
               )}
               {r.jeuLibre ? <p className="text-xs text-alerte">{r.jeuLibre} Le bouton « Jeu » permet de choisir les coups.</p> : null}
               {r.ecranLibre.length ? <p className="text-xs text-alerte">L&apos;écran n&apos;a pas pu répondre, il reste comme il a été créé. {r.ecranLibre.join(" ; ")}.</p> : null}
+              {r.controle.map((t) => <p key={t} className="text-xs text-sourdine">{t}</p>)}
               {r.fondLibre.length ? <p className="text-xs text-alerte">Arrière-plan fixe non posé, il reste comme il a été créé. {r.fondLibre.join(" ; ")}.</p> : null}
             </article>
           );

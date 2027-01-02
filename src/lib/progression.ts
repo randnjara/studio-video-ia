@@ -14,7 +14,7 @@ export function partDuTravail(t: { detail?: string | null; pct?: number | null; 
 }
 
 // Poids en secondes de calcul, mesurés sur la carte du PC le 02/01/2027 (clips de 5 s : 270 à 380 s ; texte : 8 à 34 s ; bouche : 40 s)
-export const POIDS = { texte: 15, secondeDeClip: 55, image: 30, bouche: 40, montage: 20 };
+export const POIDS = { texte: 15, secondeDeClip: 55, image: 30, bouche: 40, montage: 20, controle: 25 };
 
 // Chaque partie : son poids, et la part faite (0 à 1)
 export function pourcentage(parties: { poids: number; fait: number }[]): number {

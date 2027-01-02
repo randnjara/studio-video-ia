@@ -3,6 +3,7 @@ import {
   CAMERAS, INTENSITES, type MoteurCombat, type Plan, type ReglagesCombat, categorieReelle, consigneCombat, demandeCombat, estUnCombat, lireTextesCombat, lireVitesse, negatifDe, personneNommee,
   planifierCombat, promptCombat, promptImageCombat, effetsOublies, rythmeCombat, sansCombat, sansRalentiRefuse, textesSansIA, vitesseLtxCombat,
 } from "@/lib/combat-types";
+import { type Reprise, type Verif, controlerClips, revenir } from "@/lib/controle-clips";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { type Interaction, aPreparer, entreeEcran, preparer, surTelephone } from "@/lib/interactions";
 import { motsMalgaches } from "@/lib/objets-photo";
@@ -16,10 +17,10 @@ import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 // son importé). Tout est suivi dans takes.controle.combat : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number; calcul?: string }; // calcul : dernier travail réussi, gardé pour le diagnostic
-export type ClipCombat = Travail & Plan & { texte?: string; demande?: string; seed?: number; fin?: string; video?: string; image?: string; garde?: boolean; secours?: string; inter?: Interaction };
+export type ClipCombat = Travail & Plan & { verif?: Verif; aide?: string; texte?: string; demande?: string; seed?: number; fin?: string; video?: string; image?: string; garde?: boolean; secours?: string; inter?: Interaction };
 export type EtatCombat = {
   v: number;
-  etape: "texte" | "image" | "clips" | "montage" | "pret";
+  etape: "texte" | "image" | "clips" | "controle" | "montage" | "pret";
   debut: number;
   occupe?: number;
   reglages: ReglagesCombat;
@@ -30,6 +31,7 @@ export type EtatCombat = {
   depart: Travail & { texte?: string; chemin?: string };
   gens?: string; // qui est vu et ses vêtements, rappelés à chaque séquence
   clips: ClipCombat[];
+  reprise?: Reprise<ClipCombat>; // clips refaits par le contrôle (controle-clips.ts), et les prises d'avant
   montage: Travail;
   pct?: number | null;
   detail?: string;
@@ -181,6 +183,7 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
     [s.pct, s.detail, s.enFile] = [null, undefined, false];
     if (r.etat === "terminee") {
       t.calcul = t.job;
+      if ("facultatif" in t) (t as Verif).mesures = (r.sortie.mesures ?? {}) as Verif["mesures"];
       return (t.ok = true);
     }
     t.job = undefined;
@@ -247,9 +250,9 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         const fini = await faire(c, SERVEUR[c.moteur], async () => {
           const commun = {
             // LTX suit mieux un texte court ; l'image de départ lui donne déjà le style
-            prompt: c.moteur === "ltx" ? promptLtx(`${INTENSITES[intensite].gestes} ${sansRalentiRefuse(c.texte!)} ${effetsOublies(g, c.texte!)} ${CAMERAS[c.camera].texte}`)
+            prompt: c.moteur === "ltx" ? promptLtx(`${INTENSITES[intensite].gestes} ${sansRalentiRefuse(c.texte!)} ${effetsOublies(g, c.texte!)} ${c.aide ?? ""} ${CAMERAS[c.camera].texte}`)
               // Sans image, le texte de départ dit le lieu, la lumière et les tenues (essai du 25/12/2026 : le temple manquait)
-              : promptCombat(g, c, c.moteur === "t2v" && k === 0 && s.depart.texte && !c.demande ? `${s.depart.texte} ${c.texte}` : c.texte!, s.gens), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
+              : promptCombat(g, c, c.moteur === "t2v" && k === 0 && s.depart.texte && !c.demande ? `${s.depart.texte} ${c.texte}` : c.aide ? `${c.texte} ${c.aide}` : c.texte!, s.gens), negative_prompt: negatifDe(g), duration: c.duree, seed: c.seed ?? g.seed + k,
             video_path: c.video, upload_url: await depot(c.video!), last_frame_path: c.image, last_frame_upload_url: await depot(c.image!), sans_finition: true, ...(rythme !== 1 ? { rythme } : {}),
             // La séquence suivante part de la dernière image : elle est choisie là où les visages se voient
             ...(s.clips[k + 1] && !s.clips[k + 1].coupe && !c.fin && (c.moteur === "i2v" || c.moteur === "t2v") ? { raccord: true } : {}),
@@ -278,7 +281,13 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
         }
         if (!fini) break;
       }
-      if (s.clips.every((c) => c.ok)) s.etape = "montage";
+      if (s.clips.every((c) => c.ok)) s.etape = g.controle === false ? "montage" : "controle";
+    }
+
+    if (s.etape === "controle") {
+      const mesurer = async (t: Verif, entree: () => Promise<Record<string, unknown>>) => (await faire(t, SERVEURS_LOCAUX.video, entree)) !== false;
+      const r = await controlerClips(s, base, g.seed, { mesurer, questionner, lien, depot }, (c) => c.moteur === "i2v" || c.moteur === "vace");
+      if (r !== "attendre") s.etape = r === "refaire" ? "clips" : "montage";
     }
 
     if (s.etape === "montage") {
@@ -293,6 +302,11 @@ export async function avancerCombat(supabase: SupabaseClient, projectId: string,
     }
     return (await ecrire(s)) && s.etape === "pret" ? "pret" : "attendre";
   } catch (x) {
+    if (!pcInjoignable(x instanceof Error ? x.message : String(x)) && (s.etape === "clips" || s.etape === "controle") && revenir(s)) {
+      s.etape = "montage";
+      await ecrire(s);
+      return "attendre";
+    }
     await ecrire(s);
     // PC injoignable un instant : on garde ce qui est fait, le passage suivant continue
     if (pcInjoignable(x instanceof Error ? x.message : String(x))) return "attendre";
@@ -314,9 +328,10 @@ export function avancementCombat(controle: unknown): { pct: number | null; etape
       { poids: POIDS.texte, fait: e.etape === "texte" ? 0 : 1 },
       ...(image ? [{ poids: POIDS.image, fait: e.depart.ok ? 1 : e.etape === "image" ? ici : 0 }] : []),
       ...(clips.length ? clips.map((c, k) => ({ poids: POIDS.secondeDeClip * c.duree, fait: c.ok ? 1 : k === suivi ? ici : 0 })) : [{ poids: POIDS.secondeDeClip * g.duree, fait: 0 }]),
+      ...(clips.length && g.controle !== false ? [{ poids: POIDS.controle, fait: e.etape === "montage" ? 1 : e.etape === "controle" ? ici : 0 }] : []),
       { poids: POIDS.montage, fait: e.etape === "montage" ? ici : 0 },
     ]),
-    etape: e.etape !== "texte" && e.detail === "demarrage" ? "combat-charge" : `combat-${e.etape}`,
+    etape: e.etape !== "texte" && e.detail === "demarrage" ? "combat-charge" : e.etape === "clips" && e.reprise ? "combat-refait" : `combat-${e.etape}`,
     enFile: Boolean(e.enFile),
   };
 }
@@ -325,6 +340,6 @@ export function avancementCombat(controle: unknown): { pct: number | null; etape
 export async function arreterCombat(controle: unknown) {
   const e = etatCombat(controle);
   if (!e || e.etape === "pret") return;
-  const enCours = [[e.depart, SERVEURS_LOCAUX.photo] as const, ...e.clips.map((c) => [c, SERVEUR[c.moteur]] as const), [e.montage, SERVEURS_LOCAUX.action] as const];
+  const enCours = [[e.depart, SERVEURS_LOCAUX.photo] as const, ...e.clips.map((c) => [c, SERVEUR[c.moteur]] as const), ...e.clips.flatMap((c) => (c.verif ? [[c.verif, SERVEURS_LOCAUX.video] as const] : [])), [e.montage, SERVEURS_LOCAUX.action] as const];
   await Promise.all(enCours.flatMap(([t, serveur]) => (t.job && !t.ok ? [annulerJob("photo", t.job, serveur)] : [])));
 }

@@ -17,6 +17,8 @@ const ETAPES: Record<string, string> = {
   "combat-charge": "Préparation du calcul",
   "combat-image": "Création de l'image de départ",
   "combat-clips": "Création des séquences",
+  "combat-controle": "Vérification de la vidéo",
+  "combat-refait": "Une partie ratée est refaite",
   "combat-montage": "Montage et sons",
 };
 
@@ -36,6 +38,7 @@ export type ResultatCombat = {
   gestes: boolean;
   duree: number;
   sequences: SequenceFaite[];
+  controle: string[]; // ce que le contrôle a refait, ou n'a pas pu corriger
   erreur: string | null;
 };
 
@@ -90,6 +93,7 @@ export function ResultatsCombat({ resultats, continuer }: { resultats: ResultatC
           return (
             <div key={r.id} className={`carte flex min-w-0 flex-col gap-2 p-3 ${deplie || diagnostic === r.id ? "lg:col-span-2" : ""}`}>
               {r.url ? <video src={r.url} controls playsInline className="max-h-[60vh] w-full rounded-xl bg-black" /> : null}
+              {r.controle.map((t) => <p key={t} className="text-xs text-sourdine">{t}</p>)}
               {r.etat === "prete" && r.url ? null : (
                 <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
                   {tourne ? (

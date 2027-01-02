@@ -1,5 +1,6 @@
 import { etatCombat } from "@/lib/combat-studio";
 import { MOTEURS_COMBAT, PREFIXE_COMBAT, dureeFinale } from "@/lib/combat-types";
+import { phrasesControle } from "@/lib/controle-clips";
 import { modeLocal } from "@/lib/gpu-local";
 import { requireProfile } from "@/lib/session";
 import type { Bibliotheque } from "./actions";
@@ -51,6 +52,7 @@ export async function ContenuCombat({ bibliotheque, responsable }: { bibliothequ
       bruitage: e?.reglages.bruitage ?? true,
       gestes: Boolean(e?.reglages.reference),
       duree: e ? dureeFinale(e.clips) : 0,
+      controle: e ? phrasesControle(e) : [],
       sequences: (e?.clips ?? []).map((c) => ({
         url: (c.ok && c.video && lien.get(c.video)) || null, texte: c.texte ?? "", duree: c.duree, vitesse: c.vitesse, moteur: MOTEURS_COMBAT[c.moteur].nom,
         secours: c.secours ?? null, coupe: Boolean(c.coupe), seed: c.seed ?? null,

@@ -69,6 +69,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const technique = useTechnique();
   const [avance, setAvance] = useState(false);
   const [mouvement, setMouvement] = useState("rapide");
+  const [verifier, setVerifier] = useState("oui");
   const [fond, setFond] = useState("libre");
   const [captureMode, setCaptureMode] = useState("auto");
   const [seed, setSeed] = useState("");
@@ -81,7 +82,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const brouillon = useBrouillon("animation-voix", {
     mode: [mode, setMode], photo: [photo, setPhoto], fin: [fin, setFin], gestes: [gestes, setGestes], capture: [capture, setCapture], captureMode: [captureMode, setCaptureMode], source: [source, setSource], voix: [voix, setVoix], musique: [musique, setMusique], volumeMusique: [volumeMusique, setVolumeMusique], dureeVoix: [dureeVoix, setDureeVoix], voixEntiere: [voixEntiere, setVoixEntiere], morceau: [morceau, setMorceau], morceauxFaits: [morceauxFaits, setMorceauxFaits], prompt: [prompt, setPrompt],
     clesPosees: [clesPosees, setCles], scenesVoulues: [scenesVoulues, setScenes], actions: [actions, mouvements.changer],
-    dDepart: [dDepart, setDDepart], dFinale: [dFinale, setDFinale], negatif: [negatif, setNegatif], moteur: [moteur, setMoteur], commeVoix: [commeVoix, setCommeVoix], duree: [duree, setDuree], resolution: [resolution, setResolution], format: [format, setFormat], cadrage: [cadrage, setCadrage], formatSource: [formatSource, setFormatSource], fps: [fps, setFps], mouvement: [mouvement, setMouvement], fond: [fond, setFond], seed: [seed, setSeed], etapes: [etapes, setEtapes], guidage: [guidage, setGuidage], etapesBouche: [etapesBouche, setEtapesBouche], guidageBouche: [guidageBouche, setGuidageBouche],
+    dDepart: [dDepart, setDDepart], dFinale: [dFinale, setDFinale], negatif: [negatif, setNegatif], moteur: [moteur, setMoteur], commeVoix: [commeVoix, setCommeVoix], duree: [duree, setDuree], resolution: [resolution, setResolution], format: [format, setFormat], cadrage: [cadrage, setCadrage], formatSource: [formatSource, setFormatSource], fps: [fps, setFps], mouvement: [mouvement, setMouvement], verifier: [verifier, setVerifier], fond: [fond, setFond], seed: [seed, setSeed], etapes: [etapes, setEtapes], guidage: [guidage, setGuidage], etapesBouche: [etapesBouche, setEtapesBouche], guidageBouche: [guidageBouche, setGuidageBouche],
   });
 
   // L'aperçu montre la photo comme elle sera filmée
@@ -202,7 +203,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
       const r = await avecReprise(() =>
         lancerAnimation(projet.id, {
           ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, musique: cheminMusique, volumeMusique, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
-          mouvement, fond, ...(technique ? { seed, etapes, guidage, etapesBouche, guidageBouche } : {}),
+          mouvement, fond, controle: verifier === "oui", ...(technique ? { seed, etapes, guidage, etapesBouche, guidageBouche } : {}),
         }),
       );
       if ("erreur" in r) throw new Error(r.erreur);
@@ -383,6 +384,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
               {animer ? (
                 <>
                   <Choix titre="Mouvement" valeur={mouvement} changer={setMouvement} options={[["rapide", "Normal (rapide)"], ["fort", "Fort (plus long)"]]} />
+                  <Choix titre="Vérifier la vidéo" valeur={verifier} changer={setVerifier} options={[["oui", "Oui, refaire ce qui est raté"], ["non", "Non (un peu plus rapide)"]]} />
                   {technique ? <Nombre titre="Steps" vide={mouvement === "fort" ? "20" : "4"} valeur={etapes} changer={setEtapes} /> : null}
                   {technique ? <Nombre titre="Guidance Scale" vide={mouvement === "fort" ? "3.5" : "1"} valeur={guidage} changer={setGuidage} /> : null}
                 </>
