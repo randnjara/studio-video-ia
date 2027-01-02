@@ -66,6 +66,15 @@ assert t[-1] < 2.99  # la fenêtre ne s'ouvre pas toute seule
 g = [G._geste("tape", 20, 26, np.zeros((81, 2)))]
 t, faits = G.horloge(g, ev[1:], 81, FPS)
 assert (t[:20] == 0).all() and t[22] >= 3.0 and faits[0]["effet"] == "change"
+# Une page qui arrive en glissant de côté s'ouvre entière, même si le doigt tremble en tapant
+autre = np.full((400, 200), 250, np.uint8)
+cv2.circle(autre, (100, 150), 70, 30, -1)
+film = [ecran(0)] * 30 + [np.hstack([ecran(0)[:, : 200 - 25 * k], autre[:, : 25 * k]]) for k in range(1, 8)] + [autre] * 40
+ev2, seul = G.evenements(film)
+assert not seul and len(ev2) == 1 and abs(ev2[0]["t1"] - 38 / 30) < 0.1, ev2
+g = [{**G._geste("glisse", 20, 40, np.column_stack([np.zeros(81), np.linspace(0, 2, 81)]))}]
+t, faits = G.horloge(g, ev2, 81, FPS, traine=False)
+assert (t[:20] == 0).all() and t[-1] >= ev2[0]["t1"] - 1e-6 and faits[0]["effet"] == "change", (t, faits)
 # Un doigt qui descend ne fait pas monter la page
 g = [{**G._geste("glisse", 20, 40, np.column_stack([np.zeros(81), np.linspace(0, 2, 81)]))}]
 assert (G.horloge(g, ev, 81, FPS)[0] == 0).all()

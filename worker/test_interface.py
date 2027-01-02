@@ -28,6 +28,8 @@ image, vrai = telephone()
 # Coins donnés à une dizaine de pixels près : ramenés sur les bords
 lus = interface.caler(image, vrai + np.float64([[9, -8], [-10, 7], [8, 9], [-7, -9]]))
 assert np.linalg.norm(lus - vrai, axis=1).max() < 4, lus
+lus = interface.caler(image, vrai + np.float64([[0, 0], [-38, 0], [-38, 0], [0, 0]]))  # tout un côté trop court : le cadre est retrouvé
+assert np.linalg.norm(lus - vrai, axis=1).max() < 5, lus - vrai
 # Sans aucun bord net : rien ne bouge
 plat = np.full((720, 1280, 3), 120, np.uint8)
 assert np.abs(interface.caler(plat, vrai) - vrai).max() < 1e-6

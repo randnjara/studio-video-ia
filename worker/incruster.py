@@ -59,7 +59,7 @@ def voile(image, q, couleur):
     a = np.clip(f / max(20.0, float(_force(vraie[None, None], k)[0, 0]) * 0.96), 0, 1)
     a[a < 0.04] = 0
     # Un peu plus large que l'écran suivi, sans sauter le cadre
-    large = _polygone(q, image.shape[:2], 0.035 * l) > 0
+    large = _polygone(q, image.shape[:2], 0.06 * l) > 0
     _, parts = cv2.connectedComponents(((a > 0.3) & large).astype(np.uint8))
     bons = np.unique(parts[dedans])
     pris = np.isin(parts, bons[bons > 0])
@@ -129,7 +129,7 @@ def poser(image, toile, q, couleur, rect, vu=None):
     if vu is None:
         return None
     a, vraie = vu
-    marge = 0.05 * _cote(q) + 4
+    marge = 0.07 * _cote(q) + 4
     x0, y0 = np.maximum(np.floor(q.min(0) - marge).astype(int), 0)
     x1, y1 = np.minimum(np.ceil(q.max(0) + marge).astype(int), (image.shape[1], image.shape[0]))
     T = np.float64([[1, 0, -x0], [0, 1, -y0], [0, 0, 1]]) @ cv2.getPerspectiveTransform(rect, q.astype(np.float32))
