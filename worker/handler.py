@@ -631,7 +631,7 @@ def generer_video(pipe, entree):
     if entree.get("interface"):
         import incruster
 
-        entree = {**entree, "prompt": f"{entree['prompt']} {incruster.consigne(entree['interface'].get('touches'), cle is not None, entree['interface']['coins'])}".strip()}
+        entree = {**entree, "prompt": f"{entree['prompt']} {incruster.consigne(entree['interface'].get('touches'), cle is not None, entree['interface']['coins'], viser=bool(entree['interface'].get('uni')))}".strip()}
 
     etapes, g1, g2 = reglages(pipe, entree=entree)
     n = nombre_images(float(entree.get("duration") or 5) * rythme_de(entree))
@@ -673,7 +673,8 @@ def ecran_uni(entree, photo):
     voulu, objets = entree["interface"], entree.get("objets")
     glisse = bool(voulu.get("touches")) and all(t.get("geste") in ("scroll", "swipe") for t in voulu["touches"])
     # Un fond figé ou une image finale remettraient l'ancienne page par-dessus
-    if not (voulu.get("capture_url") or glisse) or not voulu.get("neutre") or entree.get("fond_url") or entree.get("image_fin_url"):
+    # « uni » : essai en cours, l'écran uni aussi quand le doigt tape ou déplace un élément de la photo
+    if not (voulu.get("capture_url") or glisse or voulu.get("uni")) or not voulu.get("neutre") or entree.get("fond_url") or entree.get("image_fin_url"):
         return photo, None, objets
     try:
         import devant

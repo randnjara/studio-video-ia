@@ -6,6 +6,7 @@ assert.doesNotMatch(motsMalgaches("ilay manga maivana"), /\(blue\)/);
 assert.doesNotMatch(motsMalgaches("ilay mena antitra"), /\(red\)/);
 assert.match(motsMalgaches("ilay mavokely"), /\(pink\)$/);
 assert.equal(motsMalgaches("Take the blue box"), "Take the blue box");
+assert.match(motsMalgaches("Mampiakatra ny pejin'ny kiraro izy"), /^Mampiakatra ny pejin'ny \(scroll the page[^()]*UPWARD[^()]*\) kiraro izy$/);
 const v = lireObjets('<think>x</think>{"objets":[{"couleur":"Red","texte":"JUNCAI","forme":"box"},{"couleur":"Blue","texte":"","forme":"box"}],"cibles":[{"demande":"blue","rang":2},{"demande":"?","rang":0},{"demande":"9","rang":9}]}')!;
 assert.deepEqual(v.cibles.map((c) => c.rang), [2]);
 assert.equal(nommer(v.objets[0], 2), "the red box marked “JUNCAI” (first from the left)");
