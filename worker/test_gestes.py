@@ -31,6 +31,12 @@ haut = np.array([0, -1.0])
 g = G.lire(trajet((0, 0.5, 2.6), (0.8, 0.5, 1.5), (1.0, 0.5, 1.5), (1.8, 0.5, 0.7), (2.0, 0.5, 0.7), (2.6, 0.5, 1.5), (2.8, 0.5, 1.5), (3.6, 0.5, 0.7), (5.0, 0.5, 0.7)), T, FPS, haut)
 assert noms(g) == ["glisse", "retour", "glisse"], noms(g)
 # Aucun doigt ; doigt qui reste à côté de l'écran
+# La page défile une fois, la main ressort par le bas, revient et traverse l'écran vers le haut : un deuxième défilement, pas une tape
+g = G.lire(trajet((0, 0.5, 2.6), (0.8, 0.5, 1.5), (1.0, 0.5, 1.5), (1.6, 0.5, 0.8), (1.7, 0.5, 0.8), (2.4, 0.5, 2.6), (2.8, 0.5, 2.6), (3.7, 0.5, 0.3), (4.1, 0.5, 0.3), (4.4, 1.9, 0.3)), T, FPS, haut)
+assert [x["genre"] for x in g] == ["glisse", "glisse"], g
+# Seule, la même arrivée n'est que la main qui se pose
+g = G.lire(trajet((0, 0.5, 2.6), (0.4, 0.5, 2.6), (1.3, 0.5, 0.3), (1.8, 0.5, 0.3), (2.1, 1.9, 0.3)), T, FPS, haut)
+assert [x["genre"] for x in g] == ["tape"], g
 assert G.lire(np.full((81, 2), np.nan), T, FPS) == [] and G.lire(trajet((0, -0.5, 1), (5, -0.4, 1)), T, FPS) == []
 
 # Un enregistrement : 1 s fixe, la page défile de 1 largeur vers le haut, 1 s fixe, une fenêtre s'ouvre, fixe

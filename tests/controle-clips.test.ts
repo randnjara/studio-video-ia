@@ -51,6 +51,10 @@ assert.equal(await controlerClips(s, "b", 1, outils(s, {}, false)), "fini");
 // Un écran géré par le studio : le petit geste n'est pas jugé
 s = { clips: [clip(0, { inter: { usage: {} } })] };
 assert.equal(await controlerClips(s, "b", 1, outils(s, { "v0.mp4": action })), "fini");
+// Aucun doigt sur un écran qui devait être touché : refait, et le texte donné au moteur le demande
+s = { clips: [clip(0, { inter: { usage: { neutre: "She holds the phone." } } })] };
+assert.equal(await controlerClips(s, "b", 1, outils(s, {}), undefined, () => true), "refaire");
+assert.match((s.clips[0].inter!.usage as { neutre: string }).neutre, /^She holds the phone\. .*index finger touches/);
 // Ce qui était déjà fait avant une retouche n'est pas recontrôlé
 s = { clips: [clip(0, { garde: true })] };
 assert.equal(await controlerClips(s, "b", 1, outils(s, { "v0.mp4": action })), "fini");
