@@ -51,7 +51,7 @@ const MALGACHE: [RegExp, string][] = [
   [/\b(tondroy|atondroy|atoroy|manondro)\b/gi, "point at, not take"],
   [/\b(apetraho|mametraka|avereno|mamerina)\b/gi, "put back"],
   [/\b(avy eo|dia avy eo)\b/gi, "then"],
-  [/\b((?:m?ampiakatra|ampiakaro|mampidina|ampidino|mampihetsika|ahetseho)(?: [\p{L}]+){0,2} (?:ny|ilay) pejy(?:n[\p{L}']*)?)/giu, "scroll the page with a finger"],
+  [/\b((?:m?ampiakatra|ampiakaro|mampidina|ampidino|mampihetsika|ahetseho)(?: [\p{L}]+){0,2} (?:ny|ilay) pejy(?:n[\p{L}']*)?)/giu, "scroll the page to read further: the finger slides UPWARD on the glass"],
   [/\b(pejy(?:n['’]?[\p{L}]*)?)(?! \()(?![\p{L}])/giu, "page shown on the screen, not a price"],
 ];
 export const motsMalgaches = (texte: string) => MALGACHE.reduce((t, [m, en]) => t.replace(m, (x) => `${x} (${en})`), texte);

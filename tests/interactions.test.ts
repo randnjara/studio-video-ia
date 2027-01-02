@@ -1,6 +1,6 @@
 // Interactions : quand l'analyse se déclenche, et ce qui est accepté des réponses de l'IA texte
 import assert from "node:assert/strict";
-import { demandeVerif, laisseUneTrace, lireApres, lireUsage, lireVerif, promptApres, utiliseUnEcran, verifsDe } from "../src/lib/interactions-types.ts";
+import { demandeVerif, laisseUneTrace, lireApres, lireUsage, lireVerif, promptApres, redresserDefilement, utiliseUnEcran, verifsDe } from "../src/lib/interactions-types.ts";
 
 // Sans conséquence : rien de plus n'est calculé
 for (const t of [
@@ -46,6 +46,15 @@ const page = lireUsage(ecran({ plain: "She holds the phone still.", touches: [{ 
 assert.ok(page && page !== "aucun");
 assert.deepEqual(page.touches.map((t) => [t.geste, t.sens]), [["scroll", "up"], [undefined, undefined]]);
 assert.equal(page.neutre, "She holds the phone still.");
+// Lire la suite : le doigt monte, même quand l'IA a écrit « descend » ; il descend si la personne le demande
+const bas = { ...page, neutre: "She looks down at it. Her fingertip moves downward across the glass, from the top to the bottom, then slides her finger down.", touches: [{ ...page.touches[0], geste: "scroll" as const, sens: "down" as const }] };
+const droit = redresserDefilement(bas, "Mampiakatra ny pejy amin'ny rantsantanany ilay vehivavy");
+assert.equal(droit.touches[0].sens, "up");
+assert.equal(droit.neutre, "She looks down at it. Her fingertip moves upward across the glass, from the bottom to the top, then slides her finger up.");
+assert.equal(redresserDefilement(bas, "Elle fait défiler la page vers le bas").touches[0].sens, "up");
+for (const d of ["Elle remonte la page", "Scroll back up to the start", "Son doigt glisse vers le bas", "Ampidino ny rantsantanana ho midina"]) assert.equal(redresserDefilement(bas, d), bas, d);
+const cote = { ...bas, touches: [{ ...bas.touches[0], sens: "left" as const }] };
+assert.equal(redresserDefilement(cote, "Page suivante"), cote);
 assert.equal(utiliseUnEcran("He drags the icon across the tablet screen."), true);
 assert.equal(lireUsage('{"device": "none", "corners": [], "touches": []}'), "aucun");
 assert.equal(lireUsage(ecran({ corners: [[618, 290], [362, 290], [618, 547], [362, 547]] })), "aucun");
