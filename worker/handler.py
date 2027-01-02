@@ -684,7 +684,8 @@ def ecran_uni(entree, photo):
 
         a, source = np.asarray(photo.convert("RGB")), telecharger_image(entree["image_url"]).size
         h, l = a.shape[:2]
-        q = interface.caler(a, np.float64(interface.cadrer(voulu, source, (l, h))["coins"]) * (l, h))
+        q = np.float64(interface.cadrer(voulu, source, (l, h))["coins"]) * (l, h)
+        q = q if voulu.get("surs") else interface.caler(a, q)
         gens = ecran.personnes_devant(a, q)
         cache = devant.silhouette(a, gens) if gens else np.zeros((h, l), np.float32)
         teinte = ecran._teinte(a, cache, q) if ecran.tenu_en_main(gens, cache, q) else None
@@ -795,8 +796,8 @@ def deposer_video(entree, images, secondes, fiche=None, cle=None, photo_ecran=No
                     reponse.raise_for_status()
                     with open(capture, "wb") as f:
                         f.write(reponse.content)
-                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, cle=cle, photo=None if photo_ecran is None else np.asarray(photo_ecran.convert("RGB").resize(video[0].size, Image.LANCZOS)), mode=voulu.get("mode") or "auto", traine=not voulu.get("touches") or any(t.get("geste") for t in voulu["touches"]))
-                chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", []), "gestes": vu.get("gestes", []), **({"fin": vu["fin"]} if "fin" in vu else {})}
+                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, surs=bool(voulu.get("surs")), cle=cle, photo=None if photo_ecran is None else np.asarray(photo_ecran.convert("RGB").resize(video[0].size, Image.LANCZOS)), mode=voulu.get("mode") or "auto", traine=not voulu.get("touches") or any(t.get("geste") for t in voulu["touches"]))
+                chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", []), "gestes": vu.get("gestes", []), **{k: vu[k] for k in ("fin", "coins_fin") if k in vu}}
                 derniere = Image.fromarray(ecran.derniere_image(chemin))  # le clip suivant repart de l'écran tel qu'il est resté
             except Exception as x:  # le clip reste comme Wan l'a fait
                 if cle:  # il montre une couleur unie : il ne peut pas rester ainsi

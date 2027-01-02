@@ -825,7 +825,7 @@ def _a_l_instant(flux, instants_, cadence):
         yield image
 
 
-def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None, interface=None, caler=False, cle=None, photo=None, mode="auto", traine=True):
+def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, coups=(), case=0.0, avancer=lambda pct: None, partie=None, interface=None, caler=False, cle=None, photo=None, mode="auto", traine=True, surs=False):
     """coins : [[x, y]] x 4 (haut gauche, haut droite, bas droite, bas gauche) de 0 à 1 dans la première image. jeu : la vidéo du vrai
     jeu ; sinon coups : [(de, vers, t)] de 0 à 1 et case : côté d'une case, en part de la largeur. partie : échiquier lu par echecs.py
     (coins est le bord des 64 cases) ou dominos lus par dominos.py ; ses coups sont choisis ici, au moment où le doigt touche l'écran.
@@ -841,7 +841,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     import devant
     import interface as ecran_vivant
 
-    if caler:
+    if caler and not surs:  # surs : coins laissés par le clip d'avant ; les relire faisait sauter la page au raccord
         q0 = ecran_vivant.caler(premiere, q0)
 
     gens0 = personnes_devant(premiere, q0)
@@ -1031,6 +1031,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
     r = {"images": total, "taille": f"{l}x{h}", "fps": round(fps, 3), "vu": round(float(vus.mean()), 2)}
     if caler:
         r["gestes"] = gestes_lus
+        r["coins_fin"] = (np.asarray(places[-1], np.float64) / (l, h)).round(5).tolist()
     if jeu and caler:
         r["fin"] = round(depart + (float(quand_[-1]) if quand_ is not None else total / fps), 3)
     if touche:

@@ -20,7 +20,7 @@ import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; etat?: string[]; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number } };
+export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; etat?: string[]; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number; coins_fin?: [number, number][] } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
@@ -292,6 +292,11 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
   // D'où part un clip : l'état laissé par le précédent, tel qu'il est déjà connu
   const departDe = (k: number): string => s.clips[k].depart ?? (k ? (s.clips[k - 1].ok ? s.clips[k - 1].image! : (arriveeDe(s.clips[k - 1]) ?? departDe(k - 1))) : (s.precedent?.image ?? g.photo!));
   // L'enregistrement de l'écran reprend là où le clip d'avant l'a laissé
+  // Un clip qui continue le précédent garde la place exacte de l'écran : la relire faisait sauter la page au raccord (02/01/2027)
+  const placeEcran = (k: number) => {
+    const c = k && !s.clips[k].depart ? s.clips[k - 1].ecranVivant?.coins_fin : undefined;
+    return c?.length === 4 ? { coins: c, surs: true } : {};
+  };
   const finEcran = (k: number) => (k && !s.clips[k].depart ? s.clips[k - 1].ecranVivant?.fin : undefined);
   const preparerClip = async (k: number) => {
     const c = s.clips[k];
@@ -373,7 +378,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
           ...(c.depart ? {} : { ancre_url: await lien(cle), couleurs_douces: true }),
           ...(g.gestes ? { mode: "vace", pose_url: await lien(g.gestes), pose_debut: c.debut, reference_urls: [await lien(cle)] } : {}),
           ...(arriveeDe(c) ? { image_fin_url: await lien(arriveeDe(c)!) } : {}),
-          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, tactile: toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`)), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
+          ...(c.inter?.usage && c.inter.usage !== "aucun" ? { interface: { ...c.inter.usage, ...placeEcran(k), tactile: toucheDuDoigt(c.inter, surTelephone(`${g.prompt} ${c.texte}`)), ...(g.capture ? { capture_url: await lien(g.capture), depart: finEcran(k) ?? c.debut, ...(g.captureMode ? { mode: g.captureMode } : {}) } : {}) } } : {}),
           resolution: g.resolution === "480p" || g.gestes ? "480p" : "720p",
           format: g.format, duration: c.duree, seed: c.seed ?? g.seed + k,
           ...(s.objets?.[cle]?.length ? { objets: s.objets[cle], objets_photo_url: await lien(cle), objets_cote: Number.parseInt(g.resolution, 10) } : {}),
