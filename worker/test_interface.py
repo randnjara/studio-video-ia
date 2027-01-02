@@ -105,6 +105,12 @@ assert (out[..., 1].astype(int) - out[..., [0, 2]].max(2))[130:590, 510:740].max
 assert incruster.voile(image, q, cle) is None  # Wan a redessiné une page : signalé
 juste = incruster.recaler([clip] * 5, [q + [[4, 9], [-3, 9], [-3, 2], [4, 2]]] * 5, cle)  # suivi à quelques pixels près : ramené sur les bords, même avec un doigt
 assert np.linalg.norm(juste - q, axis=2).max() < 3, juste[0] - q
+cache = clip.copy()  # la main cache tout le bas et une partie du côté droit ; le suivi a tourné de deux degrés
+cv2.rectangle(cache, (480, 430), (790, 700), tuple(int(v) for v in peau), -1)
+r = np.radians(2)
+tourne = (q - q.mean(0)) @ np.array([[np.cos(r), np.sin(r)], [-np.sin(r), np.cos(r)]]) + q.mean(0)
+juste = incruster.recaler([clip] * 4 + [cache] * 5, [q] * 4 + [tourne] * 5, cle)
+assert np.linalg.norm(juste - q, axis=2).max() < 4, juste[-1] - q
 vert = np.where(np.arange(1280)[None, :, None] < 400, np.uint8([30, 190, 60]), image).astype(np.uint8)
 assert incruster.peindre(vert, q, None, np.ones((720, 1280), np.float32))[1] == (20, 60, 230)
 assert "upper right part" in incruster.consigne([{"boite": [0.8, 0.1, 0.9, 0.2], "genre": "element"}], False, [[0, 0], [1, 0], [1, 1], [0, 1]])

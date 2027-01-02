@@ -78,49 +78,90 @@ def voile(image, q, couleur):
 
 
 def recaler(images, places, couleur):
-    """Les places suivies, ramenées sur les vrais bords de la couleur unie : rien de l'interface ne passe sous le cadre. Un bord caché
-    par une main, ou hors de l'image, garde l'écart des autres instants."""
-    ecarts = np.full((len(places), 4), np.nan)
-    l = _cote(places[0])
-    u, s = np.arange(-0.09 * l, 0.09 * l + 0.25, 0.5), np.linspace(0.1, 0.9, 48)
-    for i, (image, q) in enumerate(zip(images, places)):
+    """Les places suivies, ramenées sur les vrais bords de la couleur unie : rien de l'interface ne passe sous le cadre, rien ne tourne.
+    Un bord caché par une main se déduit des autres : un écran garde sa forme."""
+    k = int(np.argmax(couleur))
+    sortie, ref = np.array(places, np.float64), None
+    for i, (image, q) in enumerate(zip(images, sortie)):
         vu = voile(image, q, couleur)
         if vu is None:
             continue
-        a = (_force(image, k := int(np.argmax(couleur))) / max(20.0, float(_force(vu[1][None, None], k)[0, 0]))).astype(np.float32)
-        for c in range(4):
-            A, B = q[c], q[(c + 1) % 4]
-            d = (B - A) / max(1e-6, np.linalg.norm(B - A))
-            p = A + s[:, None, None] * (B - A) + u[None, :, None] * np.array([d[1], -d[0]])
-            v = cv2.remap(a, p[..., 0].astype(np.float32), p[..., 1].astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=9) > 0.5
-            dedans = v[:, :6].all(1) & ~v[:, -1]  # la couleur d'un côté, le cadre de l'autre
-            if dedans.mean() < 0.35:
-                continue
-            fin = u[np.argmin(v, 1)][dedans]
-            if np.median(np.abs(fin - np.median(fin))) < 0.012 * l:
-                ecarts[i, c] = np.median(fin)
-    sortie = np.array(places, np.float64)
-    n = np.arange(len(places))
-    for c in range(4):
-        bon = ~np.isnan(ecarts[:, c])
-        if bon.sum() < 0.2 * len(n):
-            ecarts[:, c] = 0
-            continue
-        e = np.interp(n, n[bon], ecarts[bon, c])
-        e = np.array([np.median(e[max(0, i - 1): i + 2]) for i in n])
-        ecarts[:, c] = np.convolve(np.pad(e, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
-    for i, q in enumerate(places):
-        droites = []
-        for c in range(4):
-            A, B = q[c], q[(c + 1) % 4]
-            d = (B - A) / max(1e-6, np.linalg.norm(B - A))
-            droites.append((A + ecarts[i, c] * np.array([d[1], -d[0]]), d))
-        for c in range(4):
-            (p1, d1), (p2, d2) = droites[c - 1], droites[c]
-            M = np.column_stack([d1, -d2])
-            if abs(np.linalg.det(M)) > 1e-3:
-                sortie[i, c] = p1 + d1 * np.linalg.solve(M, p2 - p1)[0]
-    return sortie
+        a = (_force(image, k) / max(20.0, float(_force(vu[1][None, None], k)[0, 0]))).astype(np.float32)
+        for _ in range(2):
+            bords = [_bord(a, q[c], q[(c + 1) % 4], _cote(q)) for c in range(4)]
+            suivi = _meme_forme(ref if ref is not None else q, bords)
+            if suivi is None:
+                break
+            droites = []
+            for c, b in enumerate(bords):
+                A, B = suivi[c], suivi[(c + 1) % 4]
+                droites.append((b[0], b[1]) if b is not None and b[2][1] - b[2][0] > 0.6 else (A, (B - A) / max(1e-6, np.linalg.norm(B - A))))
+            neuf = np.array([_croix(droites[c - 1], droites[c]) for c in range(4)])
+            if np.linalg.norm(neuf - q, axis=1).max() > 0.2 * _cote(q):
+                break
+            q = neuf
+        else:
+            sortie[i] = q
+            if ref is None and all(b is not None for b in bords):
+                ref = q
+    n = len(sortie)
+    doux = np.array([np.median(sortie[max(0, i - 1): i + 2], 0) if 0 < i < n - 1 else sortie[i] for i in range(n)])
+    return np.array([(doux[max(0, i - 1)] + 2 * doux[i] + doux[min(n - 1, i + 1)]) / 4 for i in range(n)])
+
+
+def _bord(a, A, B, l):
+    """La droite où la couleur s'arrête près du côté AB : (point, sens, part du côté où elle se voit). None s'il est trop caché."""
+    u, s = np.arange(-0.09 * l, 0.09 * l + 0.25, 0.5), np.linspace(0.08, 0.92, 64)
+    d = (B - A) / max(1e-6, np.linalg.norm(B - A))
+    dehors = np.array([d[1], -d[0]])
+    p = A + s[:, None, None] * (B - A) + u[None, :, None] * dehors
+    v = cv2.remap(a, p[..., 0].astype(np.float32), p[..., 1].astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=9) > 0.5
+    bon = v[:, :6].all(1) & ~v[:, -1]  # la couleur d'un côté, le cadre de l'autre
+    if bon.mean() < 0.25:
+        return None
+    s, fin = s[bon], u[np.argmin(v, 1)][bon]
+    # La droite qui a le plus de points pour elle : un doigt ou une encoche font des écarts
+    x, y = np.meshgrid(np.arange(len(s)), np.arange(len(s)), indexing="ij")
+    paire = (s[y] - s[x]) > 0.12
+    if not paire.any():
+        return None
+    x, y = x[paire], y[paire]
+    pente = (fin[y] - fin[x]) / (s[y] - s[x])
+    ok = np.abs(fin[None] - (fin[x][:, None] + pente[:, None] * (s[None] - s[x][:, None]))) < max(0.75, 0.006 * l)
+    ok &= (np.abs(pente) < 0.12 * np.linalg.norm(B - A))[:, None]
+    m = ok[ok.sum(1).argmax()]
+    if m.sum() < 0.2 * 64:
+        return None
+    pente, reste = np.polyfit(s[m], fin[m], 1)
+    P, Q = (A + t * (B - A) + (reste + pente * t) * dehors for t in (0.0, 1.0))
+    return P, (Q - P) / max(1e-6, np.linalg.norm(Q - P)), (float(s[m].min()), float(s[m].max()))
+
+
+def _croix(d1, d2):
+    (p, u), (q, v) = d1, d2
+    return p + u * np.linalg.solve(np.column_stack([u, -v]), q - p)[0]
+
+
+def _meme_forme(ref, bords):
+    """L'écran de référence glissé, tourné et agrandi pour passer au mieux par les bords vus. None s'ils ne suffisent pas."""
+    vus = [c for c in range(4) if bords[c] is not None]
+    if not ({0, 2} & set(vus) and {1, 3} & set(vus)):
+        return None
+    M, y = [], []
+    for c in vus:
+        p, d, (s0, s1) = bords[c]
+        n = np.array([d[1], -d[0]])
+        for t in (s0, s1):
+            x = ref[c] + t * (ref[(c + 1) % 4] - ref[c])
+            M.append([n[0] * x[0] + n[1] * x[1], -n[0] * x[1] + n[1] * x[0], n[0], n[1]])
+            y.append(n @ p)
+    M, y = np.array(M), np.array(y)
+    if {0, 2} <= set(vus) or {1, 3} <= set(vus):
+        g = np.linalg.lstsq(M, y, rcond=None)[0]
+    else:  # deux bords voisins ne disent pas la taille : elle ne change pas
+        M, y = np.vstack([M, [1e3, 0, 0, 0]]), np.append(y, 1e3)
+        g = np.linalg.lstsq(M, y, rcond=None)[0]
+    return np.column_stack([g[0] * ref[:, 0] - g[1] * ref[:, 1] + g[2], g[1] * ref[:, 0] + g[0] * ref[:, 1] + g[3]])
 
 
 def poser(image, toile, q, couleur, rect, vu=None):
