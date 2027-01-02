@@ -54,6 +54,14 @@ assert fini["fin"] < g[-1]["fin"] or abs(g[-1]["trajet"][-1][0] - 0.5) < 0.1
 part = {"genre": "glisse", "debut": 10, "fin": 40, "trajet": np.concatenate([np.linspace([0.8, 0.7], [0.5, 1.75], 21), np.linspace([0.48, 1.76], [0.1, 1.9], 10)])}
 fini = G.lacher(part, np.array([0.25, 1.6, 0.75, 1.9]))
 assert 24 <= fini["fin"] <= 32 and abs(fini["trajet"][-1][0] - 0.5) < 0.1 and len(fini["trajet"]) == fini["fin"] - 9, (fini["fin"], fini["trajet"][-1])
+# Le doigt hésite au milieu du chemin : c'est le même geste ; reparti d'ailleurs, c'en est un autre
+un = {"genre": "glisse", "debut": 10, "fin": 20, "trajet": np.linspace([0.8, 0.7], [0.6, 1.2], 11)}
+deux = {"genre": "glisse", "debut": 20, "fin": 30, "trajet": np.linspace([0.6, 1.2], [0.5, 1.75], 11)}
+tout = G.suite([un, deux], 16)
+assert tout["fin"] == 30 and len(tout["trajet"]) == 21 and np.allclose(tout["trajet"][-1], [0.5, 1.75])
+tout = G.suite([un, {**deux, "debut": 22, "fin": 32}], 16)
+assert len(tout["trajet"]) == tout["fin"] - tout["debut"] + 1 == 23
+assert G.suite([un, {**deux, "trajet": deux["trajet"] + 0.5}], 16)["fin"] == 20
 # La page devait monter : la même main ne tire rien vers le bas
 assert all(x["genre"] != "glisse" or x["trajet"][-1][1] < x["trajet"][0][1] for x in G.lire(tire, T, FPS, haut)), g
 # Un vrai tapotement juste après un défilement reste une tape : le doigt ralentit sur le bouton

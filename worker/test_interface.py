@@ -78,6 +78,12 @@ coupe = np.full((800, 400, 3), 255, np.uint8)
 coupe[200:300, 60:175], coupe[330:332] = (220, 30, 30), 200
 f = interface.Interface(coupe, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "gestes": [{**g, "trajet": p}]}]).image(4.0)
 assert f[190:310, 50:190].min() > 250 and (f[330:332, :100] == 200).all() and rouge(f).min() == 400
+# La boîte mord sur l'objet voisin : lui ne part pas
+deux = np.full((800, 400, 3), 255, np.uint8)
+deux[200:260, 200:280], deux[200:260, 90:190] = (200, 30, 30), (20, 20, 20)
+e = interface.Interface(deux, [], [{"boite": [184, 195, 285, 265], "geste": "drag", "gestes": [{"genre": "glisse", "debut": 16, "fin": 32, "trajet": np.linspace([0, 0], [0, 0.8], 17)}]}])
+fin = e.image(4.0)
+assert (fin[205:255, 95:180] < 40).all() and (fin[205:255, 205:275] > 240).all(), "l'objet voisin est parti"
 # À la souris, l'objet va à sa place au même rythme que la flèche
 m = interface.a_la_souris({"boite": [60, 200, 160, 300], "vers": [200, 500, 300, 600], "geste": "drag"}, 400, 16, 20)
 e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "vers": [200, 500, 300, 600], "gestes": [m]}])

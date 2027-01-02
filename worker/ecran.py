@@ -949,6 +949,7 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                 traits = [g for g in faits if g["genre"] == "glisse"]
                 if tire and traits:  # l'objet ne suit que le doigt qui le prend
                     traits = traits[int(np.argmin([ecran_vivant.distance(g["trajet"][:1] * min(cl, ch), glisses[0]["boite"], cl) for g in traits])):]
+                    traits[0] = gestes.suite(traits, fps)
                     if glisses[0].get("vers"):
                         traits[0] = gestes.lacher(traits[0], np.float64(glisses[0]["vers"]) / min(cl, ch))
                 gestes_lus = [gestes._bref(g, fps) for g in faits]

@@ -214,6 +214,18 @@ def _passage(q, a, b, n, fps, attendu, depuis=None):
     return sortie
 
 
+def suite(traits, fps):
+    """Un seul geste quand le doigt repart aussitôt d'où il s'est arrêté : une hésitation ne lâche pas l'objet (r-glisse-33, 02/01/2027)."""
+    g = traits[0]
+    for s in traits[1:]:
+        trou = s["debut"] - g["fin"]
+        if trou > 0.2 * fps or np.linalg.norm(s["trajet"][0] - g["trajet"][-1]) > 0.15:
+            break
+        entre = np.linspace(g["trajet"][-1], s["trajet"][0], max(1, trou) + 1)[1:-1]
+        g = {**g, "fin": s["fin"], "trajet": np.concatenate([g["trajet"], entre, s["trajet"][max(0, 1 - trou):]])}
+    return g
+
+
 def lacher(g, vers):
     """L'objet est lâché quand le doigt arrive à l'endroit voulu (boîte, en largeurs) : la main qui s'en va ne l'emporte pas."""
     c, demi = (vers[:2] + vers[2:]) / 2, (vers[2:] - vers[:2]) / 2
