@@ -659,7 +659,7 @@ def generer_video(pipe, entree):
         import ecran
 
         try:
-            return deposer_video(entree, images, time.time() - debut, {**fiche(pipe, (largeur, hauteur), n, etapes, g1, g2), "ecran_uni": True}, cle=cle, photo=np.asarray(photo_nue))
+            return deposer_video(entree, images, time.time() - debut, {**fiche(pipe, (largeur, hauteur), n, etapes, g1, g2), "ecran_uni": True}, cle=cle, photo_ecran=photo_nue)
         except ecran.EcranUniPerdu as x:  # Wan a redessiné une page : le clip est refait avec l'écran de la photo
             print(f"{x} Clip refait sans lui.", flush=True)
             return generer_video(pipe, {**d_origine, "sans_ecran_uni": True})
@@ -723,7 +723,7 @@ def sans_perte(images, chemin, fps):
         raise RuntimeError("La vidéo n'a pas pu être écrite.")
 
 
-def deposer_video(entree, images, secondes, fiche=None, cle=None, photo=None):
+def deposer_video(entree, images, secondes, fiche=None, cle=None, photo_ecran=None):
     """Finitions demandées par le studio (couleurs, fluidité, netteté), puis dépôt du clip (et de sa dernière image si
     elle est demandée) dans le stockage du studio."""
     debut = time.time()
@@ -794,7 +794,7 @@ def deposer_video(entree, images, secondes, fiche=None, cle=None, photo=None):
                     reponse.raise_for_status()
                     with open(capture, "wb") as f:
                         f.write(reponse.content)
-                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, cle=cle, photo=photo, mode=voulu.get("mode") or "auto", traine=not voulu.get("touches") or any(t.get("geste") for t in voulu["touches"]))
+                vu = ecran.montrer(chemin, vivant, voulu["coins"], jeu=capture, depart=float(voulu.get("depart") or 0), remplir="auto", interface=None if capture else voulu, caler=True, cle=cle, photo=None if photo_ecran is None else np.asarray(photo_ecran.convert("RGB").resize(video[0].size, Image.LANCZOS)), mode=voulu.get("mode") or "auto", traine=not voulu.get("touches") or any(t.get("geste") for t in voulu["touches"]))
                 chemin, suivi = vivant, {"fait": True, "touches": vu.get("touches", []), "gestes": vu.get("gestes", []), **({"fin": vu["fin"]} if "fin" in vu else {})}
                 derniere = Image.fromarray(ecran.derniere_image(chemin))  # le clip suivant repart de l'écran tel qu'il est resté
             except Exception as x:  # le clip reste comme Wan l'a fait
