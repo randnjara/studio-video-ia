@@ -56,7 +56,7 @@ export async function lancerClipRapide(
   if (!prompt) return { erreur: "Décrivez ce qui doit se passer dans la vidéo." };
   const disponibles = await moteursDisponibles();
   const voulu = p.qualite === "480" ? "eco-480" : "eco-720";
-  if (p.modele && !disponibles.includes("fidele-480")) return { erreur: "Le serveur « Visage fidèle » (VACE) n'est pas prêt : il copie les gestes de la vidéo modèle." };
+  if (p.modele && !disponibles.includes("fidele-480")) return { erreur: "Le calcul « Visage fidèle » n'est pas prêt : il copie les gestes de la vidéo modèle." };
   const moteur = p.modele
     ? "fidele-480"
     : (!p.vitesse || p.vitesse === "auto" || p.vitesse === "ltx") && disponibles.includes("ltx-720")

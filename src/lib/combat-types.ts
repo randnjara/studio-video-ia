@@ -153,6 +153,7 @@ export type ReglagesCombat = {
   seed: number;
   bruitage: boolean;
   son?: string;
+  controle?: false; // pas de contrôle ni de reprise automatique (controle-clips.ts)
 };
 
 const borne = (v: unknown, min: number, max: number) => {
@@ -194,7 +195,7 @@ export function lireReglagesCombat(p: Partial<Record<keyof ReglagesCombat, unkno
     resolution: parmi(RESOLUTIONS_COMBAT, p.resolution, "1080p"), format: parmi(FORMATS_COMBAT, p.format, "16:9"),
     fps: parmi(CADENCES_COMBAT, Number(p.fps), 30), vitesse,
     seed: Math.round(borne(p.seed, 0, 2_147_483_647) ?? Math.random() * 2_000_000_000),
-    bruitage: p.bruitage !== false, son: fichier(p.son, "voix"),
+    bruitage: p.bruitage !== false, son: fichier(p.son, "voix"), ...(p.controle === false ? { controle: false as const } : {}),
   };
   return verifierMoteurs(g) ?? g;
 }

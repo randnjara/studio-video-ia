@@ -9,12 +9,13 @@ import { BoutonAction, Choix } from "../action-combat/champs";
 import { horloge } from "../animation-voix/onde";
 import { actualiserEssais } from "../projets/[id]/clips/actions";
 import { annulerClip, reessayerClip, refairePlanClip, supprimerClip } from "./actions";
+import { EnCours } from "@/components/avancement";
 
 const ETAPES: Record<string, string> = {
   "clip-analyse": "Écoute de la chanson",
   "clip-texte": "Écriture des plans",
   "clip-images": "Création des images de départ",
-  "clip-charge": "Chargement du moteur",
+  "clip-charge": "Préparation du calcul",
   "clip-plans": "Création des plans",
   "clip-montage": "Montage sur la chanson",
 };
@@ -79,7 +80,7 @@ export function ResultatsClip({ resultats }: { resultats: ResultatClip[] }) {
               {r.etat === "prete" && r.url ? null : (
                 <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl bg-surface-2/50 p-4 text-center text-sm">
                   {tourne ? (
-                    <EnCours a={avancements[r.id]} />
+                    <EnCours a={avancements[r.id]} etapes={ETAPES} note="Vous pouvez fermer cette page : le PC continue." />
                   ) : r.etat === "non_partie" ? (
                     <span className="text-alerte">L&apos;envoi a été coupé. Supprimez ce clip, puis envoyez-le de nouveau.</span>
                   ) : (
@@ -152,20 +153,6 @@ function Plans({ r, modifiable }: { r: ResultatClip; modifiable: boolean }) {
           ) : null}
         </div>
       ))}
-    </div>
-  );
-}
-
-function EnCours({ a }: { a?: Avancement }) {
-  const pct = a && !a.enFile ? a.pct : null;
-  return (
-    <div className="flex w-full flex-col items-center gap-3">
-      <span className="text-3xl font-bold tabular-nums">{pct !== null ? `${Math.round(pct)} %` : "…"}</span>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-        <div className={`degrade h-full rounded-full transition-all duration-700 ${pct === null ? "w-1/4 animate-pulse" : ""}`} style={pct !== null ? { width: `${Math.max(3, Math.min(100, pct))}%` } : undefined} />
-      </div>
-      <span className="text-sourdine">{!a ? "Envoi au PC…" : a.enFile ? "En attente de son tour…" : `${ETAPES[a.etape ?? ""] ?? "Création du clip"}…`}</span>
-      <span className="text-xs text-sourdine">Vous pouvez fermer cette page : le PC continue.</span>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CONSIGNE_BRAS, CONSIGNE_CORRECTION, CONSIGNE_IMPRIMES, CONSIGNE_MOUVEMENT, type Cadre, type Coup, type Echiquier, type Ecran, NEGATIF_ANIMATION, type Partie, type Reglages, type Sequence, decouper, demandeScene, demandeTextes, lireClips, lireEchiquier, lireImprimes, partagerPhrases, partsDeLaDemande, promptDuClip, brasDuBonCote, brasSansCote, lireBras, sansCoteInvente, textesDeSecours } from "@/lib/animation-types";
+import { type Reprise, type Verif, controlerClips, revenir } from "@/lib/controle-clips";
 import { estUnCombat } from "@/lib/combat-types";
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { type Interaction, aPreparer, preparer, surTelephone } from "@/lib/interactions";
@@ -7,6 +8,7 @@ import { utiliseUnEcran } from "@/lib/interactions-types";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
+import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 
 // Menu « Animation & Voix ». Quel moteur fait quoi (compatibilité vérifiée sur ce PC le 23/12/2026) :
 // - image de départ seule : Wan 2.2 I2V ; image de départ + image d'arrivée (image finale, image clé) : le même modèle,
@@ -17,13 +19,13 @@ import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
 // takes.controle.animation : la page peut être fermée.
 
 type Travail = { job?: string; ok?: boolean; ratees?: number };
-export type Clip = Travail & Sequence & { texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number } };
+export type Clip = Travail & Sequence & { verif?: Verif; aide?: string; texte?: string; bras?: boolean; demande?: string; seed?: number; video?: string; image?: string; garde?: boolean; fond?: { fait: boolean; raison?: string }; echecs?: Echiquier | { raison: string; jeu?: "dominos" }; inter?: Interaction; ecranVivant?: { fait: boolean; raison?: string; touches?: { t: number; doigt: boolean }[]; gestes?: { genre: string; debut: number; fin: number }[]; fin?: number } };
 export type Correction = Travail & { clip: number; masque: string; debut: number; fin: number; demande: string; remplacer?: boolean; texte?: string; reference?: string; garde?: boolean };
 // Où en est la partie d'échecs à la fin d'une vidéo : la suivante la continue. depart : la position dessinée dans la photo
 export type Suite = { depart: string; coups: Coup[]; plateau: string; blancs: boolean };
 export type Etat = {
   v: number;
-  etape: "texte" | "interactions" | "clips" | "corrections" | "bouche" | "ecran" | "musique" | "pret";
+  etape: "texte" | "interactions" | "clips" | "controle" | "corrections" | "bouche" | "ecran" | "musique" | "pret";
   debut: number;
   occupe?: number;
   reglages: Reglages;
@@ -31,6 +33,7 @@ export type Etat = {
   textesRates?: number;
   photoUrl?: string;
   clips: Clip[];
+  reprise?: Reprise<Clip>; // clips refaits par le contrôle (controle-clips.ts), et les prises d'avant
   corrections: Correction[];
   precedent?: { video: string; t: number; image: string; fond?: string; partie?: Suite }; // fin de la vidéo continuée (reglages.suite)
   objets?: Record<string, Cadre[]>; // objets imprimés de chaque photo de référence
@@ -230,6 +233,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     }
     [s.pct, s.detail, s.enFile] = [null, undefined, false];
     if (r.etat === "terminee") {
+      if ("facultatif" in t) (t as Verif).mesures = (r.sortie.mesures ?? {}) as Verif["mesures"];
       const fond = (r.sortie.fiche as { fond?: Clip["fond"] } | undefined)?.fond;
       if (fond) (t as Clip).fond = { fait: fond.fait === true, ...(fond.raison ? { raison: String(fond.raison).slice(0, 200) } : {}) };
       const vivant = (r.sortie.fiche as { interface?: Clip["ecranVivant"] } | undefined)?.interface;
@@ -239,6 +243,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
       if (t === s.ecran && s.ecran.genre === "echecs") s.ecran.apres = suiteDe(s.ecran, r.sortie.partie);
       return (t.ok = true);
     }
+    if ("facultatif" in t) return (t.ok = true); // un contrôle impossible ne bloque pas la vidéo
     // Une demande impossible (aucun visage, masque vide…) donnerait la même réponse
     if (t === s.ecran && s.ecran.genre === "echecs") {
       // Le jeu automatique est un plus : la vidéo sort quand même, sans lui
@@ -329,7 +334,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         c.image ??= `${base}-sequence${k}.jpg`;
         const cle = cleDe(k);
         const fini = await faire(c, g.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video, async () => ({
-          prompt: promptDuClip(c.texte!, g.synchro, Boolean(arriveeDe(c)), g.fond === "fixe"),
+          prompt: promptDuClip(c.aide ? `${c.texte} ${c.aide}` : c.texte!, g.synchro, Boolean(arriveeDe(c)), g.fond === "fixe"),
           negative_prompt: g.negatif || NEGATIF_ANIMATION,
           image_url: await lien(avantDe(k)!),
           ...(k === 0 && s.precedent && !c.depart ? { depart_video_url: await lien(s.precedent.video), depart_t: s.precedent.t } : {}),
@@ -350,7 +355,12 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
         }));
         if (!fini) break;
       }
-      if (s.clips.every((c) => c.ok)) s.etape = "corrections";
+      if (s.clips.every((c) => c.ok)) s.etape = g.source || g.controle === false ? "corrections" : "controle";
+    }
+
+    if (s.etape === "controle") {
+      const r = await controlerClips(s, base, g.seed, { mesurer: (t, entree) => faire(t, SERVEURS_LOCAUX.video, entree), questionner: lireAvecIA, lien, depot });
+      if (r !== "attendre") s.etape = r === "refaire" ? "clips" : "corrections";
     }
 
     if (s.etape === "corrections") {
@@ -434,6 +444,11 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     return (await ecrire(s)) && s.etape === "pret" ? "pret" : "attendre";
   } catch (x) {
     const erreur = x instanceof Error ? x.message : String(x);
+    if (!pcInjoignable(erreur) && (s.etape === "clips" || s.etape === "controle") && revenir(s)) {
+      s.etape = "corrections";
+      await ecrire(s);
+      return "attendre";
+    }
     await ecrire(s);
     // PC injoignable un instant : on garde ce qui est fait, le passage suivant continue
     if (pcInjoignable(erreur)) return "attendre";
@@ -445,17 +460,31 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 // avant une retouche ne compte pas.
 export function avancementAnimation(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
   const e = etatAnimation(controle);
-  if (e?.reglages.suite && !e.precedent) return { pct: null, etape: "animation-attend", enFile: false };
-  if (!e || e.etape === "texte" || e.etape === "interactions") return { pct: null, etape: "animation-texte", enFile: false };
+  if (!e) return { pct: 0, etape: "animation-texte", enFile: false };
+  if (e.reglages.suite && !e.precedent) return { pct: 0, etape: "animation-attend", enFile: false };
   const [clips, zones] = [e.clips.filter((c) => !c.garde), e.corrections.filter((c) => !c.garde)];
   const seul = Boolean(e.bouche.ok && (e.etape === "ecran" || (e.etape === "musique" && e.ecran)) && !clips.length); // seul l'écran change
-  const total = clips.length * 4 + zones.length * 3 + (seul ? 0 : 1) + (e.ecran ? 1 : 0) + (sonAPoser(e.reglages) ? 1 : 0);
-  const faits = clips.filter((c) => c.ok).length * 4 + zones.filter((c) => c.ok).length * 3 + (e.etape === "ecran" && !seul ? 1 : 0) + (e.etape === "musique" ? (seul ? 0 : 1) + (e.ecran ? 1 : 0) : 0);
-  const dedans = e.detail === "calcul" || e.detail === "bouche" ? (e.pct ?? 0) / 100 : 0;
-  const part = e.etape === "clips" ? 4 : e.etape === "corrections" ? 3 : 1;
+  const ecrit = !["texte", "interactions"].includes(e.etape);
+  const ici = partDuTravail(e);
+  // Le travail suivi est le premier qui n'est pas fini, dans l'étape en cours
+  const parts = (l: { ok?: boolean }[], etape: string) => {
+    const suivi = e.etape === etape ? l.findIndex((x) => !x.ok) : -1;
+    return l.map((x, k) => (x.ok ? 1 : k === suivi ? ici : 0));
+  };
+  const [pc, pz] = [parts(clips, "clips"), parts(zones, "corrections")];
+  const apres = (etape: string, suivantes: string[]) => (suivantes.includes(e.etape) ? 1 : e.etape === etape ? ici : 0);
   return {
-    pct: Math.min(99, Math.round((100 * (faits + dedans * part)) / total)),
-    etape: e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? "animation-clip" : e.etape === "corrections" ? "animation-zone" : e.etape === "ecran" ? "animation-ecran" : e.etape === "musique" ? "animation-musique" : "animation-bouche",
+    pct: pourcentage([
+      { poids: seul ? 0 : POIDS.texte, fait: ecrit ? 1 : e.etape === "interactions" ? 0.6 : 0 },
+      // Avant que l'IA ait partagé la demande, la durée voulue dit déjà ce qu'il y aura à calculer
+      ...(clips.length || ecrit ? clips.map((c, k) => ({ poids: POIDS.secondeDeClip * (c.duree || 5), fait: pc[k] })) : [{ poids: POIDS.secondeDeClip * (e.reglages.duree || 5), fait: 0 }]),
+      ...(clips.length && e.reglages.controle !== false ? [{ poids: POIDS.controle, fait: apres("controle", ["corrections", "bouche", "ecran", "musique"]) }] : []),
+      ...zones.map((_, k) => ({ poids: 3 * POIDS.secondeDeClip, fait: pz[k] })),
+      ...(seul ? [] : [{ poids: POIDS.bouche, fait: apres("bouche", ["ecran", "musique"]) }]),
+      ...(e.ecran ? [{ poids: POIDS.montage, fait: apres("ecran", ["musique"]) }] : []),
+      ...(sonAPoser(e.reglages) ? [{ poids: POIDS.montage / 2, fait: apres("musique", []) }] : []),
+    ]),
+    etape: !ecrit ? "animation-texte" : e.detail === "demarrage" ? "animation-charge" : e.etape === "clips" ? (e.reprise ? "animation-refait" : "animation-clip") : e.etape === "controle" ? "animation-controle" : e.etape === "corrections" ? "animation-zone" : e.etape === "ecran" ? "animation-ecran" : e.etape === "musique" ? "animation-musique" : "animation-bouche",
     enFile: Boolean(e.enFile),
   };
 }
@@ -467,6 +496,7 @@ export async function arreterAnimation(controle: unknown) {
   const e = etatAnimation(controle);
   if (!e || e.etape === "pret") return;
   const enCours = [
+    ...e.clips.flatMap((c) => (c.verif ? [[c.verif, SERVEURS_LOCAUX.video] as const] : [])),
     ...e.clips.map((c) => [c, e.reglages.gestes ? SERVEURS_LOCAUX.vace : SERVEURS_LOCAUX.video] as const),
     ...e.corrections.map((c) => [c, SERVEURS_LOCAUX.vace] as const),
     [e.bouche, SERVEURS_LOCAUX.latentsync] as const,

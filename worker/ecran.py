@@ -784,6 +784,14 @@ def _voiles(entree_video, l, h, places, cle):
         yield np.zeros((h, l), np.float32) if v is None else 1 - v[0]
 
 
+def _fin_de(jeu):
+    """Moment de la dernière image sûre d'un enregistrement (certains fichiers annoncent une image de trop)."""
+    v = cv2.VideoCapture(jeu)
+    n, c = v.get(cv2.CAP_PROP_FRAME_COUNT), v.get(cv2.CAP_PROP_FPS)
+    v.release()
+    return max(0.0, (n - 3) / c) if n > 0 and c > 0 else float("inf")
+
+
 def _au_doigt(entree_video, jeu, l, h, fps, places, rect, total, depart, cle, mode, traine):
     """L'instant de l'enregistrement à montrer à chaque image, ou None quand il se joue seul ; et les gestes lus."""
     import gestes
@@ -896,6 +904,8 @@ def montrer(entree_video, sortie, coins, jeu=None, depart=0.0, remplir=False, co
                  else f"scale={cl}:{ch}:force_original_aspect_ratio=decrease:flags=area,pad={cl}:{ch}:(ow-iw)/2:(oh-ih)/2")
         if remplir == "auto":  # presque la forme de l'écran : ajustée sans rien couper ; sinon entière, avec des bandes
             cadre = f"scale={cl}:{ch}:flags=area" if 0.82 < forme < 1.22 else f"scale={cl}:{ch}:force_original_aspect_ratio=decrease:flags=area,pad={cl}:{ch}:(ow-iw)/2:(oh-ih)/2"
+        if caler:  # enregistrement déjà montré jusqu'au bout par le clip d'avant : son dernier état reste à l'écran
+            depart = min(depart, _fin_de(jeu))
         quand_, gestes_lus = _au_doigt(entree_video, jeu, l, h, fps, places, rect, total, depart, cle, mode, traine) if caler else (None, [])
         cadence = fps
         if quand_ is not None:

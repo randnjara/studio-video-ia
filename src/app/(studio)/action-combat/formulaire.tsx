@@ -19,6 +19,7 @@ import { creerProjetRapide } from "../rapide/actions";
 import { type Bibliotheque, ecouterDemande, lancerCombat, lireDemande, ouvrirBibliotheque } from "./actions";
 import { Choix, Nombre } from "./champs";
 import type { ResultatCombat } from "./resultats";
+import { useTechnique } from "@/components/technique";
 
 const MODES = [["texte", "Texte"], ["image", "Image ou personnages"], ["gestes", "Gestes d'une vidéo"], ["transformer", "Transformer une vidéo"]] as const;
 type Mode = (typeof MODES)[number][0];
@@ -66,11 +67,15 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const [sequences, setSequences] = useState<Sequence[]>([]);
   const [duree, setDuree] = useState("5");
   const [vitesse, setVitesse] = useState("1");
-  const [moteur, setMoteur] = useState<ChoixMoteur>("auto");
+  const technique = useTechnique();
+  const [moteurVoulu, setMoteur] = useState<ChoixMoteur>("auto");
+  // Réglages techniques cachés : le studio choisit, même si un ancien brouillon disait autre chose
+  const moteur: ChoixMoteur = technique ? moteurVoulu : "auto";
   const [resolution, setResolution] = useState("1080p");
   const [format, setFormat] = useState("16:9");
   const [fps, setFps] = useState("30");
   const [qualite, setQualite] = useState("rapide");
+  const [verifier, setVerifier] = useState("oui");
   const [seed, setSeed] = useState("");
   const [negatif, setNegatif] = useState("");
   const [bruitage, setBruitage] = useState(true);
@@ -79,7 +84,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const [etape, setEtape] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const brouillon = useBrouillon("action-combat", {
-    mode: [mode, setMode], demande: [demande, setDemande], categorie: [categorie, setCategorie], effets: [effets, setEffets], camera: [camera, setCamera], intensite: [intensite, setIntensite], photo: [photo, setPhoto], personnages: [personnages, setPersonnages], video: [video, setVideo], geste: [geste, setGeste], personne: [personne, setPersonne], sequences: [sequences, setSequences], duree: [duree, setDuree], vitesse: [vitesse, setVitesse], moteur: [moteur, setMoteur], resolution: [resolution, setResolution], format: [format, setFormat], fps: [fps, setFps], qualite: [qualite, setQualite], seed: [seed, setSeed], negatif: [negatif, setNegatif], bruitage: [bruitage, setBruitage], son: [son, setSon],
+    verifier: [verifier, setVerifier], mode: [mode, setMode], demande: [demande, setDemande], categorie: [categorie, setCategorie], effets: [effets, setEffets], camera: [camera, setCamera], intensite: [intensite, setIntensite], photo: [photo, setPhoto], personnages: [personnages, setPersonnages], video: [video, setVideo], geste: [geste, setGeste], personne: [personne, setPersonne], sequences: [sequences, setSequences], duree: [duree, setDuree], vitesse: [vitesse, setVitesse], moteur: [moteurVoulu, setMoteur], resolution: [resolution, setResolution], format: [format, setFormat], fps: [fps, setFps], qualite: [qualite, setQualite], seed: [seed, setSeed], negatif: [negatif, setNegatif], bruitage: [bruitage, setBruitage], son: [son, setSon],
   });
   // Où s'écrit un mouvement choisi dans la bibliothèque : la demande, ou la dernière séquence touchée
   const cible = useRef<string | null>(null);
@@ -100,8 +105,8 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
   const persos = suite || (!avecPhoto && mode !== "transformer") || (avecPhoto && photo) ? [] : personnages.filter((id) => bibliotheque.personnages.some((p) => p.id === id));
   const gesteChoisi = mode === "gestes" && !video && bibliotheque.gestes.some((v) => v.chemin === geste) ? geste : "";
   const reglages = {
-    demande, categorie, effets, camera, intensite, negatif, personne, moteur, qualite, duree, resolution, format, fps, vitesse, seed, bruitage, transformer: mode === "transformer",
-    sequences: sequences.map((s) => ({ demande: s.demande, duree: s.duree, moteur: s.moteur, vitesse: s.vitesse, camera: s.camera })),
+    demande, categorie, effets, camera, intensite, negatif, personne, moteur, qualite, controle: verifier === "oui", duree, resolution, format, fps, vitesse, seed: technique ? seed : "", bruitage, transformer: mode === "transformer",
+    sequences: sequences.map((s) => ({ demande: s.demande, duree: s.duree, moteur: technique ? s.moteur : "auto", vitesse: s.vitesse, camera: s.camera })),
   };
   // Mêmes règles que le serveur, avec des chemins provisoires : ce qui ne va pas est dit avant l'envoi
   const essai = lireReglagesCombat(
@@ -273,7 +278,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
               <Nombre titre="Durée (secondes)" valeur={s.duree} changer={(v) => changerSequence(s.cle, { duree: v })} />
               <Choix titre="Vitesse" valeur={s.vitesse} changer={(v) => changerSequence(s.cle, { vitesse: v })} options={VITESSES_CHOIX} />
               <Choix titre="Caméra" valeur={s.camera} changer={(v) => changerSequence(s.cle, { camera: v as Camera })} options={entrees(CAMERAS)} />
-              <Choix titre="Moteur" valeur={s.moteur} changer={(v) => changerSequence(s.cle, { moteur: v as ChoixMoteur })} options={entrees(MOTEURS_COMBAT)} />
+              {technique ? <Choix titre="Moteur" valeur={s.moteur} changer={(v) => changerSequence(s.cle, { moteur: v as ChoixMoteur })} options={entrees(MOTEURS_COMBAT)} /> : null}
             </div>
           </div>
         ))}
@@ -283,8 +288,8 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
         {plans.length ? (
           <div className="flex h-9 gap-0.5 overflow-hidden rounded-lg" aria-label="Timeline de la vidéo">
             {plans.map((p, k) => (
-              <div key={k} className="flex min-w-0 items-center justify-center bg-surface-2 px-1 text-xs" style={{ flexGrow: p.duree / p.vitesse, flexBasis: 0 }} title={`${MOTEURS_COMBAT[p.moteur].nom}, ${(p.duree / p.vitesse).toFixed(1)} s`}>
-                <span className="truncate">{MOTEURS_COMBAT[p.moteur].nom.replace("Wan 2.2 ", "")} · {(p.duree / p.vitesse).toFixed(1)} s</span>
+              <div key={k} className="flex min-w-0 items-center justify-center bg-surface-2 px-1 text-xs" style={{ flexGrow: p.duree / p.vitesse, flexBasis: 0 }} title={`${technique ? MOTEURS_COMBAT[p.moteur].nom : `Partie ${k + 1}`}, ${(p.duree / p.vitesse).toFixed(1)} s`}>
+                <span className="truncate">{technique ? `${MOTEURS_COMBAT[p.moteur].nom.replace("Wan 2.2 ", "")} · ` : ""}{(p.duree / p.vitesse).toFixed(1)} s</span>
               </div>
             ))}
           </div>
@@ -296,7 +301,7 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
         <Choix titre="Format" inactif={Boolean(suite)} valeur={format} changer={setFormat} options={[["16:9", "16:9 paysage"], ["9:16", "9:16 vertical"], ["1:1", "1:1 carré"]]} />
         <Choix titre="Résolution" valeur={resolution} changer={setResolution} options={RESOLUTIONS_COMBAT.map((r) => [r, r])} />
         <Choix titre="FPS" valeur={fps} changer={setFps} options={CADENCES_COMBAT.map((c) => [String(c), `${c} FPS`])} />
-        <Choix titre="Moteur" valeur={moteur} changer={(v) => setMoteur(v as ChoixMoteur)} options={entrees(MOTEURS_COMBAT)} />
+        {technique ? <Choix titre="Moteur" valeur={moteur} changer={(v) => setMoteur(v as ChoixMoteur)} options={entrees(MOTEURS_COMBAT)} /> : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Depot genre="audio" titre="Voix ou musique (facultatif)" aide="MP3, WAV ou M4A" fichier={son} choisir={setSon} />
@@ -311,12 +316,13 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
 
       <div className="border-t border-ligne pt-3">
         <button type="button" onClick={() => setAvance(!avance)} aria-expanded={avance} className="flex items-center gap-2 text-sm font-semibold">
-          <ChevronDown className={`size-4 transition ${avance ? "rotate-180" : ""}`} aria-hidden /> Paramètres avancés
+          <ChevronDown className={`size-4 transition ${avance ? "rotate-180" : ""}`} aria-hidden /> Plus de réglages
         </button>
         {avance ? (
           <div className="mt-3 grid grid-cols-2 gap-3">
             <Choix titre="Calcul" valeur={qualite} changer={setQualite} options={[["rapide", "Rapide"], ["haute", "Mouvement fort (bien plus long)"]]} />
-            <div className="flex items-end gap-1">
+            <Choix titre="Vérifier la vidéo" valeur={verifier} changer={setVerifier} options={[["oui", "Oui, refaire ce qui est raté"], ["non", "Non (un peu plus rapide)"]]} />
+            <div className={`flex items-end gap-1 ${technique ? "" : "hidden"}`}>
               <div className="min-w-0 flex-1">
                 <Nombre titre="Seed" vide="au hasard" valeur={seed} changer={(v) => setSeed(v.replace(".", ""))} />
               </div>
@@ -325,9 +331,9 @@ export function FormulaireCombat({ bibliotheque, suite, quitterSuite }: { biblio
               </button>
             </div>
             <label className="col-span-2">
-              <span className="etiquette">À éviter (Negative Prompt)</span>
+              <span className="etiquette">À éviter</span>
               <textarea rows={2} className="champ resize-y text-sm" placeholder={NEGATIF_COMBAT} value={negatif} onChange={(e) => setNegatif(e.target.value)} />
-              <span className="text-xs text-sourdine">En calcul rapide, le moteur ne lit pas ce texte : le studio en tient compte en écrivant l&apos;action. « Mouvement fort » le lui envoie aussi (Wan T2V, I2V et VACE).</span>
+              <span className="text-xs text-sourdine">Le studio en tient compte en écrivant l&apos;action.</span>
             </label>
           </div>
         ) : null}

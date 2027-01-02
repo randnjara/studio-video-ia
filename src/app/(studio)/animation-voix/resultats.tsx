@@ -10,12 +10,15 @@ import { horloge } from "./onde";
 import { JeuEcran } from "./jeu-ecran";
 import { Retouches, type SequenceFaite } from "./retouches";
 import { annulerAnimation, reessayerAnimation, supprimerAnimation } from "./actions";
+import { EnCours } from "@/components/avancement";
 
 const ETAPES: Record<string, string> = {
   "animation-attend": "Attend la fin de la vidéo d'avant",
   "animation-texte": "Lecture de l'image et des mouvements",
-  "animation-charge": "Chargement du moteur",
+  "animation-charge": "Préparation du calcul",
   "animation-clip": "Création des mouvements",
+  "animation-controle": "Vérification de la vidéo",
+  "animation-refait": "Une partie ratée est refaite",
   "animation-zone": "Correction de la zone peinte",
   "animation-bouche": "La bouche suit la voix",
   "animation-ecran": "Le jeu est posé sur l'écran",
@@ -39,6 +42,7 @@ export type ResultatAnimation = {
   jeu: { avant: string | null } | null;
   // Séquences où l'arrière-plan fixe n'a pas pu être posé, et pourquoi
   fondLibre: string[];
+  controle: string[]; // ce que le contrôle a refait, ou n'a pas pu corriger
   ecranLibre: string[];
   jeuLibre: string | null;
   erreur: string | null;
@@ -188,7 +192,7 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
               {r.etat === "prete" && r.url ? null : (
                 <div className="flex flex-col items-center justify-center gap-2 rounded-lg bg-surface-2/50 p-3 text-center text-sm">
                   {tourne ? (
-                    <EnCours a={avancements[r.id]} />
+                    <EnCours a={avancements[r.id]} etapes={ETAPES} />
                   ) : r.etat === "non_partie" ? (
                     <span className="text-alerte">L&apos;envoi a été coupé. Supprimez cette vidéo, puis envoyez-la de nouveau.</span>
                   ) : (
@@ -204,8 +208,9 @@ export function ResultatsAnimation({ resultats, vue, voir, continuer }: { result
                 </div>
               )}
               {r.jeuLibre ? <p className="text-xs text-alerte">{r.jeuLibre} Le bouton « Jeu » permet de choisir les coups.</p> : null}
-              {r.ecranLibre.length ? <p className="text-xs text-alerte">L&apos;écran n&apos;a pas pu répondre, il reste comme Wan l&apos;a fait. {r.ecranLibre.join(" ; ")}.</p> : null}
-              {r.fondLibre.length ? <p className="text-xs text-alerte">Arrière-plan fixe non posé, il reste comme Wan l&apos;a fait. {r.fondLibre.join(" ; ")}.</p> : null}
+              {r.ecranLibre.length ? <p className="text-xs text-alerte">L&apos;écran n&apos;a pas pu répondre, il reste comme il a été créé. {r.ecranLibre.join(" ; ")}.</p> : null}
+              {r.controle.map((t) => <p key={t} className="text-xs text-sourdine">{t}</p>)}
+              {r.fondLibre.length ? <p className="text-xs text-alerte">Arrière-plan fixe non posé, il reste comme il a été créé. {r.fondLibre.join(" ; ")}.</p> : null}
             </article>
           );
         })}
@@ -228,22 +233,6 @@ function Vignette({ url, version, titre, voir }: { url: string; version: string;
       </span>
       {d ? <span className="absolute right-1 bottom-1 rounded bg-black/75 px-1.5 text-sm text-white tabular-nums">{horloge(Math.round(d))}</span> : null}
     </button>
-  );
-}
-
-function EnCours({ a }: { a?: Avancement }) {
-  const pct = a && !a.enFile ? a.pct : null;
-  return (
-    <div className="flex w-full flex-col items-center gap-3">
-      <span className="text-3xl font-bold tabular-nums">{pct !== null ? `${Math.round(pct)} %` : "…"}</span>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-        <div
-          className={`degrade h-full rounded-full transition-all duration-700 ${pct === null ? "w-1/4 animate-pulse" : ""}`}
-          style={pct !== null ? { width: `${Math.max(3, Math.min(100, pct))}%` } : undefined}
-        />
-      </div>
-      <span className="text-sourdine">{!a ? "Envoi au PC…" : a.enFile ? "En attente de son tour…" : `${ETAPES[a.etape ?? ""] ?? "Création de la vidéo"}…`}</span>
-    </div>
   );
 }
 

@@ -19,6 +19,7 @@ import { DecoupeVoix, type Morceau } from "./decoupe-voix";
 import { Depot } from "./depot";
 import type { ResultatAnimation } from "./resultats";
 import { type Cle, ImagesCles, Timeline, nombre, useMouvements } from "./timeline";
+import { useTechnique } from "@/components/technique";
 
 const extension = (f: File) => (f.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
 const graine = () => String(Math.floor(Math.random() * 2_000_000_000));
@@ -65,8 +66,10 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const [urlCadree, setUrlCadree] = useState<string | null>(null);
   const [formatSource, setFormatSource] = useState("origine");
   const [fps, setFps] = useState("30");
+  const technique = useTechnique();
   const [avance, setAvance] = useState(false);
   const [mouvement, setMouvement] = useState("rapide");
+  const [verifier, setVerifier] = useState("oui");
   const [fond, setFond] = useState("libre");
   const [captureMode, setCaptureMode] = useState("auto");
   const [seed, setSeed] = useState("");
@@ -79,7 +82,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
   const brouillon = useBrouillon("animation-voix", {
     mode: [mode, setMode], photo: [photo, setPhoto], fin: [fin, setFin], gestes: [gestes, setGestes], capture: [capture, setCapture], captureMode: [captureMode, setCaptureMode], source: [source, setSource], voix: [voix, setVoix], musique: [musique, setMusique], volumeMusique: [volumeMusique, setVolumeMusique], dureeVoix: [dureeVoix, setDureeVoix], voixEntiere: [voixEntiere, setVoixEntiere], morceau: [morceau, setMorceau], morceauxFaits: [morceauxFaits, setMorceauxFaits], prompt: [prompt, setPrompt],
     clesPosees: [clesPosees, setCles], scenesVoulues: [scenesVoulues, setScenes], actions: [actions, mouvements.changer],
-    dDepart: [dDepart, setDDepart], dFinale: [dFinale, setDFinale], negatif: [negatif, setNegatif], moteur: [moteur, setMoteur], commeVoix: [commeVoix, setCommeVoix], duree: [duree, setDuree], resolution: [resolution, setResolution], format: [format, setFormat], cadrage: [cadrage, setCadrage], formatSource: [formatSource, setFormatSource], fps: [fps, setFps], mouvement: [mouvement, setMouvement], fond: [fond, setFond], seed: [seed, setSeed], etapes: [etapes, setEtapes], guidage: [guidage, setGuidage], etapesBouche: [etapesBouche, setEtapesBouche], guidageBouche: [guidageBouche, setGuidageBouche],
+    dDepart: [dDepart, setDDepart], dFinale: [dFinale, setDFinale], negatif: [negatif, setNegatif], moteur: [moteur, setMoteur], commeVoix: [commeVoix, setCommeVoix], duree: [duree, setDuree], resolution: [resolution, setResolution], format: [format, setFormat], cadrage: [cadrage, setCadrage], formatSource: [formatSource, setFormatSource], fps: [fps, setFps], mouvement: [mouvement, setMouvement], verifier: [verifier, setVerifier], fond: [fond, setFond], seed: [seed, setSeed], etapes: [etapes, setEtapes], guidage: [guidage, setGuidage], etapesBouche: [etapesBouche, setEtapesBouche], guidageBouche: [guidageBouche, setGuidageBouche],
   });
 
   // L'aperçu montre la photo comme elle sera filmée
@@ -200,7 +203,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
       const r = await avecReprise(() =>
         lancerAnimation(projet.id, {
           ...fichiers, cles: imagesCles, actions: animer ? ecrites : [], voix: cheminVoix, musique: cheminMusique, volumeMusique, synchro: moteur === "latentsync", prompt, negatif, duree: secondes, resolution, format: animer ? format : formatSource, fps,
-          seed, mouvement, fond, etapes, guidage, etapesBouche, guidageBouche,
+          mouvement, fond, controle: verifier === "oui", ...(technique ? { seed, etapes, guidage, etapesBouche, guidageBouche } : {}),
         }),
       );
       if ("erreur" in r) throw new Error(r.erreur);
@@ -302,7 +305,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
               </Reglage>
               <Reglage Icone={Layers}>
                 <label className="block">
-                  <span className="text-[15px] leading-tight font-semibold">À éviter (Negative Prompt)</span>
+                  <span className="text-[15px] leading-tight font-semibold">À éviter</span>
                   <textarea rows={1} className={`champ resize-y py-1.5! text-sm! ${negatif ? "min-h-9 [field-sizing:content]" : "h-9 overflow-hidden"}`} placeholder={NEGATIF_ANIMATION} value={negatif} onChange={(e) => setNegatif(e.target.value)} />
                 </label>
               </Reglage>
@@ -357,7 +360,7 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
             </span>
             <h2 className="text-2xl">Lip Sync</h2>
           </div>
-          <Choix Icone={AudioLines} titre="Lip Sync" sansTitre valeur={moteur} changer={(v) => setMoteur(v as typeof moteur)} options={[["latentsync", "LatentSync 1.6"], ...(animer ? ([["aucun", "Aucun"]] as [string, string][]) : [])]} />
+          <Choix Icone={AudioLines} titre="Lip Sync" sansTitre valeur={moteur} changer={(v) => setMoteur(v as typeof moteur)} options={[["latentsync", technique ? "LatentSync 1.6" : "La bouche suit la voix"], ...(animer ? ([["aucun", "La bouche ne bouge pas"]] as [string, string][]) : [])]} />
           <Reglage Icone={Timer}>
             <span className="text-[15px] leading-tight font-semibold">Durée (secondes)</span>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -374,17 +377,20 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
           <Choix Icone={Film} titre="FPS" valeur={fps} changer={setFps} options={CADENCES.map((c) => [String(c), c === "auto" ? "Auto FPS" : `${c} FPS`])} />
 
           <button type="button" onClick={() => setAvance(!avance)} aria-expanded={avance} className="bouton-discret mt-1 justify-start! py-1.5!">
-            <ChevronDown className={`size-5 transition ${avance ? "rotate-180" : ""}`} aria-hidden /> Paramètres avancés
+            <ChevronDown className={`size-5 transition ${avance ? "rotate-180" : ""}`} aria-hidden /> Plus de réglages
           </button>
           {avance ? (
             <div className="grid grid-cols-2 gap-2">
               {animer ? (
                 <>
                   <Choix titre="Mouvement" valeur={mouvement} changer={setMouvement} options={[["rapide", "Normal (rapide)"], ["fort", "Fort (plus long)"]]} />
-                  <Nombre titre="Steps" vide={mouvement === "fort" ? "20" : "4"} valeur={etapes} changer={setEtapes} />
-                  <Nombre titre="Guidance Scale" vide={mouvement === "fort" ? "3.5" : "1"} valeur={guidage} changer={setGuidage} />
+                  <Choix titre="Vérifier la vidéo" valeur={verifier} changer={setVerifier} options={[["oui", "Oui, refaire ce qui est raté"], ["non", "Non (un peu plus rapide)"]]} />
+                  {technique ? <Nombre titre="Steps" vide={mouvement === "fort" ? "20" : "4"} valeur={etapes} changer={setEtapes} /> : null}
+                  {technique ? <Nombre titre="Guidance Scale" vide={mouvement === "fort" ? "3.5" : "1"} valeur={guidage} changer={setGuidage} /> : null}
                 </>
               ) : null}
+              {technique ? (
+                <>
               <div className="flex items-end gap-1">
                 <div className="min-w-0 flex-1">
                   <Nombre titre="Seed" vide="au hasard" valeur={seed} changer={setSeed} />
@@ -395,6 +401,8 @@ export function FormulaireAnimation({ suite, quitterSuite, videos, vue, voir }: 
               </div>
               <Nombre titre="Steps de la bouche" vide="20" valeur={etapesBouche} changer={setEtapesBouche} />
               <Nombre titre="Guidance de la bouche" vide="1.5" valeur={guidageBouche} changer={setGuidageBouche} />
+                </>
+              ) : null}
             </div>
           ) : null}
 

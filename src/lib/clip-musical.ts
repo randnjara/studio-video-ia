@@ -6,6 +6,7 @@ import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import { motsMalgaches } from "@/lib/objets-photo";
 import { LIEN_TRAVAIL_S, pcInjoignable } from "@/lib/reprise";
 import { annulerJob, lancerTravailLocal, lireSortie } from "@/lib/runpod";
+import { POIDS, partDuTravail, pourcentage } from "@/lib/progression";
 
 // Menu « Clip musical ». Étapes : la chanson est écoutée (temps, passages chantés, voix séparée), partagée en plans, les
 // textes sont écrits par l'IA du PC, puis viennent les images de départ, les plans et le montage sur la chanson d'origine.
@@ -245,13 +246,21 @@ export async function avancerClip(supabase: SupabaseClient, projectId: string, p
 // Où en est le clip : 6 parts par plan (1 pour son image), 1 pour l'écoute, 1 pour le montage. Ce qui était déjà fait ne compte pas.
 export function avancementClip(controle: unknown): { pct: number | null; etape: string; enFile: boolean } {
   const e = etatClip(controle);
-  if (!e || e.etape === "analyse" || e.etape === "texte") return { pct: null, etape: `clip-${e?.etape ?? "analyse"}`, enFile: Boolean(e?.enFile) };
+  if (!e) return { pct: 0, etape: "clip-analyse", enFile: false };
   const plans = e.plans.filter((p) => !p.garde);
-  const faits = plans.reduce((s, p) => s + (p.photoFaite?.ok ? 1 : 0) + (p.ok ? 5 : 0), 1);
-  const dedans = e.detail === "calcul" || e.detail === "montage" ? (e.pct ?? 0) / 100 : 0;
+  const ici = partDuTravail(e);
+  const suivi = e.etape === "plans" ? plans.findIndex((p) => !p.ok) : e.etape === "images" ? plans.findIndex((p) => !p.photoFaite?.ok) : -1;
   return {
-    pct: Math.min(99, Math.round((100 * (faits + dedans * (e.etape === "plans" ? 4 : 0.5))) / (plans.length * 6 + 2))),
-    etape: e.detail === "demarrage" ? "clip-charge" : `clip-${e.etape}`,
+    pct: pourcentage([
+      { poids: 2 * POIDS.texte, fait: e.etape === "analyse" ? 0.4 * ici : e.etape === "texte" ? 0.5 : 1 },
+      ...plans.flatMap((p, k) => [
+        { poids: POIDS.image, fait: p.ok || p.photoFaite?.ok ? 1 : e.etape === "images" && k === suivi ? ici : 0 },
+        { poids: 5 * POIDS.secondeDeClip, fait: p.ok ? 1 : e.etape === "plans" && k === suivi ? ici : 0 },
+      ]),
+      ...(plans.length ? [] : [{ poids: 5 * POIDS.secondeDeClip, fait: 0 }]),
+      { poids: 2 * POIDS.montage, fait: e.etape === "montage" ? ici : 0 },
+    ]),
+    etape: !["analyse", "texte"].includes(e.etape) && e.detail === "demarrage" ? "clip-charge" : `clip-${e.etape}`,
     enFile: Boolean(e.enFile),
   };
 }

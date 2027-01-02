@@ -1193,6 +1193,10 @@ def handler(job):
             import musique
 
             return musique.travail(entree)
+        if entree.get("mode") == "controle":  # mesures et planche d'un clip fini : aucun modèle à charger
+            import controle
+
+            return controle.travail(entree)
         metier = entree.get("mode", "video")
         if entree.get("mouvement") == "fort" and MODE_LOCAL and f"{metier}-fort" in METIERS:
             metier = f"{metier}-fort"

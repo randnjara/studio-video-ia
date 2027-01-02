@@ -41,6 +41,7 @@ export type Reglages = {
   guidage?: number;
   etapesBouche?: number;
   guidageBouche?: number;
+  controle?: false; // pas de contrôle ni de reprise automatique (controle-clips.ts)
 };
 
 const borne = (v: unknown, min: number, max: number) => {
@@ -101,6 +102,7 @@ export function lireReglages(p: Partial<Record<keyof Reglages, unknown>>, projet
     guidage: borne(p.guidage, 1, 10),
     etapesBouche: entier(borne(p.etapesBouche, 5, 50)),
     guidageBouche: borne(p.guidageBouche, 1, 3),
+    ...(p.controle === false ? { controle: false as const } : {}),
   };
 }
 
