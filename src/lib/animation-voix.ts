@@ -498,9 +498,11 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
 }
 
 // Un écran tactile devait être touché, et aucun doigt n'y a été lu : l'écran a changé tout seul
-export function doigtAbsent(c: Pick<Clip, "inter" | "ecranVivant">, tactile: boolean): boolean {
+export function doigtAbsent(c: Pick<Clip, "inter" | "ecranVivant">, tactile: boolean): boolean | "souris" {
   const [u, e] = [c.inter?.usage, c.ecranVivant];
-  if (!tactile || !u || u === "aucun" || !u.touches.length || !e?.fait) return false;
+  if (!u || u === "aucun" || !u.touches.length || !e?.fait) return false;
+  // Un ordinateur se commande à la souris : une main posée sur l'écran est un geste faux
+  if (!tactile) return u.commande && (e.gestes?.some((g) => g.genre === "glisse") || e.touches?.some((t) => t.doigt)) ? "souris" : false;
   // Posé à côté de ce qui devait être touché (distance mesurée par worker/ecran.py, en largeurs d'écran) : l'écran répondrait ailleurs que sous le doigt. Essais du 02/01/2027 : 0 et 0,14 justes, 0,68 et 1,48 à côté
   return (e.ecart ?? 0) > 0.2 || (!e.gestes?.length && !e.touches?.some((t) => t.doigt));
 }

@@ -16,12 +16,13 @@ type Outils = {
 
 const verifDe = (c: ClipControle) => (c.verif?.pour === c.video ? c.verif : undefined);
 const note = (c: ClipControle) => (verifDe(c)?.bilan ? gravite(verifDe(c)!.bilan!) : 0);
+const AIDE_SOURIS = "The hand never leaves the mouse or the touchpad.";
 const AIDE_DOIGT = "The free hand clearly comes in front of the device, its index finger touches the glass, then it moves away.";
 const neutreDe = (c: ClipControle) => (c.inter?.usage as { neutre?: string } | undefined)?.neutre;
 const RATE: Bilan = { defauts: [], illisible: true };
 
 // « attendre » : pas fini ; « refaire » : des clips sont à recalculer ; « fini » : la vidéo continue
-export async function controlerClips<C extends ClipControle>(s: { clips: C[]; reprise?: Reprise<C> }, base: string, seed: number, o: Outils, peutViser: (c: C) => boolean = () => true, sansDoigt: (c: C) => boolean = () => false): Promise<"attendre" | "refaire" | "fini"> {
+export async function controlerClips<C extends ClipControle>(s: { clips: C[]; reprise?: Reprise<C> }, base: string, seed: number, o: Outils, peutViser: (c: C) => boolean = () => true, sansDoigt: (c: C) => boolean | "souris" = () => false): Promise<"attendre" | "refaire" | "fini"> {
   const vus = s.clips.filter((c) => !c.garde && c.ok && c.video && c.texte);
   for (const c of vus) {
     if (!verifDe(c)) c.verif = { facultatif: true, pour: c.video!, planche: `${base}-planche${s.clips.indexOf(c)}${s.reprise ? "-r" : ""}.jpg` };
@@ -52,7 +53,8 @@ export async function controlerClips<C extends ClipControle>(s: { clips: C[]; re
       v.regards = undefined;
       v.bilan = bilan(v.mesures, vu);
       // Mesuré sur toute la vidéo, pas sur six images
-      if (sansDoigt(c)) v.bilan = { ...v.bilan, defauts: [...v.bilan.defauts, "doigt"], aide: AIDE_DOIGT };
+      const geste = sansDoigt(c);
+      if (geste) v.bilan = { ...v.bilan, defauts: [...v.bilan.defauts, "doigt"], aide: geste === "souris" ? AIDE_SOURIS : AIDE_DOIGT };
     }
   }
   if (s.reprise) {
@@ -86,8 +88,8 @@ export function aRefaire<C extends ClipControle>(s: { clips: C[]; reprise?: Repr
     s.clips[k] = {
       ...c, job: undefined, ok: false, ratees: undefined, garde: false, verif: undefined, ecranVivant: undefined, echecs: undefined, calcul: undefined, seed: ((c.seed ?? seed + k) + (mauvais.includes(k) ? 50_021 : 0)) % 2_147_483_647,
       video: `${base}-sequence${k}-r.mp4`, image: `${base}-sequence${k}-r.jpg`, ...(vise && !c.fin ? { fin: c.image } : {}), ...(c.verif?.bilan?.aide ? { aide: c.verif.bilan.aide } : {}),
-      // Écran uni : le moteur lit ce texte-là (interactions-types.ts)
-      ...(c.verif?.bilan?.aide && neutreDe(c) ? { inter: { ...c.inter, usage: { ...(c.inter!.usage as object), neutre: `${neutreDe(c)} ${c.verif.bilan.aide}` } } } : {}),
+      // Écran uni : le moteur lit ce texte-là (interactions-types.ts). Il n'y est ajouté que le geste : nommer ce que montre l'écran le ferait dessiner
+      ...(c.verif?.bilan?.defauts.includes("doigt") && c.verif.bilan.aide && neutreDe(c) ? { inter: { ...c.inter, usage: { ...(c.inter!.usage as object), neutre: `${neutreDe(c)} ${c.verif.bilan.aide}` } } } : {}),
     };
   }
   s.reprise = { avant, refaites: [...refaites].sort((a, b) => a - b) };

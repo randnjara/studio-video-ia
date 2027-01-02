@@ -12,7 +12,7 @@ export type Verif = { q: string; oui: boolean };
 export type Apres = { apres: string; verifs: Verif[] };
 export type Touche = { nom: string; boite: [number, number, number, number]; genre: "bouton" | "element"; geste?: "scroll" | "swipe" | "drag"; sens?: "up" | "down" | "left" | "right"; vers?: [number, number, number, number] }; // vers : où un objet tiré est déposé
 // neutre : le texte du clip sans rien dire de ce que montre l'écran, pour un écran uni pendant le calcul (worker/incruster.py)
-export type Usage = { coins: [number, number][]; touches: Touche[]; neutre?: string };
+export type Usage = { coins: [number, number][]; touches: Touche[]; neutre?: string; commande?: "mouse" | "touchpad" };
 
 // Gestes qui laissent une trace : un objet change de place, de main, de contenu ou de forme
 const GESTE =
@@ -138,7 +138,13 @@ export function dirigerPage(u: Usage, sens: Pick<Sens, "page">): Usage {
 // Avec une vidéo de l'écran donnée par la personne, l'écran est cherché même si le texte ne dit pas qu'il est touché
 const GLISSES = ["scroll", "swipe", "drag"] as const, SENS = ["up", "down", "left", "right"] as const;
 // Un ordinateur se commande à la souris : le texte disait « his index finger presses » et Wan faisait toucher l'écran (q-ordi-11, 02/01/2027)
-const SOURIS = `\nThis screen is operated with a MOUSE or a TOUCHPAD, never by touching it. In "plain", whatever the clip says: one hand stays on the mouse (or the touchpad) from the first to the last instant, moves it a little on the table and clicks; the other hand stays where it is; no hand and no finger ever goes near the display or in front of it; the person only looks at it. "touches" stays complete: it is what the pointer clicks or drags.`;
+const SOURIS = `\nThis screen is operated with a MOUSE or a TOUCHPAD, never by touching it. "touches" stays complete: it is what the pointer clicks or drags. Add "pointer": "mouse" or "touchpad", the one this person uses in the picture ("touchpad" only when no mouse is visible and the request names none). "plain" is then ONLY the scene: the people, their clothes, how they sit, the place, the camera, and anything else that happens away from the computer. Never say there what is done with the computer, the mouse or the hand that holds it: no click, no press, no pointing, no choosing. The studio adds that movement itself.`;
+// Ce qui se fait avec la souris est écrit par le studio (worker/incruster.py) : une phrase oubliée ici ramenait la main devant l'écran (s-ordi-11, 02/01/2027)
+const COMMANDE = /\b(?:click|press|tap|select|choos|drag|scroll|point|mouse|touchpad|trackpad|cursor|button|finger|shifts? the|hands? rest)\w*/i;
+export function aLaSouris(u: Usage): Usage {
+  const reste = (u.neutre ?? "").split(/(?<=[.!?])\s+/).filter((x) => x && !COMMANDE.test(x)).join(" ");
+  return { ...u, commande: u.commande ?? "mouse", neutre: reste || "The person sits in front of the computer and looks at it. The camera remains stationary." };
+}
 export const demandeUsage = (texte: string, capture: boolean, demande = "", souris = false) =>
   `What happens in the clip: ${texte}${demande ? `\nThe whole request, in any language (this clip may be only a part of it): ${demande.slice(0, 1500)}` : ""}${capture ? "\nA recording will be shown on the main screen visible in the picture: give its device and corners even if nobody touches it, with no touch." : ""}${souris ? SOURIS : ""}`;
 
@@ -182,5 +188,5 @@ export function lireUsage(texte: string | null | undefined): Usage | "aucun" | n
     const [x, y] = [0, 1].map((i) => t.vers![i] + t.vers![i + 2] - t.boite[i] - t.boite[i + 2]);
     t.sens = Math.abs(y) >= Math.abs(x) ? (y > 0 ? "down" : "up") : x > 0 ? "right" : "left";
   }
-  return { coins, touches, ...(neutre ? { neutre } : {}) };
+  return { coins, touches, ...(neutre ? { neutre } : {}), ...(j.pointer === "mouse" || j.pointer === "touchpad" ? { commande: j.pointer } : {}) };
 }

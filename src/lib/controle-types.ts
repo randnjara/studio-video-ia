@@ -8,7 +8,7 @@ export type Bilan = { defauts: Defaut[]; note?: string; aide?: string; illisible
 
 export const DEFAUTS: Record<Defaut, string> = {
   noir: "image noire", fige: "image arrêtée", coupe: "coupe au milieu du mouvement", action: "l'action demandée n'est pas faite", objet: "le mauvais objet est utilisé",
-  personne: "une personne apparaît ou disparaît", doigt: "aucun doigt ne touche l'écran au bon endroit", double: "un objet ou une personne est en double", corps: "corps ou main déformés", tenue: "un visage ou un vêtement change", texte: "un texte ou un logo change", etat: "un objet n'est pas là où l'histoire le laisse",
+  personne: "une personne apparaît ou disparaît", doigt: "le geste sur l'écran n'est pas au bon endroit", double: "un objet ou une personne est en double", corps: "corps ou main déformés", tenue: "un visage ou un vêtement change", texte: "un texte ou un logo change", etat: "un objet n'est pas là où l'histoire le laisse",
 };
 // Ce qui gêne le plus d'abord : sert à garder la meilleure de deux prises
 const POIDS: Record<Defaut, number> = { noir: 10, coupe: 8, fige: 6, personne: 6, double: 5, action: 5, objet: 5, doigt: 5, corps: 4, tenue: 5, texte: 3, etat: 5 };

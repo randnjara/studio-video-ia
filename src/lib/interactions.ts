@@ -1,6 +1,6 @@
 import { SERVEURS_LOCAUX } from "@/lib/gpu-local";
 import {
-  type Apres, CONSIGNE_APRES, CONSIGNE_SENS, CONSIGNE_USAGE, CONSIGNE_VERIF, type Sens, type Usage, demandeApres, demandeSens, demandeUsage, demandeVerif, dirigerPage, lireApres, lireSens, lireUsage, lireVerif, promptApres, sensDeSecours, surTelephone, verifsDe,
+  type Apres, CONSIGNE_APRES, CONSIGNE_SENS, CONSIGNE_USAGE, CONSIGNE_VERIF, type Sens, type Usage, demandeApres, demandeSens, demandeUsage, demandeVerif, aLaSouris, dirigerPage, lireApres, lireSens, lireUsage, lireVerif, promptApres, sensDeSecours, surTelephone, verifsDe,
 } from "@/lib/interactions-types";
 import { pcInjoignable } from "@/lib/reprise";
 
@@ -63,9 +63,10 @@ export async function preparer(avant: Interaction | undefined, c: DemandeClip, o
       if (!c.capture && !i.sens.ecran) i.usage = "aucun";
       else if (c.provisoire) return i;
       else {
-        const r = await o.questionner(CONSIGNE_USAGE, demandeUsage(c.texte, Boolean(c.capture), c.demande, i.sens.ecran && !toucheDuDoigt(i, surTelephone(`${c.demande ?? ""} ${c.texte}`))), c.image, lireUsage, () => "aucun" as const);
+        const souris = i.sens.ecran && !toucheDuDoigt(i, surTelephone(`${c.demande ?? ""} ${c.texte}`));
+        const r = await o.questionner(CONSIGNE_USAGE, demandeUsage(c.texte, Boolean(c.capture), c.demande, souris), c.image, lireUsage, () => "aucun" as const);
         if (!r) return i;
-        i.usage = r === "aucun" ? r : dirigerPage(r, i.sens);
+        i.usage = r === "aucun" ? r : dirigerPage(souris ? aLaSouris(r) : r, i.sens);
       }
       if (i.usage !== "aucun" && !i.usage.touches.length && !c.capture) i.usage = "aucun";
     }

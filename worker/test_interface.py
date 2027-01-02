@@ -88,7 +88,7 @@ assert (fin[205:255, 95:180] < 40).all() and (fin[205:255, 205:275] > 240).all()
 m = interface.a_la_souris({"boite": [60, 200, 160, 300], "vers": [200, 500, 300, 600], "geste": "drag"}, 400, 16, 20)
 e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "vers": [200, 500, 300, 600], "gestes": [m]}])
 assert abs(rouge(e.image(4.0)).min() - 500) <= 1 and (e.image(1.2) == toile).all() and m["souris"][0] == 1.25
-assert "mouse" in incruster.consigne([{"geste": "drag", "boite": [0, 0, 1, 1]}], True, [[0, 0], [1, 0], [1, 1], [0, 1]], viser=True, souris=True)
+assert "mouse" in incruster.consigne([{"geste": "drag", "boite": [0, 0, 1, 1]}], True, [[0, 0], [1, 0], [1, 1], [0, 1]], viser=True, souris="mouse")
 # Avec une arrivée, il s'y pose quand le doigt le lâche à côté ; jamais avant d'être touché, et pas si le doigt est resté loin
 for but, attendu in (([100, 460, 200, 560], 460), ([60, 640, 160, 740], 400)):
     e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "vers": but, "gestes": [{**g, "trajet": p}]}])
