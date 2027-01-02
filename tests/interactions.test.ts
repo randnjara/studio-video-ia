@@ -64,4 +64,10 @@ assert.equal(utiliseUnEcran("He drags the icon across the tablet screen."), true
 assert.equal(lireUsage('{"device": "none", "corners": [], "touches": []}'), "aucun");
 assert.equal(lireUsage(ecran({ corners: [[618, 290], [362, 290], [618, 547], [362, 547]] })), "aucun");
 assert.equal(lireUsage(ecran({ corners: [[0, 0]] })), null);
+// Un objet tiré sur un bouton : un seul geste, avec son arrivée, même quand l'IA a donné le geste au bouton (q-glisse-11, 02/01/2027)
+const [chaussure, vert] = [{ name: "red shoe", box: [561, 370, 612, 405], kind: "item" }, { name: "green button", box: [392, 508, 600, 530], kind: "button" }];
+for (const touches of [[{ ...chaussure, gesture: "tap" }, { ...vert, gesture: "drag", direction: "down" }], [{ ...chaussure, gesture: "drag", direction: "left", to: vert.box }]])
+  assert.deepEqual((lireUsage(ecran({ touches })) as { touches: unknown }).touches, [{ nom: "red shoe", boite: [0.561, 0.37, 0.612, 0.405], genre: "element", geste: "drag", sens: "down", vers: [0.392, 0.508, 0.6, 0.53] }]);
+assert.equal((lireUsage(ecran({ touches: [{ ...chaussure, gesture: "tap" }, { ...vert, gesture: "tap" }] })) as { touches: unknown[] }).touches.length, 2);
+assert.equal((lireUsage(ecran({ touches: [{ name: "page", box: [300, 250, 700, 600], kind: "item", gesture: "scroll", direction: "up" }] })) as { touches: unknown[] }).touches.length, 1);
 console.log("interactions : ok");

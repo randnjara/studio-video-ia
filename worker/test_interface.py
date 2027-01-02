@@ -72,6 +72,10 @@ p = np.column_stack([np.linspace(0, 0.4, 17), np.linspace(0, 0.5, 17)])
 e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "gestes": [{**g, "trajet": p}]}])
 fin = e.image(4.0)
 assert (rouge(fin).min(), rouge(fin).max()) == (400, 500) and fin[250, 110].min() > 250 and (e.image(0.9) == toile).all()
+# Avec une arrivée, il s'y pose quand le doigt le lâche à côté ; jamais avant d'être touché, et pas si le doigt est resté loin
+for but, attendu in (([100, 460, 200, 560], 460), ([60, 640, 160, 740], 400)):
+    e = interface.Interface(toile, [], [{"boite": [60, 200, 160, 300], "geste": "drag", "vers": but, "gestes": [{**g, "trajet": p}]}])
+    assert abs(rouge(e.image(4.0)).min() - attendu) <= 1 and (e.image(0.9) == toile).all(), (but, rouge(e.image(4.0)).min())
 
 # Un élément répond quand le doigt y est posé, pas avant ; celui qu'aucun doigt n'atteint ne bouge pas ; une souris clique à son tour
 p = np.full((81, 2), np.nan)

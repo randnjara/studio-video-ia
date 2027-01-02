@@ -189,6 +189,10 @@ class Interface:
             ici = p[i] + (p[min(len(p) - 1, i + 1)] - p[i]) * (k - int(k) if i < len(p) - 1 else 0)
             if x["geste"] == "drag":
                 d = ici * u  # un seul geste : l'objet reste où le doigt l'a laissé
+                if x.get("vers"):  # lâché près de l'endroit voulu, il s'y pose : il rejoint sa place à mesure que le doigt avance
+                    but = np.float64([x["vers"][0] + x["vers"][2] - x0 - x1, x["vers"][1] + x["vers"][3] - y0 - y1]) / 2
+                    if np.linalg.norm(but - p[-1] * u) < 0.4 * u:
+                        d = d + (but - p[-1] * u) * min(1.0, max(0.0, k) / max(1, len(p) - 1)) ** 2
             else:
                 axe = int(np.argmax(np.abs(p[-1])))
                 place = (y1 - y0) if axe else (x1 - x0)
@@ -265,7 +269,8 @@ def cadrer(ecran, source, taille):
     e = max(l / sl, h / sh)
     x = lambda v: (v * sl * e - (sl * e - l) / 2) / l
     y = lambda v: (v * sh * e - (sh * e - h) / 2) / h
-    return {**ecran, "coins": [[x(a), y(b)] for a, b in ecran["coins"]], "touches": [{**t, "boite": [x(t["boite"][0]), y(t["boite"][1]), x(t["boite"][2]), y(t["boite"][3])]} for t in ecran["touches"]]}
+    boite = lambda b: [x(b[0]), y(b[1]), x(b[2]), y(b[3])]
+    return {**ecran, "coins": [[x(a), y(b)] for a, b in ecran["coins"]], "touches": [{**t, **{c: boite(t[c]) for c in ("boite", "vers") if t.get(c)}} for t in ecran["touches"]]}
 
 
 def doigts_tendus(images):
