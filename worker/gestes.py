@@ -138,7 +138,13 @@ def lire(p, taille, fps, attendu=None):
         while j + 1 < n and dans[j + 1]:
             j += 1
         if (j - i) / fps >= 0.12:
-            gestes += _passage(q, i, j, n, fps, attendu)
+            neufs = _passage(q, i, j, n, fps, attendu)
+            # La page défilait déjà : un doigt qui revient par le bord et traverse l'écran dans le même sens la pousse encore
+            if attendu is not None and len(neufs) == 1 and neufs[0]["genre"] == "tape" and any(g["genre"] == "glisse" for g in gestes):
+                d = q[neufs[0]["pose"]] - q[i]
+                if np.dot(d, attendu) >= max(0.3, 0.8 * np.linalg.norm(d)):
+                    neufs = [_geste("glisse", i, neufs[0]["pose"], q)]
+            gestes += neufs
         i = j + 1
     return gestes
 

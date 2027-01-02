@@ -359,7 +359,7 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     }
 
     if (s.etape === "controle") {
-      const r = await controlerClips(s, base, g.seed, { mesurer: (t, entree) => faire(t, SERVEURS_LOCAUX.video, entree), questionner: lireAvecIA, lien, depot });
+      const r = await controlerClips(s, base, g.seed, { mesurer: (t, entree) => faire(t, SERVEURS_LOCAUX.video, entree), questionner: lireAvecIA, lien, depot }, undefined, (c) => doigtAbsent(c, surTelephone(`${g.prompt} ${c.texte}`)));
       if (r !== "attendre") s.etape = r === "refaire" ? "clips" : "corrections";
     }
 
@@ -454,6 +454,12 @@ export async function avancerAnimation(supabase: SupabaseClient, projectId: stri
     if (pcInjoignable(erreur)) return "attendre";
     throw x;
   }
+}
+
+// Un écran tactile devait être touché, et aucun doigt n'y a été lu : l'écran a changé tout seul
+export function doigtAbsent(c: Pick<Clip, "inter" | "ecranVivant">, tactile: boolean): boolean {
+  const [u, e] = [c.inter?.usage, c.ecranVivant];
+  return Boolean(tactile && u && u !== "aucun" && u.touches.length && e?.fait && !e.gestes?.length && !e.touches?.some((t) => t.doigt));
 }
 
 // Où en est la vidéo : une séquence compte pour 4 parts, une correction pour 3, la bouche pour 1. Ce qui était déjà fait

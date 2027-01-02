@@ -2,16 +2,16 @@
 // Seul un défaut net fait refaire le clip, une fois ; la meilleure des deux prises est gardée. Sans import (tests/controle.test.ts).
 
 export type Mesures = { noir: number; fige: number; coupe: number; mouvement: number };
-export type Defaut = "noir" | "fige" | "coupe" | "action" | "objet" | "personne" | "double" | "corps";
+export type Defaut = "noir" | "fige" | "coupe" | "action" | "objet" | "personne" | "double" | "corps" | "doigt";
 // aide : phrase ajoutée à la demande quand le clip est refait
 export type Bilan = { defauts: Defaut[]; note?: string; aide?: string; illisible?: boolean };
 
 export const DEFAUTS: Record<Defaut, string> = {
   noir: "image noire", fige: "image arrêtée", coupe: "coupe au milieu du mouvement", action: "l'action demandée n'est pas faite", objet: "le mauvais objet est utilisé",
-  personne: "une personne apparaît ou disparaît", double: "un objet ou une personne est en double", corps: "corps ou main déformés",
+  personne: "une personne apparaît ou disparaît", doigt: "aucun doigt ne touche l'écran", double: "un objet ou une personne est en double", corps: "corps ou main déformés",
 };
 // Ce qui gêne le plus d'abord : sert à garder la meilleure de deux prises
-const POIDS: Record<Defaut, number> = { noir: 10, coupe: 8, fige: 6, personne: 6, double: 5, action: 5, objet: 5, corps: 4 };
+const POIDS: Record<Defaut, number> = { noir: 10, coupe: 8, fige: 6, personne: 6, double: 5, action: 5, objet: 5, doigt: 5, corps: 4 };
 export const gravite = (b: Bilan) => b.defauts.reduce((s, d) => s + POIDS[d], 0);
 
 export function defautsMesures(m: Partial<Mesures> | undefined): Defaut[] {
